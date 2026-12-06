@@ -2,6 +2,7 @@ import React from "react";
 import type { ScreenId } from "../components/ForgeUI";
 import { useAppControllerContext } from "./AppControllerContext";
 import { AutomationScreen } from "./screens/AutomationScreen";
+import { NotificationsScreen } from "./screens/NotificationsScreen";
 import { HistoryScreen, BuildDetailsScreen } from "./screens/HistoryAndDetailsScreens";
 import { OnboardingScreen, OverviewScreen } from "./screens/OnboardingAndOverviewScreens";
 import { OutputScreen } from "./screens/OutputDiskScreen";
@@ -32,6 +33,7 @@ const STATIC_SCREENS: Partial<Record<ScreenId, React.FC>> = {
   steam: SteamScreen,
   depots: DepotsScreen,
   steam_guard: SteamGuardScreen,
+  notifications: NotificationsScreen,
   review: ReviewScreen,
   run: RunScreen,
   cancelled: CancelledScreen,

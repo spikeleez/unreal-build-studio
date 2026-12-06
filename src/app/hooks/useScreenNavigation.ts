@@ -16,6 +16,7 @@ const SCREEN_ORDER: ScreenId[] = [
   "steam",
   "depots",
   "steam_guard",
+  "notifications",
   "review",
   "run",
   "failure",
