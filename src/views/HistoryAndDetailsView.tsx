@@ -25,6 +25,7 @@ import {
   formatDurationSecs,
 } from "../utils/format";
 import { api } from "../api/tauri";
+import { buildTriggerLabel } from "../utils/automationLabels";
 
 export const HistoryView: React.FC<{
   profile: BuildProfile;
@@ -470,6 +471,10 @@ export const BuildDetailsView: React.FC<{
             <ForgeKeyValue
               label={t("Data", "Date")}
               value={formatDatePtBr(entry.startedAt, lang)}
+            />
+            <ForgeKeyValue
+              label={t("Origem", "Trigger")}
+              value={buildTriggerLabel(entry.trigger, t)}
             />
             <ForgeKeyValue
               label="Commit"
