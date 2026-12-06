@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { motion } from "motion/react";
 import {
@@ -184,7 +184,7 @@ export const SettingsView: React.FC<{
   const handleBrowseDefaultBuilds = async () => {
     const dir = await api.pickFolder(
       t(
-        "Selecionar pasta padrÃ£o para saÃ­da de builds",
+        "Selecionar pasta padrão para saída de builds",
         "Select default build output folder"
       )
     );
@@ -194,7 +194,7 @@ export const SettingsView: React.FC<{
   const handleBrowseDefaultWorktrees = async () => {
     const dir = await api.pickFolder(
       t(
-        "Selecionar pasta padrÃ£o para Git Worktrees",
+        "Selecionar pasta padrão para Git Worktrees",
         "Select default Git Worktrees folder"
       )
     );
@@ -203,10 +203,10 @@ export const SettingsView: React.FC<{
 
   const handleBrowseCustomIdeExe = async () => {
     const file = await api.pickFile(
-      t("Selecionar executÃ¡vel da IDE", "Select IDE executable"),
+      t("Selecionar executável da IDE", "Select IDE executable"),
       [
         {
-          name: t("ExecutÃ¡vel Windows", "Windows Executable"),
+          name: t("Executável Windows", "Windows Executable"),
           extensions: ["exe"],
         },
       ]
@@ -244,7 +244,7 @@ export const SettingsView: React.FC<{
     } catch (e) {
       setManualActionError(
         t(
-          `Erro verificando atualizaÃ§Ãµes: ${String(e)}`,
+          `Erro verificando atualizações: ${String(e)}`,
           `Error checking for updates: ${String(e)}`
         )
       );
@@ -287,10 +287,10 @@ export const SettingsView: React.FC<{
       try {
         await api.showTrayNotification({
           kind: "success",
-          title: t("Teste de notificaÃ§Ã£o", "Notification test"),
+          title: t("Teste de notificação", "Notification test"),
           subtitle: profile.name,
           body: t(
-            "As notificaÃ§Ãµes e sons do Unreal Build Studio estÃ£o prontos.",
+            "As notificações e sons do Unreal Build Studio estão prontos.",
             "Unreal Build Studio notifications and sounds are ready."
           ),
           screenTarget: "settings",
@@ -387,16 +387,16 @@ export const SettingsView: React.FC<{
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
         breadcrumb={t(
-          "WORKSPACE   /   CONFIGURAÃ‡Ã•ES",
+          "WORKSPACE   /   CONFIGURAÇÕES",
           "WORKSPACE   /   SETTINGS"
         )}
-        rightMeta={`${profile.name}     Â·     ${t(
-          "PreferÃªncias salvas neste PC",
+        rightMeta={`${profile.name}     ·     ${t(
+          "Preferências salvas neste PC",
           "Preferences saved on this PC"
         )}`}
-        title={t("ConfiguraÃ§Ãµes", "Settings")}
+        title={t("Configurações", "Settings")}
         subtitle={t(
-          "Role pela pÃ¡gina para explorar todas as categorias ou busque qualquer ajuste em tempo real.",
+          "Role pela página para explorar todas as categorias ou busque qualquer ajuste em tempo real.",
           "Scroll through all categories on one page or search for any setting in real time."
         )}
       />
@@ -408,8 +408,8 @@ export const SettingsView: React.FC<{
             value={searchQuery}
             onChange={setSearchQuery}
             placeholder={t(
-              "Buscar configuraÃ§Ã£o (ex: som, barra lateral, apelido, Steam SDK, bandeja, atualizaÃ§Ã£o)â€¦",
-              "Search settings (e.g. sound, sidebar, nickname, Steam SDK, tray, updates)â€¦"
+              "Buscar configuração (ex: som, barra lateral, apelido, Steam SDK, bandeja, atualização)…",
+              "Search settings (e.g. sound, sidebar, nickname, Steam SDK, tray, updates)…"
             )}
             className="flex-1"
           />
@@ -439,14 +439,14 @@ export const SettingsView: React.FC<{
                   }`
                 )
               : t(
-                  "7 categorias disponÃ­veis Â· alteraÃ§Ãµes rÃ¡pidas sÃ£o aplicadas imediatamente",
-                  "7 categories available Â· quick toggles apply immediately"
+                  "7 categorias disponíveis · alterações rápidas são aplicadas imediatamente",
+                  "7 categories available · quick toggles apply immediately"
                 )}
           </span>
           {!normalizedQuery && (
             <span className="hidden xl:inline text-[var(--label-secondary)]">
               {t(
-                "Dica: o tema Claro / Cinza / Escuro fica sempre acessÃ­vel na barra lateral.",
+                "Dica: o tema Claro / Cinza / Escuro fica sempre acessível na barra lateral.",
                 "Tip: Light / Gray / Dark theme stays accessible right in the sidebar."
               )}
             </span>
@@ -468,13 +468,13 @@ export const SettingsView: React.FC<{
             <div className="flex flex-col gap-[4px] max-w-[420px]">
               <h3 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
                 {t(
-                  `Nenhuma configuraÃ§Ã£o encontrada para "${searchQuery.trim()}"`,
+                  `Nenhuma configuração encontrada para "${searchQuery.trim()}"`,
                   `No settings found for "${searchQuery.trim()}"`
                 )}
               </h3>
               <p className="text-[13px] leading-[18px] text-[var(--label-secondary)] m-0">
                 {t(
-                  "Tente termos como notificaÃ§Ãµes, som, apelido, barra lateral, bandeja, Unreal Engine, GitHub ou atualizaÃ§Ãµes.",
+                  "Tente termos como notificações, som, apelido, barra lateral, bandeja, Unreal Engine, GitHub ou atualizações.",
                   "Try keywords like notifications, sound, nickname, sidebar, tray, Unreal Engine, GitHub, or updates."
                 )}
               </p>
@@ -485,7 +485,7 @@ export const SettingsView: React.FC<{
           </ForgeCard>
         )}
 
-        {/* 1. PERFIL DO USUÃRIO E COMPARTILHAMENTO */}
+        {/* 1. PERFIL DO USUÁRIO E COMPARTILHAMENTO */}
         {categoryVisibility.profile && (
           <section
             ref={(el) => {
@@ -497,13 +497,13 @@ export const SettingsView: React.FC<{
               <div>
                 <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
                   {t(
-                    "Perfil do usuÃ¡rio e compartilhamento",
+                    "Perfil do usuário e compartilhamento",
                     "User profile & sharing"
                   )}
                 </h2>
                 <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
                   {t(
-                    "Defina como o aplicativo chama vocÃª e assine os perfis exportados para sua equipe.",
+                    "Defina como o aplicativo chama você e assine os perfis exportados para sua equipe.",
                     "Set how the app addresses you and sign exported profiles for your team."
                   )}
                 </p>
@@ -513,7 +513,7 @@ export const SettingsView: React.FC<{
                 size="sm"
                 onClick={() => onNavigate("user_profile")}
               >
-                {t("Abrir aba de perfil â†’", "Open profile tab â†’")}
+                {t("Abrir aba de perfil →", "Open profile tab →")}
               </ForgeButton>
             </div>
 
@@ -544,7 +544,7 @@ export const SettingsView: React.FC<{
 
                   <ForgeFieldLabel
                     label={t(
-                      "Cargo ou estÃºdio (opcional)",
+                      "Cargo ou estúdio (opcional)",
                       "Role or studio (optional)"
                     )}
                   >
@@ -554,8 +554,8 @@ export const SettingsView: React.FC<{
                         patchSettings({ authorRole: e.target.value })
                       }
                       placeholder={t(
-                        "Ex: Technical Artist Â· Indie Studio",
-                        "e.g. Technical Artist Â· Indie Studio"
+                        "Ex: Technical Artist · Indie Studio",
+                        "e.g. Technical Artist · Indie Studio"
                       )}
                     />
                   </ForgeFieldLabel>
@@ -613,11 +613,11 @@ export const SettingsView: React.FC<{
           >
             <div className="border-b border-[var(--divider)] pb-[10px]">
               <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
-                {t("NavegaÃ§Ã£o, idioma e logs", "Navigation, language & logs")}
+                {t("Navegação, idioma e logs", "Navigation, language & logs")}
               </h2>
               <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
                 {t(
-                  "Personalize o modo de exibiÃ§Ã£o da barra lateral esquerda, o idioma e o comportamento do console.",
+                  "Personalize o modo de exibição da barra lateral esquerda, o idioma e o comportamento do console.",
                   "Customize left sidebar display mode, application language, and console behavior."
                 )}
               </p>
@@ -632,7 +632,7 @@ export const SettingsView: React.FC<{
                     </h3>
                     <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[3px]">
                       {t(
-                        "Escolha se prefere visualizar os Ã­cones acompanhados dos tÃ­tulos das abas ou apenas os Ã­cones.",
+                        "Escolha se prefere visualizar os ícones acompanhados dos títulos das abas ou apenas os ícones.",
                         "Choose whether to display icons with tab titles or icons only."
                       )}
                     </p>
@@ -641,9 +641,9 @@ export const SettingsView: React.FC<{
                   <div className="flex flex-col gap-[12px]">
                     <TrayRadioOption
                       selected={sidebarMode === "expanded"}
-                      label={t("Ãcones e tÃ­tulos das abas", "Icons and tab titles")}
+                      label={t("Ícones e títulos das abas", "Icons and tab titles")}
                       description={t(
-                        "Exibe os Ã­cones Ã  esquerda do texto, seletor rÃ¡pido de perfil e controle de aparÃªncia.",
+                        "Exibe os ícones à esquerda do texto, seletor rápido de perfil e controle de aparência.",
                         "Displays icons to the left of labels, quick profile selector, and appearance switcher."
                       )}
                       onSelect={() => patchAndPersist({ sidebarMode: "expanded" })}
@@ -651,9 +651,9 @@ export const SettingsView: React.FC<{
 
                     <TrayRadioOption
                       selected={sidebarMode === "compact"}
-                      label={t("Somente Ã­cones (compacta)", "Icons only (compact)")}
+                      label={t("Somente ícones (compacta)", "Icons only (compact)")}
                       description={t(
-                        "Recolhe a barra lateral mostrando apenas os Ã­cones com dicas flutuantes ao passar o mouse.",
+                        "Recolhe a barra lateral mostrando apenas os ícones com dicas flutuantes ao passar o mouse.",
                         "Collapses the sidebar to show icons only with floating tooltips on hover."
                       )}
                       onSelect={() => patchAndPersist({ sidebarMode: "compact" })}
@@ -699,7 +699,7 @@ export const SettingsView: React.FC<{
                               />
                             )}
                             <span className="relative z-10">
-                              {code === "pt-BR" ? "PortuguÃªs" : "English"}
+                              {code === "pt-BR" ? "Português" : "English"}
                             </span>
                           </button>
                         );
@@ -709,7 +709,7 @@ export const SettingsView: React.FC<{
 
                   <ForgeFieldLabel
                     label={t(
-                      "Limite mÃ¡ximo de entradas no histÃ³rico",
+                      "Limite máximo de entradas no histórico",
                       "Maximum history entries"
                     )}
                   >
@@ -734,7 +734,7 @@ export const SettingsView: React.FC<{
                       checked={settings.autoScrollLogs}
                       onChange={(v) => patchSettings({ autoScrollLogs: v })}
                       label={t(
-                        "Rolagem automÃ¡tica no console de logs em tempo real",
+                        "Rolagem automática no console de logs em tempo real",
                         "Auto-scroll live log console"
                       )}
                     />
@@ -742,7 +742,7 @@ export const SettingsView: React.FC<{
                       checked={settings.compactLogs}
                       onChange={(v) => patchSettings({ compactLogs: v })}
                       label={t(
-                        "EspaÃ§amento compacto entre linhas do console",
+                        "Espaçamento compacto entre linhas do console",
                         "Compact line spacing in log console"
                       )}
                     />
@@ -753,7 +753,7 @@ export const SettingsView: React.FC<{
           </section>
         )}
 
-        {/* 3. NOTIFICAÃ‡Ã•ES E SONS */}
+        {/* 3. NOTIFICAÇÕES E SONS */}
         {categoryVisibility.notifications && (
           <section
             ref={(el) => {
@@ -763,11 +763,11 @@ export const SettingsView: React.FC<{
           >
             <div className="border-b border-[var(--divider)] pb-[10px]">
               <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
-                {t("NotificaÃ§Ãµes e sons", "Notifications & sounds")}
+                {t("Notificações e sons", "Notifications & sounds")}
               </h2>
               <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
                 {t(
-                  "Personalize como o aplicativo avisa quando etapas e builds terminam: mensagem com som, sÃ³ mensagem, sÃ³ som ou tudo desligado.",
+                  "Personalize como o aplicativo avisa quando etapas e builds terminam: mensagem com som, só mensagem, só som ou tudo desligado.",
                   "Customize how the app alerts you when stages and builds complete: banner with sound, banner only, sound only, or off."
                 )}
               </p>
@@ -779,7 +779,7 @@ export const SettingsView: React.FC<{
                   <div>
                     <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
                       {t(
-                        "Comportamento das notificaÃ§Ãµes",
+                        "Comportamento das notificações",
                         "Notification behavior"
                       )}
                     </h3>
@@ -826,7 +826,7 @@ export const SettingsView: React.FC<{
                           icon: BellOff,
                           title: t("Desativadas", "Disabled"),
                           desc: t(
-                            "Nenhum som ou mensagem serÃ¡ disparado.",
+                            "Nenhum som ou mensagem será disparado.",
                             "No sounds or banners will be triggered."
                           ),
                         },
@@ -912,7 +912,7 @@ export const SettingsView: React.FC<{
                           {t("Pulso Moderno", "Modern Pulse")}
                         </option>
                         <option value="bell">
-                          {t("Sino HarmÃ´nico", "Harmonic Bell")}
+                          {t("Sino Harmônico", "Harmonic Bell")}
                         </option>
                         <option value="synth">
                           {t("Sintetizador Suave", "Warm Synth")}
@@ -952,7 +952,7 @@ export const SettingsView: React.FC<{
                         patchAndPersist({ notifyOnStageComplete: v })
                       }
                       label={t(
-                        "Tocar som discreto ao finalizar cada etapa intermediÃ¡ria (Git Sync, Build, ZIP)",
+                        "Tocar som discreto ao finalizar cada etapa intermediária (Git Sync, Build, ZIP)",
                         "Play subtle cue when each intermediate stage completes (Git Sync, Build, ZIP)"
                       )}
                     />
@@ -961,7 +961,7 @@ export const SettingsView: React.FC<{
                       disabled={resolvedNotificationMode === "off"}
                       onChange={(v) => patchAndPersist({ notifyOnSuccess: v })}
                       label={t(
-                        "Notificar ao concluir a execuÃ§Ã£o completa com sucesso",
+                        "Notificar ao concluir a execução completa com sucesso",
                         "Notify when the pipeline finishes successfully"
                       )}
                     />
@@ -970,7 +970,7 @@ export const SettingsView: React.FC<{
                       disabled={resolvedNotificationMode === "off"}
                       onChange={(v) => patchAndPersist({ notifyOnFailure: v })}
                       label={t(
-                        "Notificar quando ocorrer falha na compilaÃ§Ã£o ou envio",
+                        "Notificar quando ocorrer falha na compilação ou envio",
                         "Notify when a build or upload fails"
                       )}
                     />
@@ -1029,7 +1029,7 @@ export const SettingsView: React.FC<{
                       }
                     >
                       <Play className="w-[13px] h-[13px]" />
-                      {t("Ouvir som de conclusÃ£o", "Preview completion sound")}
+                      {t("Ouvir som de conclusão", "Preview completion sound")}
                     </ForgeButton>
                     <ForgeButton
                       size="sm"
@@ -1046,7 +1046,7 @@ export const SettingsView: React.FC<{
           </section>
         )}
 
-        {/* 4. BANDEJA DO WINDOWS E INICIALIZAÃ‡ÃƒO */}
+        {/* 4. BANDEJA DO WINDOWS E INICIALIZAÇÃO */}
         {categoryVisibility.tray && (
           <section
             ref={(el) => {
@@ -1057,7 +1057,7 @@ export const SettingsView: React.FC<{
             <div className="border-b border-[var(--divider)] pb-[10px]">
               <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
                 {t(
-                  "Bandeja do Windows e inicializaÃ§Ã£o",
+                  "Bandeja do Windows e inicialização",
                   "Windows tray & startup"
                 )}
               </h2>
@@ -1074,7 +1074,7 @@ export const SettingsView: React.FC<{
                 <ForgeCard className="flex flex-col gap-[16px]">
                   <div>
                     <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
-                      {t("Ao clicar em fechar (Ã—)", "When clicking close (Ã—)")}
+                      {t("Ao clicar em fechar (×)", "When clicking close (×)")}
                     </h3>
                     <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[3px]">
                       {t(
@@ -1089,7 +1089,7 @@ export const SettingsView: React.FC<{
                       selected={(settings.closeBehavior || "ask") === "ask"}
                       label={t("Perguntar sempre", "Always ask")}
                       description={t(
-                        "Exibe o diÃ¡logo com as opÃ§Ãµes de minimizar ou encerrar.",
+                        "Exibe o diálogo com as opções de minimizar ou encerrar.",
                         "Shows the dialog with options to minimize or quit."
                       )}
                       onSelect={() =>
@@ -1100,7 +1100,7 @@ export const SettingsView: React.FC<{
                       selected={settings.closeBehavior === "tray"}
                       label={t("Minimizar para a bandeja", "Minimize to tray")}
                       description={t(
-                        "MantÃ©m o aplicativo disponÃ­vel perto do relÃ³gio do Windows.",
+                        "Mantém o aplicativo disponível perto do relógio do Windows.",
                         "Keeps the app available near the Windows system clock."
                       )}
                       onSelect={() =>
@@ -1113,7 +1113,7 @@ export const SettingsView: React.FC<{
                       selected={settings.closeBehavior === "exit"}
                       label={t("Encerrar o aplicativo", "Quit application")}
                       description={t(
-                        "Fecha completamente quando nÃ£o hÃ¡ tarefas em execuÃ§Ã£o.",
+                        "Fecha completamente quando não há tarefas em execução.",
                         "Exits completely when no tasks are running."
                       )}
                       onSelect={() =>
@@ -1131,7 +1131,7 @@ export const SettingsView: React.FC<{
                         patchAndPersist({ confirmBeforeExitWhileRunning: v })
                       }
                       label={t(
-                        "Exigir confirmaÃ§Ã£o antes de encerrar durante tarefa em andamento",
+                        "Exigir confirmação antes de encerrar durante tarefa em andamento",
                         "Require confirmation before exiting while a task is running"
                       )}
                     />
@@ -1143,7 +1143,7 @@ export const SettingsView: React.FC<{
                 <ForgeCard className="flex flex-col gap-[18px]">
                   <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
                     {t(
-                      "InicializaÃ§Ã£o com o sistema",
+                      "Inicialização com o sistema",
                       "System startup"
                     )}
                   </h3>
@@ -1155,7 +1155,7 @@ export const SettingsView: React.FC<{
                       </span>
                       <span className="text-[12px] leading-[16px] text-[var(--label-secondary)]">
                         {t(
-                          "Inicia automaticamente apÃ³s entrar na sua conta do Windows.",
+                          "Inicia automaticamente após entrar na sua conta do Windows.",
                           "Starts automatically after signing in to Windows."
                         )}
                       </span>
@@ -1186,7 +1186,7 @@ export const SettingsView: React.FC<{
 
                   <ForgeCallout tone="accent">
                     {t(
-                      "Pelo menu da bandeja vocÃª pode alternar de perfil rapidamente e disparar Git Sync, Build Unreal, envio Steam ou a pipeline completa.",
+                      "Pelo menu da bandeja você pode alternar de perfil rapidamente e disparar Git Sync, Build Unreal, envio Steam ou a pipeline completa.",
                       "From the tray menu you can switch profiles quickly and trigger Git Sync, Unreal Build, Steam upload, or the full pipeline."
                     )}
                   </ForgeCallout>
@@ -1210,7 +1210,7 @@ export const SettingsView: React.FC<{
               </h2>
               <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
                 {t(
-                  "InstalaÃ§Ãµes da Unreal Engine e editores de cÃ³digo disponÃ­veis nesta estaÃ§Ã£o.",
+                  "Instalações da Unreal Engine e editores de código disponíveis nesta estação.",
                   "Unreal Engine installations and code editors detected on this workstation."
                 )}
               </p>
@@ -1221,7 +1221,7 @@ export const SettingsView: React.FC<{
                 <ForgeCard className="flex flex-col gap-[14px]">
                   <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
                     {t(
-                      `Engines Unreal disponÃ­veis (${engines.length})`,
+                      `Engines Unreal disponíveis (${engines.length})`,
                       `Available Unreal Engines (${engines.length})`
                     )}
                   </h3>
@@ -1251,8 +1251,8 @@ export const SettingsView: React.FC<{
                       onClick={onRescanEnvironment}
                     >
                       {rescanning
-                        ? t("Detectandoâ€¦", "Scanningâ€¦")
-                        : t("Detectar instalaÃ§Ãµes", "Detect installations")}
+                        ? t("Detectando…", "Scanning…")
+                        : t("Detectar instalações", "Detect installations")}
                     </ForgeButton>
                     <ForgeButton onClick={() => void handleAddManualEngine()}>
                       {t("Adicionar manualmente", "Add manually")}
@@ -1309,10 +1309,10 @@ export const SettingsView: React.FC<{
                       value={customIdeExe}
                       onChange={(e) => setCustomIdeExe(e.target.value)}
                       placeholder={t(
-                        "Caminho do executÃ¡vel .exe",
+                        "Caminho do executável .exe",
                         "Executable path (.exe)"
                       )}
-                      actionLabel={t("Procurarâ€¦", "Browseâ€¦")}
+                      actionLabel={t("Procurar…", "Browse…")}
                       onAction={() => void handleBrowseCustomIdeExe()}
                     />
                     <div>
@@ -1331,7 +1331,7 @@ export const SettingsView: React.FC<{
           </section>
         )}
 
-        {/* 6. INTEGRAÃ‡Ã•ES E SEGURANÃ‡A */}
+        {/* 6. INTEGRAÇÕES E SEGURANÇA */}
         {categoryVisibility.integrations && (
           <section
             ref={(el) => {
@@ -1341,11 +1341,11 @@ export const SettingsView: React.FC<{
           >
             <div className="border-b border-[var(--divider)] pb-[10px]">
               <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
-                {t("IntegraÃ§Ãµes e seguranÃ§a", "Integrations & security")}
+                {t("Integrações e segurança", "Integrations & security")}
               </h2>
               <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
                 {t(
-                  "DiretÃ³rios globais padrÃ£o e credenciais protegidas pelo cofre criptografado DPAPI do Windows.",
+                  "Diretórios globais padrão e credenciais protegidas pelo cofre criptografado DPAPI do Windows.",
                   "Global default directories and credentials protected by the Windows DPAPI encrypted vault."
                 )}
               </p>
@@ -1356,13 +1356,13 @@ export const SettingsView: React.FC<{
                 <ForgeCard className="flex flex-col gap-[14px]">
                   <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
                     {t(
-                      "Caminhos padrÃ£o e Steamworks SDK",
+                      "Caminhos padrão e Steamworks SDK",
                       "Default paths & Steamworks SDK"
                     )}
                   </h3>
 
                   <ForgeFieldLabel
-                    label={t("Steamworks SDK padrÃ£o", "Default Steamworks SDK")}
+                    label={t("Steamworks SDK padrão", "Default Steamworks SDK")}
                   >
                     <ForgeTextField
                       value={settings.defaultSteamSdkPath}
@@ -1370,14 +1370,14 @@ export const SettingsView: React.FC<{
                         patchSettings({ defaultSteamSdkPath: e.target.value })
                       }
                       placeholder="C:\SDKs\Steam SDK"
-                      actionLabel={t("Procurarâ€¦", "Browseâ€¦")}
+                      actionLabel={t("Procurar…", "Browse…")}
                       onAction={() => void handleBrowseDefaultSdk()}
                     />
                   </ForgeFieldLabel>
 
                   <ForgeFieldLabel
                     label={t(
-                      "DiretÃ³rio raiz padrÃ£o de builds",
+                      "Diretório raiz padrão de builds",
                       "Default builds root directory"
                     )}
                   >
@@ -1386,14 +1386,14 @@ export const SettingsView: React.FC<{
                       onChange={(e) =>
                         patchSettings({ defaultBuildsRoot: e.target.value })
                       }
-                      actionLabel={t("Procurarâ€¦", "Browseâ€¦")}
+                      actionLabel={t("Procurar…", "Browse…")}
                       onAction={() => void handleBrowseDefaultBuilds()}
                     />
                   </ForgeFieldLabel>
 
                   <ForgeFieldLabel
                     label={t(
-                      "DiretÃ³rio raiz de Git Worktrees",
+                      "Diretório raiz de Git Worktrees",
                       "Default Git Worktrees root"
                     )}
                   >
@@ -1402,7 +1402,7 @@ export const SettingsView: React.FC<{
                       onChange={(e) =>
                         patchSettings({ defaultWorktreeRoot: e.target.value })
                       }
-                      actionLabel={t("Procurarâ€¦", "Browseâ€¦")}
+                      actionLabel={t("Procurar…", "Browse…")}
                       onAction={() => void handleBrowseDefaultWorktrees()}
                     />
                   </ForgeFieldLabel>
@@ -1428,14 +1428,14 @@ export const SettingsView: React.FC<{
 
                   <p className="text-[12px] leading-[17px] text-[var(--label-secondary)] m-0">
                     {t(
-                      "Tokens GitHub, senhas Steamworks e chaves Pak ficam isolados com CryptProtectData no usuÃ¡rio Windows atual e nunca saem em arquivos exportados.",
+                      "Tokens GitHub, senhas Steamworks e chaves Pak ficam isolados com CryptProtectData no usuário Windows atual e nunca saem em arquivos exportados.",
                       "GitHub tokens, Steamworks passwords, and Pak keys stay isolated via CryptProtectData on the current Windows user and are never written to exported files."
                     )}
                   </p>
 
                   <ForgeFieldLabel
                     label={t(
-                      "Personal Access Token (repositÃ³rios privados)",
+                      "Personal Access Token (repositórios privados)",
                       "Personal Access Token (private repositories)"
                     )}
                   >
@@ -1467,8 +1467,8 @@ export const SettingsView: React.FC<{
                       onClick={() => onNavigate("steam")}
                     >
                       {t(
-                        "Credenciais Steam do perfil ativo â†’",
-                        "Active profile Steam credentials â†’"
+                        "Credenciais Steam do perfil ativo →",
+                        "Active profile Steam credentials →"
                       )}
                     </ForgeButton>
                   </div>
@@ -1478,7 +1478,7 @@ export const SettingsView: React.FC<{
           </section>
         )}
 
-        {/* 7. ATUALIZAÃ‡Ã•ES, PATCH NOTES E DIAGNÃ“STICO */}
+        {/* 7. ATUALIZAÇÕES, PATCH NOTES E DIAGNÓSTICO */}
         {categoryVisibility.updates &&
           (() => {
             const snap = updaterSnapshot;
@@ -1517,7 +1517,7 @@ export const SettingsView: React.FC<{
                 <div className="border-b border-[var(--divider)] pb-[10px]">
                   <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
                     {t(
-                      "AtualizaÃ§Ãµes, Patch Notes e diagnÃ³stico",
+                      "Atualizações, Patch Notes e diagnóstico",
                       "Updates, Patch Notes & diagnostics"
                     )}
                   </h2>
@@ -1535,7 +1535,7 @@ export const SettingsView: React.FC<{
                       <div className="flex items-center justify-between gap-[10px]">
                         <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
                           {t(
-                            "AtualizaÃ§Ãµes automÃ¡ticas",
+                            "Atualizações automáticas",
                             "Automatic updates"
                           )}
                         </h3>
@@ -1560,13 +1560,13 @@ export const SettingsView: React.FC<{
                         >
                           <option value="stable">
                             {t(
-                              "EstÃ¡vel (Releases oficiais)",
+                              "Estável (Releases oficiais)",
                               "Stable (Official releases)"
                             )}
                           </option>
                           <option value="beta">
                             {t(
-                              "Beta & Hotfixes rÃ¡pidos",
+                              "Beta & Hotfixes rápidos",
                               "Beta & rapid hotfixes"
                             )}
                           </option>
@@ -1584,7 +1584,7 @@ export const SettingsView: React.FC<{
                             </span>
                             <span className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
                               {t(
-                                "Baixa em segundo plano quando o aplicativo estÃ¡ ocioso.",
+                                "Baixa em segundo plano quando o aplicativo está ocioso.",
                                 "Downloads in the background when the app is idle."
                               )}
                             </span>
@@ -1604,13 +1604,13 @@ export const SettingsView: React.FC<{
                           <div className="flex flex-col gap-[2px] flex-1 min-w-0">
                             <span className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)]">
                               {t(
-                                "Instalar atualizaÃ§Ã£o ao sair",
+                                "Instalar atualização ao sair",
                                 "Install update on exit"
                               )}
                             </span>
                             <span className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
                               {t(
-                                "Aplica o pacote ao fechar e exibe as Patch Notes na prÃ³xima abertura.",
+                                "Aplica o pacote ao fechar e exibe as Patch Notes na próxima abertura.",
                                 "Applies the update on exit and shows Patch Notes on the next launch."
                               )}
                             </span>
@@ -1629,8 +1629,8 @@ export const SettingsView: React.FC<{
                           <div className="flex items-center justify-between text-[12px] leading-[15px] text-[var(--label-secondary)]">
                             <span>
                               {t(
-                                `Baixando ${snap?.availableVersion || ""}â€¦`,
-                                `Downloading ${snap?.availableVersion || ""}â€¦`
+                                `Baixando ${snap?.availableVersion || ""}…`,
+                                `Downloading ${snap?.availableVersion || ""}…`
                               )}
                             </span>
                             <span className="tabular-nums">
@@ -1663,21 +1663,21 @@ export const SettingsView: React.FC<{
                           onClick={() => void handleCheckUpdates()}
                         >
                           {isChecking
-                            ? t("Verificandoâ€¦", "Checkingâ€¦")
+                            ? t("Verificando…", "Checking…")
                             : isDownloading
                             ? t(
-                                `Baixando (${snap?.progressPercent ?? 0}%)â€¦`,
-                                `Downloading (${snap?.progressPercent ?? 0}%)â€¦`
+                                `Baixando (${snap?.progressPercent ?? 0}%)…`,
+                                `Downloading (${snap?.progressPercent ?? 0}%)…`
                               )
                             : isInstalling
                             ? t(
-                                "Instalando e reiniciandoâ€¦",
-                                "Installing and restartingâ€¦"
+                                "Instalando e reiniciando…",
+                                "Installing and restarting…"
                               )
                             : isReady
                             ? isRunning
                               ? t(
-                                  "AtualizaÃ§Ã£o pronta (aguardando build)",
+                                  "Atualização pronta (aguardando build)",
                                   "Update ready (waiting for build)"
                                 )
                               : t(
@@ -1698,7 +1698,7 @@ export const SettingsView: React.FC<{
                                 })`
                               )
                             : t(
-                                "Verificar atualizaÃ§Ãµes agora",
+                                "Verificar atualizações agora",
                                 "Check for updates now"
                               )}
                         </ForgeButton>
@@ -1708,7 +1708,7 @@ export const SettingsView: React.FC<{
                             void openUrl(`${currentRepoUrl.replace(/\/$/, "")}/releases`)
                           }
                         >
-                          {t("GitHub Releases â†—", "GitHub Releases â†—")}
+                          {t("GitHub Releases ↗", "GitHub Releases ↗")}
                         </ForgeButton>
                       </div>
 
@@ -1724,13 +1724,13 @@ export const SettingsView: React.FC<{
                     <ForgeCard className="flex flex-col gap-[14px]">
                       <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
                         {t(
-                          "Novidades da versÃ£o e diagnÃ³stico",
+                          "Novidades da versão e diagnóstico",
                           "Release notes & diagnostics"
                         )}
                       </h3>
                       <p className="text-[12px] leading-[17px] text-[var(--label-secondary)] m-0">
                         {t(
-                          "Toda vez que o aplicativo Ã© atualizado, a janela de Patch Notes exibe automaticamente o Markdown oficial da Release na primeira abertura.",
+                          "Toda vez que o aplicativo é atualizado, a janela de Patch Notes exibe automaticamente o Markdown oficial da Release na primeira abertura.",
                           "Whenever the app updates, the Patch Notes modal automatically renders the official Release Markdown on first launch."
                         )}
                       </p>
@@ -1742,14 +1742,14 @@ export const SettingsView: React.FC<{
                         />
                         <ForgeKeyValue
                           label={t(
-                            "Workflow de publicaÃ§Ã£o",
+                            "Workflow de publicação",
                             "Release workflow"
                           )}
                           value=".github/workflows/release.yml"
                         />
                         {snap?.lastCheckedAt && (
                           <ForgeKeyValue
-                            label={t("Ãšltima verificaÃ§Ã£o", "Last checked")}
+                            label={t("Última verificação", "Last checked")}
                             value={new Date(snap.lastCheckedAt).toLocaleString(
                               lang === "en" ? "en-US" : "pt-BR"
                             )}
@@ -1777,8 +1777,8 @@ export const SettingsView: React.FC<{
                         )}
                         <ForgeButton onClick={() => onNavigate("advanced")}>
                           {t(
-                            "ParÃ¢metros avanÃ§ados UAT â†’",
-                            "Advanced UAT flags â†’"
+                            "Parâmetros avançados UAT →",
+                            "Advanced UAT flags →"
                           )}
                         </ForgeButton>
                       </div>
@@ -1791,19 +1791,19 @@ export const SettingsView: React.FC<{
       </ElasticScrollArea>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     Â·     ${t(
-          "CONFIGURAÃ‡Ã•ES GLOBAIS",
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t(
+          "CONFIGURAÇÕES GLOBAIS",
           "GLOBAL SETTINGS"
         )}`}
       >
         <ForgeButton onClick={() => onNavigate("overview")}>
-          {t("Voltar Ã  VisÃ£o geral", "Back to Overview")}
+          {t("Voltar à Visão geral", "Back to Overview")}
         </ForgeButton>
         <ForgeButton
           variant="primary"
           onClick={() => onSaveSettingsNow(settings)}
         >
-          {t("Salvar alteraÃ§Ãµes", "Save changes")}
+          {t("Salvar alterações", "Save changes")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>

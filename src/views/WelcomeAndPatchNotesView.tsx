@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ExternalLink, Sparkles } from "lucide-react";
 import { ElasticScrollArea } from "../components/MotionPrimitives";
@@ -245,7 +245,7 @@ export const PatchNotesModal: React.FC<{
             publishedAt: null,
             source: "bundled",
             markdown: t(
-              `### Novidades da versÃ£o v${appVersion}\n- Melhorias visuais com gradientes de cor, espaÃ§amento refinado e barra lateral em dois modos.\n- Nova tela Ãºnica de ConfiguraÃ§Ãµes com busca instantÃ¢nea e sons de notificaÃ§Ã£o.\n- Perfil do usuÃ¡rio com assinatura em perfis exportados.`,
+              `### Novidades da versão v${appVersion}\n- Melhorias visuais com gradientes de cor, espaçamento refinado e barra lateral em dois modos.\n- Nova tela única de Configurações com busca instantânea e sons de notificação.\n- Perfil do usuário com assinatura em perfis exportados.`,
               `### What's new in v${appVersion}\n- Visual overhaul with accent gradients, refined spacing, and dual-mode sidebar.\n- Single-page Settings with instant search and studio notification sounds.\n- User profile with signature support on exported profiles.`
             ),
           });
@@ -270,7 +270,7 @@ export const PatchNotesModal: React.FC<{
           <div className="flex items-center gap-[8px]">
             <ForgeStatusBadge tone="accent">
               <Sparkles className="w-[13px] h-[13px]" />
-              {t(`NOVIDADES Â· v${appVersion}`, `WHAT'S NEW Â· v${appVersion}`)}
+              {t(`NOVIDADES · v${appVersion}`, `WHAT'S NEW · v${appVersion}`)}
             </ForgeStatusBadge>
             {notes && (
               <ForgeStatusBadge
@@ -293,13 +293,13 @@ export const PatchNotesModal: React.FC<{
           <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)] m-0">
             {notes?.title ||
               t(
-                `O que mudou na versÃ£o ${appVersion}`,
+                `O que mudou na versão ${appVersion}`,
                 `What changed in version ${appVersion}`
               )}
           </h2>
           <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] mt-[4px] m-0">
             {t(
-              "Resumo das melhorias e recursos adicionados nesta atualizaÃ§Ã£o do Unreal Build Studio.",
+              "Resumo das melhorias e recursos adicionados nesta atualização do Unreal Build Studio.",
               "Summary of improvements and features added in this Unreal Build Studio update."
             )}
           </p>
@@ -384,7 +384,7 @@ export const WelcomeView: React.FC<{
       id: "dark",
       title: t("Cinza", "Gray"),
       desc: t(
-        "EquilÃ­brio suave para longas sessÃµes de build.",
+        "Equilíbrio suave para longas sessões de build.",
         "Balanced dark gray for long build sessions."
       ),
       bg: "#161618",
@@ -398,7 +398,7 @@ export const WelcomeView: React.FC<{
       id: "light",
       title: t("Claro", "Light"),
       desc: t(
-        "SuperfÃ­cies claras e leitura limpa em ambientes iluminados.",
+        "Superfícies claras e leitura limpa em ambientes iluminados.",
         "Bright surfaces and crisp contrast in well-lit rooms."
       ),
       bg: "#f5f5f7",
@@ -446,7 +446,7 @@ export const WelcomeView: React.FC<{
               <div className="flex flex-col gap-[4px]">
                 <div className="flex items-center gap-[8px] flex-wrap">
                   <ForgeStatusBadge tone="accent">
-                    {t("BOAS-VINDAS AO ESTÃšDIO", "WELCOME TO THE STUDIO")}
+                    {t("BOAS-VINDAS AO ESTÚDIO", "WELCOME TO THE STUDIO")}
                   </ForgeStatusBadge>
                   <ForgeStatusBadge tone="neutral">
                     v{appVersion}
@@ -478,8 +478,8 @@ export const WelcomeView: React.FC<{
 
           <p className="text-[13px] leading-[19px] text-[var(--label-secondary)] m-0 max-w-[820px]">
             {t(
-              "Escolha como deseja ser chamado, o tema visual e o estilo da barra lateral. Esta tela aparece apenas uma Ãºnica vez â€” nas prÃ³ximas atualizaÃ§Ãµes vocÃª verÃ¡ diretamente o resumo de novidades.",
-              "Choose how you want to be addressed, your visual theme, and your sidebar layout. This screen appears only once â€” on future updates you will see the release patch notes instead."
+              "Escolha como deseja ser chamado, o tema visual e o estilo da barra lateral. Esta tela aparece apenas uma única vez — nas próximas atualizações você verá diretamente o resumo de novidades.",
+              "Choose how you want to be addressed, your visual theme, and your sidebar layout. This screen appears only once — on future updates you will see the release patch notes instead."
             )}
           </p>
         </ForgeCard>
@@ -497,7 +497,7 @@ export const WelcomeView: React.FC<{
                 </h2>
                 <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] m-0 mt-[2px]">
                   {t(
-                    "Usado na saudaÃ§Ã£o do estÃºdio, no histÃ³rico local e na assinatura de perfis compartilhados.",
+                    "Usado na saudação do estúdio, no histórico local e na assinatura de perfis compartilhados.",
                     "Used in studio greetings, local build history, and exported profile signatures."
                   )}
                 </p>
@@ -523,7 +523,7 @@ export const WelcomeView: React.FC<{
 
               <ForgeFieldLabel
                 label={t(
-                  "Cargo ou estÃºdio (opcional)",
+                  "Cargo ou estúdio (opcional)",
                   "Role or studio (optional)"
                 )}
               >
@@ -536,8 +536,8 @@ export const WelcomeView: React.FC<{
                     })
                   }
                   placeholder={t(
-                    "Ex: Build Engineer Â· Indie Studio",
-                    "e.g. Build Engineer Â· Indie Studio"
+                    "Ex: Build Engineer · Indie Studio",
+                    "e.g. Build Engineer · Indie Studio"
                   )}
                 />
               </ForgeFieldLabel>
@@ -562,7 +562,7 @@ export const WelcomeView: React.FC<{
           <ForgeCard className="flex flex-col justify-between gap-[16px]">
             <div>
               <span className="text-[11px] leading-[14px] font-semibold uppercase tracking-[0.04em] text-[var(--label-secondary)]">
-                {t("PRÃ‰VIA DE IDENTIDADE", "IDENTITY PREVIEW")}
+                {t("PRÉVIA DE IDENTIDADE", "IDENTITY PREVIEW")}
               </span>
               <div className="mt-[12px] rounded-[12px] border border-[var(--divider)] bg-[var(--fill-tertiary)] p-[14px] flex items-center justify-between gap-[12px]">
                 <div className="flex items-center gap-[12px] min-w-0">
@@ -571,7 +571,7 @@ export const WelcomeView: React.FC<{
                   </span>
                   <div className="min-w-0">
                     <p className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] truncate m-0">
-                      {t(`OlÃ¡, ${displayPreview}`, `Hi, ${displayPreview}`)}
+                      {t(`Olá, ${displayPreview}`, `Hi, ${displayPreview}`)}
                     </p>
                     <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] truncate m-0 mt-[2px]">
                       {settings.authorRole?.trim() ||
@@ -598,7 +598,7 @@ export const WelcomeView: React.FC<{
               </div>
               <p className="text-[11px] leading-[15px] text-[var(--label-secondary)] m-0">
                 {t(
-                  "Quando vocÃª exportar um perfil para outro membro da equipe, o nome aparecerÃ¡ como autor da configuraÃ§Ã£o.",
+                  "Quando você exportar um perfil para outro membro da equipe, o nome aparecerá como autor da configuração.",
                   "When you export a profile to a teammate, your name appears as the configuration author."
                 )}
               </p>
@@ -615,7 +615,7 @@ export const WelcomeView: React.FC<{
               </h2>
               <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] m-0 mt-[3px]">
                 {t(
-                  "O tema e o gradiente influenciam suavemente as abas selecionadas, os botÃµes e a iluminaÃ§Ã£o da janela.",
+                  "O tema e o gradiente influenciam suavemente as abas selecionadas, os botões e a iluminação da janela.",
                   "Your theme and gradient subtly illuminate selected tabs, primary buttons, and ambient window surfaces."
                 )}
               </p>
@@ -760,7 +760,7 @@ export const WelcomeView: React.FC<{
             </h2>
             <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] m-0 mt-[3px]">
               {t(
-                "VocÃª tambÃ©m pode alternar entre os dois modos a qualquer instante pelo botÃ£o no topo da barra lateral.",
+                "Você também pode alternar entre os dois modos a qualquer instante pelo botão no topo da barra lateral.",
                 "You can also toggle between both modes anytime using the button at the top of the sidebar."
               )}
             </p>
@@ -783,13 +783,13 @@ export const WelcomeView: React.FC<{
                 <div className="h-[26px] rounded-[7px] forge-tab-active px-[8px] flex items-center gap-[7px] text-[var(--profile-ink)]">
                   <ForgeIconOverview className="w-[14px] h-[14px] shrink-0" />
                   <span className="text-[11px] font-semibold truncate">
-                    {t("VisÃ£o geral", "Overview")}
+                    {t("Visão geral", "Overview")}
                   </span>
                 </div>
                 <div className="h-[24px] rounded-[7px] px-[8px] flex items-center gap-[7px] text-[var(--label-secondary)]">
                   <ForgeIconCode className="w-[14px] h-[14px] shrink-0" />
                   <span className="text-[11px] truncate">
-                    {t("CÃ³digo-fonte", "Source")}
+                    {t("Código-fonte", "Source")}
                   </span>
                 </div>
                 <div className="h-[24px] rounded-[7px] px-[8px] flex items-center gap-[7px] text-[var(--label-secondary)]">
@@ -801,7 +801,7 @@ export const WelcomeView: React.FC<{
               <div className="flex-1 min-w-0 flex flex-col gap-[5px]">
                 <div className="flex items-center justify-between gap-[8px]">
                   <span className="text-[14px] leading-[18px] font-semibold text-[var(--label-primary)]">
-                    {t("Ãcones e tÃ­tulos", "Icons and labels")}
+                    {t("Ícones e títulos", "Icons and labels")}
                   </span>
                   {sidebarMode === "expanded" && (
                     <ForgeStatusBadge tone="accent">
@@ -811,7 +811,7 @@ export const WelcomeView: React.FC<{
                 </div>
                 <p className="text-[12px] leading-[17px] text-[var(--label-secondary)] m-0">
                   {t(
-                    "Mostra o Ã­cone Ã  esquerda e o nome de cada seÃ§Ã£o, alÃ©m do seletor rÃ¡pido de aparÃªncia e perfil ativo.",
+                    "Mostra o ícone à esquerda e o nome de cada seção, além do seletor rápido de aparência e perfil ativo.",
                     "Shows the icon on the left alongside each section title, plus the quick appearance switcher and active profile."
                   )}
                 </p>
@@ -851,7 +851,7 @@ export const WelcomeView: React.FC<{
               <div className="flex-1 min-w-0 flex flex-col gap-[5px]">
                 <div className="flex items-center justify-between gap-[8px]">
                   <span className="text-[14px] leading-[18px] font-semibold text-[var(--label-primary)]">
-                    {t("Somente Ã­cones", "Icons only")}
+                    {t("Somente ícones", "Icons only")}
                   </span>
                   {sidebarMode === "compact" && (
                     <ForgeStatusBadge tone="accent">
@@ -861,7 +861,7 @@ export const WelcomeView: React.FC<{
                 </div>
                 <p className="text-[12px] leading-[17px] text-[var(--label-secondary)] m-0">
                   {t(
-                    "Maximiza a Ã¡rea Ãºtil horizontal para logs, tabelas e parÃ¢metros da Unreal Engine com tooltips instantÃ¢neos.",
+                    "Maximiza a área útil horizontal para logs, tabelas e parâmetros da Unreal Engine com tooltips instantâneos.",
                     "Maximizes horizontal workspace for logs, tables, and Unreal Engine flags with instant hover tooltips."
                   )}
                 </p>
@@ -875,7 +875,7 @@ export const WelcomeView: React.FC<{
       <footer className="h-[78px] w-full shrink-0 bg-[var(--fill-tertiary)] border-t border-[var(--divider)] px-[48px] flex items-center justify-between gap-[16px]">
         <span className="text-[12px] leading-[15px] text-[var(--label-secondary)] truncate">
           {t(
-            "VocÃª pode ajustar apelido, tema, notificaÃ§Ãµes e barra lateral quando quiser.",
+            "Você pode ajustar apelido, tema, notificações e barra lateral quando quiser.",
             "You can adjust your nickname, theme, notifications, and sidebar anytime."
           )}
         </span>
@@ -883,8 +883,8 @@ export const WelcomeView: React.FC<{
         <div className="flex items-center gap-[12px] shrink-0">
           <ForgeButton variant="primary" onClick={onCompleteWelcome}>
             {t(
-              "ComeÃ§ar a usar o Unreal Build Studio â†’",
-              "Start using Unreal Build Studio â†’"
+              "Começar a usar o Unreal Build Studio →",
+              "Start using Unreal Build Studio →"
             )}
           </ForgeButton>
         </div>
