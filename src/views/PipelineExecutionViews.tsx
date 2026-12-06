@@ -38,6 +38,7 @@ import {
   resolveTargetCommitDisplay,
 } from "../utils/format";
 import { PreflightPanel } from "../components/PreflightPanel";
+import { findLatestUploadableBuild, resolveUploadSourceDir } from "../utils/uploadSource";
 
 export type ReviewScope = "full" | "build" | "upload";
 
@@ -85,11 +86,9 @@ export const ReviewView: React.FC<{
   const versionStr = formatVersionString(profile);
   const enabledDepots = profile.steamConfig.depots.filter((d) => d.enabled);
 
-  const fallbackHistoryArtifact = history.find(
-    (h) => h.profileId === profile.id && h.outputPath && h.outputSizeBytes > 0
-  );
+  const fallbackHistoryArtifact = findLatestUploadableBuild(history, profile.id);
   const effectiveUploadPath =
-    existingUploadDir || fallbackHistoryArtifact?.outputPath || previewOutDir;
+    resolveUploadSourceDir(existingUploadDir, history, profile.id, previewOutDir) || "";
 
   const hasUproject = Boolean(profile.uprojectPath.trim() && inspection);
   const hasEngine = Boolean(activeEngine);

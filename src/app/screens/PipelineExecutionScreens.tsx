@@ -3,6 +3,7 @@ import { api } from "../../api/tauri";
 import type { PipelineActionMode } from "../../types/models";
 import { CancelledView, ExecutionLogsView, FailureResumeView, ReviewView } from "../../views/PipelineExecutionViews";
 import { useWorkspace } from "../AppControllerContext";
+import { resolveUploadSourceDir } from "../../utils/uploadSource";
 
 export const ReviewScreen: React.FC = () => {
   const {
@@ -55,11 +56,7 @@ export const ReviewScreen: React.FC = () => {
             : "full_pipeline";
         const override =
           reviewScope === "upload"
-            ? existingUploadDir ||
-              history.find(
-                (h) => h.profileId === profile.id && h.outputPath
-              )?.outputPath ||
-              previewOutDir
+            ? resolveUploadSourceDir(existingUploadDir, history, profile.id, previewOutDir)
             : null;
         void startPipeline(mode, override);
       }}
