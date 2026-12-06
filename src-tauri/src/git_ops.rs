@@ -1,0 +1,1044 @@
+use crate::models::{
+    GitBranchInfo, GitCommitInfo, GitDirtyPolicy, GitHubPrInfo, GitHubRepoSummary,
+    GitProfileConfig, GitRepoStatus, GitSyncMode, GitTargetMode, GitWorktreeInfo,
+};
+use serde::Deserialize;
+use std::collections::HashSet;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+fn git_cmd(repo_dir: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.arg("-C").arg(repo_dir);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
+}
+
+fn run_command_with_timeout(mut cmd: Command, timeout: Duration) -> Result<Output, String> {
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("Falha ao executar git: {e}"))?;
+
+    let stdout_handle = child.stdout.take().map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = pipe.read_to_end(&mut buf);
+            buf
+        })
+    });
+    let stderr_handle = child.stderr.take().map(|mut pipe| {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = pipe.read_to_end(&mut buf);
+            buf
+        })
+    });
+
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break st,
+            Ok(None) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    if let Some(h) = stdout_handle {
+                        let _ = h.join();
+                    }
+                    if let Some(h) = stderr_handle {
+                        let _ = h.join();
+                    }
+                    return Err("Timeout executando operação remota Git".to_string());
+                }
+                std::thread::sleep(Duration::from_millis(35));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                return Err(format!("Erro aguardando processo Git: {e}"));
+            }
+        }
+    };
+
+    let stdout = stdout_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+    let stderr = stderr_handle
+        .and_then(|h| h.join().ok())
+        .unwrap_or_default();
+
+    Ok(Output {
+        status,
+        stdout,
+        stderr,
+    })
+}
+
+fn get_primary_remote(repo_dir: &Path) -> Option<String> {
+    let raw = run_git_capture(repo_dir, &["remote"]).ok()?;
+    let remotes: Vec<String> = raw
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .collect();
+    if remotes.iter().any(|r| r == "origin") {
+        Some("origin".to_string())
+    } else {
+        remotes.into_iter().next()
+    }
+}
+
+fn parse_symref_head_branch(ls_remote_stdout: &str) -> Option<String> {
+    for line in ls_remote_stdout.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("ref: refs/heads/") {
+            if let Some(branch) = rest.split_whitespace().next() {
+                let b = branch.trim();
+                if !b.is_empty() {
+                    return Some(b.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn ref_exists(repo_dir: &Path, full_ref: &str) -> bool {
+    run_git_capture(repo_dir, &["show-ref", "--verify", full_ref]).is_ok()
+}
+
+fn base64_encode(bytes: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3F) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3F) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3F) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn git_cmd_with_pat(repo_dir: &Path, pat: Option<&str>, remote_url: Option<&str>) -> Command {
+    let mut cmd = git_cmd(repo_dir);
+    if let (Some(token), Some(url)) = (pat, remote_url) {
+        let trimmed = token.trim();
+        if !trimmed.is_empty() && url.to_lowercase().contains("github.com") && url.starts_with("http")
+        {
+            let creds = format!("x-access-token:{trimmed}");
+            let b64 = base64_encode(creds.as_bytes());
+            cmd.arg("-c")
+                .arg(format!("http.extraHeader=Authorization: Basic {b64}"));
+        }
+    }
+    cmd
+}
+
+fn run_git_capture(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
+    let out = git_cmd(repo_dir)
+        .args(args)
+        .output()
+        .map_err(|e| format!("Falha ao executar git: {e}"))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return Err(if err.is_empty() { stdout } else { err });
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+pub fn parse_github_owner_repo(remote_url: &str) -> Option<String> {
+    let trimmed = remote_url.trim().trim_end_matches(".git");
+    if let Some(rest) = trimmed.strip_prefix("git@github.com:") {
+        return Some(rest.trim_matches('/').to_string());
+    }
+    if let Some(idx) = trimmed.find("github.com/") {
+        let rest = &trimmed[idx + "github.com/".len()..];
+        let parts: Vec<&str> = rest.split('/').filter(|s| !s.is_empty()).collect();
+        if parts.len() >= 2 {
+            return Some(format!("{}/{}", parts[0], parts[1]));
+        }
+    }
+    None
+}
+
+pub fn get_git_repo_root(project_or_repo_dir: &Path) -> Option<PathBuf> {
+    let out = git_cmd(project_or_repo_dir)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let root = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if root.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(root.replace('/', "\\")))
+    }
+}
+
+pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, String> {
+    let repo_root = match get_git_repo_root(project_or_repo_dir) {
+        Some(r) => r,
+        None => {
+            return Ok(GitRepoStatus {
+                is_git_repo: false,
+                repo_root: project_or_repo_dir.to_string_lossy().to_string(),
+                remote_url: None,
+                github_owner_repo: None,
+                current_branch: None,
+                current_commit: None,
+                current_short_commit: None,
+                default_branch: String::new(),
+                is_dirty: false,
+                dirty_files_count: 0,
+                dirty_summary: Vec::new(),
+                ahead: 0,
+                behind: 0,
+                branches: Vec::new(),
+                tags: Vec::new(),
+                worktrees: Vec::new(),
+            });
+        }
+    };
+
+    let primary_remote = get_primary_remote(&repo_root);
+    let remote_name_for_url = primary_remote.as_deref().unwrap_or("origin");
+    let remote_url = run_git_capture(&repo_root, &["remote", "get-url", remote_name_for_url])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let github_owner_repo = remote_url.as_deref().and_then(parse_github_owner_repo);
+
+    let current_branch = run_git_capture(&repo_root, &["symbolic-ref", "--short", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let current_commit = run_git_capture(&repo_root, &["rev-parse", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let current_short_commit = current_commit
+        .as_deref()
+        .map(|h| h.chars().take(8).collect::<String>());
+
+    // Status dirty
+    let status_out = run_git_capture(&repo_root, &["status", "--porcelain"]).unwrap_or_default();
+    let dirty_lines: Vec<String> = status_out
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.to_string())
+        .collect();
+    let dirty_files_count = dirty_lines.len();
+    let dirty_summary: Vec<String> = dirty_lines.into_iter().take(25).collect();
+    let is_dirty = dirty_files_count > 0;
+
+    // Ahead / Behind
+    let (mut ahead, mut behind) = (0i32, 0i32);
+    if let Ok(ab) = run_git_capture(
+        &repo_root,
+        &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"],
+    ) {
+        let nums: Vec<&str> = ab.split_whitespace().collect();
+        if nums.len() == 2 {
+            ahead = nums[0].parse().unwrap_or(0);
+            behind = nums[1].parse().unwrap_or(0);
+        }
+    }
+
+    // Branches (local + remote)
+    let fmt = "%(refname:short)|%(refname)|%(objectname)|%(objectname:short)|%(subject)|%(authorname)|%(committerdate:iso8601)";
+    let remote_ref_root = primary_remote
+        .as_deref()
+        .map(|r| format!("refs/remotes/{r}"))
+        .unwrap_or_else(|| "refs/remotes/origin".to_string());
+    let branches_raw = run_git_capture(
+        &repo_root,
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            &format!("--format={fmt}"),
+            "refs/heads",
+            &remote_ref_root,
+        ],
+    )
+    .unwrap_or_default();
+
+    let mut branches = Vec::new();
+    let mut local_names = HashSet::new();
+    let mut remote_short_names = HashSet::new();
+    let remote_prefix = primary_remote
+        .as_deref()
+        .map(|r| format!("{r}/"))
+        .unwrap_or_else(|| "origin/".to_string());
+
+    for line in branches_raw.lines() {
+        let parts: Vec<&str> = line.splitn(7, '|').collect();
+        if parts.len() < 7 {
+            continue;
+        }
+        let short_name = parts[0].trim().to_string();
+        let full_name = parts[1].trim().to_string();
+        let is_remote = full_name.starts_with("refs/remotes/");
+        if full_name.ends_with("/HEAD") || (is_remote && !short_name.contains('/')) {
+            continue;
+        }
+        let is_current = !is_remote && current_branch.as_deref() == Some(short_name.as_str());
+        if is_remote {
+            let clean = short_name
+                .strip_prefix(&remote_prefix)
+                .or_else(|| short_name.strip_prefix("origin/"))
+                .unwrap_or(&short_name)
+                .to_string();
+            remote_short_names.insert(clean);
+        } else {
+            local_names.insert(short_name.clone());
+        }
+        branches.push(GitBranchInfo {
+            name: short_name,
+            full_name,
+            is_remote,
+            is_current,
+            last_commit_hash: parts[2].trim().to_string(),
+            last_commit_short: parts[3].trim().to_string(),
+            last_commit_subject: parts[4].trim().to_string(),
+            last_commit_author: parts[5].trim().to_string(),
+            last_commit_date: parts[6].trim().to_string(),
+        });
+    }
+
+    // Default branch detection:
+    // 1) Validate <remote>/HEAD points to an existing branch (reject dangling refs like deleted main!)
+    let mut default_branch = primary_remote
+        .as_deref()
+        .and_then(|remote| {
+            let sym = run_git_capture(
+                &repo_root,
+                &["symbolic-ref", &format!("refs/remotes/{remote}/HEAD")],
+            )
+            .ok()?;
+            let stripped = sym
+                .trim()
+                .strip_prefix(&format!("refs/remotes/{remote}/"))?
+                .trim()
+                .to_string();
+            if remote_short_names.contains(&stripped) || local_names.contains(&stripped) {
+                Some(stripped)
+            } else {
+                None
+            }
+        })
+        .unwrap_or_default();
+
+    // 2) Check common candidate names in remote branches first (avoids stale local-only main),
+    // then local branches.
+    if default_branch.is_empty() {
+        for candidate in ["main", "master", "develop", "development", "trunk"] {
+            if remote_short_names.contains(candidate) {
+                default_branch = candidate.to_string();
+                break;
+            }
+        }
+    }
+    if default_branch.is_empty() {
+        for candidate in ["main", "master", "develop", "development", "trunk"] {
+            if local_names.contains(candidate) {
+                default_branch = candidate.to_string();
+                break;
+            }
+        }
+    }
+
+    // 3) Fallback to current checked-out branch, then any existing branch (never invent "main")
+    if default_branch.is_empty() {
+        if let Some(cur) = &current_branch {
+            default_branch = cur.clone();
+        } else if let Some(first_local) = branches.iter().find(|b| !b.is_remote) {
+            default_branch = first_local.name.clone();
+        } else if let Some(first_remote) = branches.iter().find(|b| b.is_remote) {
+            default_branch = first_remote
+                .name
+                .strip_prefix(&remote_prefix)
+                .or_else(|| first_remote.name.strip_prefix("origin/"))
+                .unwrap_or(&first_remote.name)
+                .to_string();
+        }
+    }
+
+    // Tags
+    let tags_raw = run_git_capture(&repo_root, &["tag", "--sort=-creatordate"]).unwrap_or_default();
+    let tags: Vec<String> = tags_raw
+        .lines()
+        .map(|l| l.trim().to_string())
+        .filter(|l| !l.is_empty())
+        .take(40)
+        .collect();
+
+    // Worktrees
+    let wt_raw = run_git_capture(&repo_root, &["worktree", "list", "--porcelain"]).unwrap_or_default();
+    let mut worktrees = Vec::new();
+    let mut cur_path = String::new();
+    let mut cur_head = String::new();
+    let mut cur_branch = String::new();
+    for line in wt_raw.lines() {
+        if line.trim().is_empty() {
+            if !cur_path.is_empty() {
+                let is_main = Path::new(&cur_path) == repo_root;
+                worktrees.push(GitWorktreeInfo {
+                    path: cur_path.replace('/', "\\"),
+                    branch: cur_branch.clone(),
+                    head: cur_head.clone(),
+                    is_main,
+                });
+                cur_path.clear();
+                cur_head.clear();
+                cur_branch.clear();
+            }
+            continue;
+        }
+        if let Some(p) = line.strip_prefix("worktree ") {
+            cur_path = p.trim().to_string();
+        } else if let Some(h) = line.strip_prefix("HEAD ") {
+            cur_head = h.trim().chars().take(8).collect();
+        } else if let Some(b) = line.strip_prefix("branch ") {
+            cur_branch = b.trim().trim_start_matches("refs/heads/").to_string();
+        } else if line == "detached" {
+            cur_branch = "detached HEAD".to_string();
+        }
+    }
+    if !cur_path.is_empty() {
+        let is_main = Path::new(&cur_path) == repo_root;
+        worktrees.push(GitWorktreeInfo {
+            path: cur_path.replace('/', "\\"),
+            branch: cur_branch,
+            head: cur_head,
+            is_main,
+        });
+    }
+
+    Ok(GitRepoStatus {
+        is_git_repo: true,
+        repo_root: repo_root.to_string_lossy().to_string(),
+        remote_url,
+        github_owner_repo,
+        current_branch,
+        current_commit,
+        current_short_commit,
+        default_branch,
+        is_dirty,
+        dirty_files_count,
+        dirty_summary,
+        ahead,
+        behind,
+        branches,
+        tags,
+        worktrees,
+    })
+}
+
+/// Queries `<remote> HEAD` directly from the remote server using `git ls-remote --symref`
+/// with a bounded timeout so it never hangs, and updates `refs/remotes/<remote>/HEAD`
+/// whenever `<remote>/<branch>` exists locally.
+pub fn sync_remote_head_only(repo_dir: &Path, pat: Option<&str>) -> Result<Option<String>, String> {
+    let Some(remote) = get_primary_remote(repo_dir) else {
+        return Ok(None);
+    };
+    let remote_url = run_git_capture(repo_dir, &["remote", "get-url", &remote]).ok();
+    let mut cmd = git_cmd_with_pat(repo_dir, pat, remote_url.as_deref());
+    cmd.args(["ls-remote", "--symref", &remote, "HEAD"]);
+    let out = run_command_with_timeout(cmd, Duration::from_secs(8))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            "Falha consultando HEAD remoto".to_string()
+        } else {
+            err
+        });
+    }
+
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let Some(branch) = parse_symref_head_branch(&stdout) else {
+        return Ok(None);
+    };
+
+    let target_remote_ref = format!("refs/remotes/{remote}/{branch}");
+    let head_symref = format!("refs/remotes/{remote}/HEAD");
+    if ref_exists(repo_dir, &target_remote_ref) {
+        let _ = run_git_capture(repo_dir, &["symbolic-ref", &head_symref, &target_remote_ref]);
+    } else if let Ok(prev_target) = run_git_capture(repo_dir, &["symbolic-ref", &head_symref]) {
+        if !ref_exists(repo_dir, prev_target.trim()) {
+            let _ = run_git_capture(repo_dir, &["symbolic-ref", "-d", &head_symref]);
+        }
+    }
+
+    Ok(Some(branch))
+}
+
+pub fn sync_remote_head_and_inspect(
+    repo_dir: &Path,
+    pat: Option<&str>,
+) -> Result<(Option<String>, GitRepoStatus), String> {
+    let remote_default = sync_remote_head_only(repo_dir, pat)?;
+    let mut status = inspect_git_repo(repo_dir)?;
+    if let Some(ref branch) = remote_default {
+        status.default_branch = branch.clone();
+    }
+    Ok((remote_default, status))
+}
+
+pub fn fetch_remote(repo_dir: &Path, pat: Option<&str>) -> Result<String, String> {
+    let remote = get_primary_remote(repo_dir).unwrap_or_else(|| "origin".to_string());
+    let remote_url = run_git_capture(repo_dir, &["remote", "get-url", &remote]).ok();
+    let out = git_cmd_with_pat(repo_dir, pat, remote_url.as_deref())
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["fetch", "--all", "--prune", "--tags"])
+        .output()
+        .map_err(|e| format!("Falha ao executar git fetch: {e}"))?;
+
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(format!("Erro no git fetch: {err}"));
+    }
+
+    // Sync `<remote>/HEAD` from the remote server (git fetch does not update origin/HEAD!).
+    // If the repo used single-branch fetch refspec and lacks that remote branch locally, fetch it too.
+    if let Ok(Some(remote_default)) = sync_remote_head_only(repo_dir, pat) {
+        let remote_ref = format!("refs/remotes/{remote}/{remote_default}");
+        if !ref_exists(repo_dir, &remote_ref) {
+            let refspec = format!("refs/heads/{remote_default}:{remote_ref}");
+            let _ = git_cmd_with_pat(repo_dir, pat, remote_url.as_deref())
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .args(["fetch", &remote, &refspec])
+                .output();
+        }
+        if ref_exists(repo_dir, &remote_ref) {
+            let _ = run_git_capture(
+                repo_dir,
+                &["symbolic-ref", &format!("refs/remotes/{remote}/HEAD"), &remote_ref],
+            );
+        }
+    }
+
+    let combined = format!(
+        "{}\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    Ok(combined.trim().to_string())
+}
+
+fn resolve_log_ref(repo_dir: &Path, branch_or_ref: &str) -> String {
+    let trimmed = branch_or_ref.trim();
+    if trimmed.is_empty() {
+        return "HEAD".to_string();
+    }
+    if run_git_capture(repo_dir, &["rev-parse", "--verify", trimmed]).is_ok() {
+        return trimmed.to_string();
+    }
+    if !trimmed.starts_with("refs/") {
+        if let Some(remote) = get_primary_remote(repo_dir) {
+            let remote_ref = format!("refs/remotes/{remote}/{trimmed}");
+            if ref_exists(repo_dir, &remote_ref) {
+                return remote_ref;
+            }
+        }
+        let origin_ref = format!("refs/remotes/origin/{trimmed}");
+        if ref_exists(repo_dir, &origin_ref) {
+            return origin_ref;
+        }
+    }
+    trimmed.to_string()
+}
+
+pub fn list_commits(
+    repo_dir: &Path,
+    branch_or_ref: &str,
+    limit: usize,
+) -> Result<Vec<GitCommitInfo>, String> {
+    let target = resolve_log_ref(repo_dir, branch_or_ref);
+    let fmt = "%H|%h|%s|%an|%ae|%aI|%D";
+    let n = format!("-n{}", limit.clamp(5, 200));
+    let raw = run_git_capture(
+        repo_dir,
+        &["log", &n, &format!("--pretty=format:{fmt}"), &target],
+    )?;
+
+    let mut commits = Vec::new();
+    for line in raw.lines() {
+        let parts: Vec<&str> = line.splitn(7, '|').collect();
+        if parts.len() < 7 {
+            continue;
+        }
+        let refs: Vec<String> = parts[6]
+            .split(',')
+            .map(|r| r.trim().to_string())
+            .filter(|r| !r.is_empty())
+            .collect();
+        commits.push(GitCommitInfo {
+            hash: parts[0].to_string(),
+            short_hash: parts[1].to_string(),
+            subject: parts[2].to_string(),
+            author_name: parts[3].to_string(),
+            author_email: parts[4].to_string(),
+            date_iso: parts[5].to_string(),
+            refs,
+        });
+    }
+    Ok(commits)
+}
+
+#[derive(Deserialize)]
+struct GhApiRepo {
+    full_name: String,
+    default_branch: String,
+    html_url: String,
+    private: bool,
+}
+
+#[derive(Deserialize)]
+struct GhApiUser {
+    login: String,
+}
+
+#[derive(Deserialize)]
+struct GhApiBranchRef {
+    #[serde(rename = "ref")]
+    ref_name: String,
+}
+
+#[derive(Deserialize)]
+struct GhApiPr {
+    number: u64,
+    title: String,
+    head: GhApiBranchRef,
+    base: GhApiBranchRef,
+    user: Option<GhApiUser>,
+    updated_at: String,
+    html_url: String,
+}
+
+#[derive(Deserialize)]
+struct GhApiRelease {
+    tag_name: String,
+}
+
+pub async fn fetch_github_summary(
+    owner_repo: &str,
+    pat: Option<&str>,
+) -> Result<GitHubRepoSummary, String> {
+    let mut client_builder = reqwest::Client::builder()
+        .user_agent("UnrealBuildStudio/1.0")
+        .timeout(std::time::Duration::from_secs(8));
+    if let Ok(cert_path) = std::env::var("SSL_CERT_FILE") {
+        if let Ok(bytes) = fs::read(&cert_path) {
+            if let Ok(cert) = reqwest::Certificate::from_pem(&bytes) {
+                client_builder = client_builder.add_root_certificate(cert);
+            }
+        }
+    }
+    let client = client_builder
+        .build()
+        .map_err(|e| format!("Erro criando cliente HTTP: {e}"))?;
+
+    let apply_auth = |req: reqwest::RequestBuilder| -> reqwest::RequestBuilder {
+        let r = req.header("Accept", "application/vnd.github+json");
+        if let Some(t) = pat {
+            if !t.trim().is_empty() {
+                return r.bearer_auth(t.trim());
+            }
+        }
+        r
+    };
+
+    let repo_url = format!("https://api.github.com/repos/{owner_repo}");
+    let repo_resp = apply_auth(client.get(&repo_url))
+        .send()
+        .await
+        .map_err(|e| format!("Falha conectando ao GitHub: {e}"))?;
+
+    if !repo_resp.status().is_success() {
+        return Err(format!(
+            "GitHub API respondeu {} (se o repositório for privado, configure seu GitHub PAT nas Configurações).",
+            repo_resp.status()
+        ));
+    }
+
+    let repo_info: GhApiRepo = repo_resp
+        .json()
+        .await
+        .map_err(|e| format!("Erro lendo resposta GitHub: {e}"))?;
+
+    let prs_url = format!("https://api.github.com/repos/{owner_repo}/pulls?state=open&per_page=15");
+    let open_prs = match apply_auth(client.get(&prs_url)).send().await {
+        Ok(resp) if resp.status().is_success() => resp
+            .json::<Vec<GhApiPr>>()
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|pr| GitHubPrInfo {
+                number: pr.number,
+                title: pr.title,
+                head_ref: pr.head.ref_name,
+                base_ref: pr.base.ref_name,
+                author: pr.user.map(|u| u.login).unwrap_or_default(),
+                updated_at: pr.updated_at,
+                url: pr.html_url,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+
+    let rel_url = format!("https://api.github.com/repos/{owner_repo}/releases/latest");
+    let latest_release_tag = match apply_auth(client.get(&rel_url)).send().await {
+        Ok(resp) if resp.status().is_success() => {
+            resp.json::<GhApiRelease>().await.ok().map(|r| r.tag_name)
+        }
+        _ => None,
+    };
+
+    Ok(GitHubRepoSummary {
+        full_name: repo_info.full_name,
+        default_branch: repo_info.default_branch,
+        html_url: repo_info.html_url,
+        is_private: repo_info.private,
+        open_prs,
+        latest_release_tag,
+    })
+}
+
+pub struct SyncedWorkspace {
+    pub active_project_dir: PathBuf,
+    pub active_uproject_path: PathBuf,
+    pub branch_label: String,
+    pub commit_hash: String,
+    pub short_commit: String,
+    pub commit_subject: String,
+    pub previous_branch: Option<String>,
+    pub did_stash: bool,
+    pub repo_root: PathBuf,
+}
+
+pub fn resolve_target_ref(config: &GitProfileConfig, default_branch: &str) -> String {
+    match config.target_mode {
+        GitTargetMode::DefaultBranch => default_branch.trim().to_string(),
+        GitTargetMode::Branch => {
+            let b = config.target_branch.trim();
+            if b.is_empty() {
+                default_branch.trim().to_string()
+            } else {
+                b.to_string()
+            }
+        }
+        GitTargetMode::Commit => config
+            .target_commit
+            .as_deref()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "HEAD".to_string()),
+    }
+}
+
+pub fn sync_repository_for_build<F>(
+    uproject_path: &Path,
+    config: &GitProfileConfig,
+    default_worktree_root: &str,
+    profile_id: &str,
+    pat: Option<&str>,
+    mut log: F,
+) -> Result<SyncedWorkspace, String>
+where
+    F: FnMut(&str, &str),
+{
+    let project_dir = uproject_path
+        .parent()
+        .ok_or_else(|| "Pasta do projeto inválida".to_string())?;
+    let repo_root = get_git_repo_root(project_dir)
+        .ok_or_else(|| "Este projeto não está dentro de um repositório Git.".to_string())?;
+
+    let rel_uproject = uproject_path
+        .strip_prefix(&repo_root)
+        .unwrap_or(uproject_path.file_name().map(Path::new).unwrap_or(uproject_path));
+
+    let status_before = inspect_git_repo(&repo_root)?;
+    let primary_remote = get_primary_remote(&repo_root).unwrap_or_else(|| "origin".to_string());
+    let remote_prefix = format!("{primary_remote}/");
+
+    log("info", &format!("Repositório Git: {}", repo_root.display()));
+    log("info", "Executando git fetch --all --prune --tags...");
+    let fetch_out = fetch_remote(&repo_root, pat)?;
+    if !fetch_out.is_empty() {
+        for line in fetch_out.lines() {
+            log("info", line);
+        }
+    }
+
+    // Re-inspect AFTER fetch + remote HEAD sync so we always resolve against the live default branch!
+    let status_after = inspect_git_repo(&repo_root)?;
+    let target_ref = resolve_target_ref(config, &status_after.default_branch);
+    if target_ref.is_empty() {
+        return Err(
+            "Nenhuma branch padrão ou branch de destino foi encontrada no repositório Git."
+                .to_string(),
+        );
+    }
+
+    let default_label = if status_after.default_branch.is_empty() {
+        "não detectada"
+    } else {
+        &status_after.default_branch
+    };
+    log(
+        "info",
+        &format!("Ref alvo selecionada: '{target_ref}' (branch padrão detectada: '{default_label}')"),
+    );
+
+    match config.sync_mode {
+        GitSyncMode::DirectSafe => {
+            let mut did_stash = false;
+            let previous_branch = status_before.current_branch.clone();
+
+            if status_before.is_dirty {
+                match config.dirty_policy {
+                    GitDirtyPolicy::Abort => {
+                        return Err(format!(
+                            "Working tree possui {} arquivo(s) modificado(s). Faça commit/stash, ative 'Auto-Stash' ou use o modo 'Git Worktree Isolada'.",
+                            status_before.dirty_files_count
+                        ));
+                    }
+                    GitDirtyPolicy::AutoStash => {
+                        log("warn", "Alterações locais detectadas. Criando auto-stash temporário...");
+                        run_git_capture(
+                            &repo_root,
+                            &["stash", "push", "-u", "-m", "UnrealSteamStudio-AutoStash"],
+                        )?;
+                        did_stash = true;
+                    }
+                }
+            }
+
+            if config.target_mode == GitTargetMode::Commit {
+                log("info", &format!("Fazendo checkout do commit {target_ref}..."));
+                run_git_capture(&repo_root, &["checkout", "--detach", &target_ref])?;
+            } else {
+                // Handle both local branch names and <remote>/<branch>
+                let local_branch = target_ref
+                    .strip_prefix(&remote_prefix)
+                    .or_else(|| target_ref.strip_prefix("origin/"))
+                    .unwrap_or(target_ref.as_str());
+                let has_local = ref_exists(&repo_root, &format!("refs/heads/{local_branch}"));
+                let has_remote = ref_exists(
+                    &repo_root,
+                    &format!("refs/remotes/{primary_remote}/{local_branch}"),
+                );
+
+                if has_local {
+                    log("info", &format!("Trocando para branch '{local_branch}'..."));
+                    run_git_capture(&repo_root, &["checkout", local_branch])?;
+                    if config.auto_pull && has_remote {
+                        log(
+                            "info",
+                            &format!("Sincronizando (git pull --ff-only {primary_remote} {local_branch})..."),
+                        );
+                        let remote_url = status_after.remote_url.as_deref();
+                        let out = git_cmd_with_pat(&repo_root, pat, remote_url)
+                            .env("GIT_TERMINAL_PROMPT", "0")
+                            .args(["pull", "--ff-only", &primary_remote, local_branch])
+                            .output()
+                            .map_err(|e| format!("Falha no git pull: {e}"))?;
+                        if !out.status.success() {
+                            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                            return Err(format!("Falha no pull fast-forward: {err}"));
+                        }
+                    }
+                } else if has_remote {
+                    log(
+                        "info",
+                        &format!(
+                            "Criando branch local '{local_branch}' a partir de {primary_remote}/{local_branch}..."
+                        ),
+                    );
+                    run_git_capture(
+                        &repo_root,
+                        &[
+                            "checkout",
+                            "-b",
+                            local_branch,
+                            &format!("{primary_remote}/{local_branch}"),
+                        ],
+                    )?;
+                } else {
+                    return Err(format!(
+                        "Branch '{target_ref}' não encontrada localmente nem em {primary_remote}."
+                    ));
+                }
+            }
+
+            let commit_hash = run_git_capture(&repo_root, &["rev-parse", "HEAD"])?
+                .trim()
+                .to_string();
+            let short_commit: String = commit_hash.chars().take(8).collect();
+            let commit_subject = run_git_capture(&repo_root, &["log", "-1", "--pretty=format:%s"])
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+
+            log(
+                "success",
+                &format!("Checkout pronto: {target_ref} @ {short_commit} ({commit_subject})"),
+            );
+
+            Ok(SyncedWorkspace {
+                active_project_dir: project_dir.to_path_buf(),
+                active_uproject_path: uproject_path.to_path_buf(),
+                branch_label: target_ref,
+                commit_hash,
+                short_commit,
+                commit_subject,
+                previous_branch,
+                did_stash,
+                repo_root,
+            })
+        }
+        GitSyncMode::IsolatedWorktree => {
+            let wt_dir = if !config.worktree_path.trim().is_empty() {
+                PathBuf::from(config.worktree_path.trim())
+            } else {
+                PathBuf::from(default_worktree_root).join(profile_id)
+            };
+
+            let resolved_ref = if config.target_mode == GitTargetMode::Commit {
+                target_ref.clone()
+            } else {
+                let b = target_ref
+                    .strip_prefix(&remote_prefix)
+                    .or_else(|| target_ref.strip_prefix("origin/"))
+                    .unwrap_or(target_ref.as_str());
+                let remote_ref = format!("{primary_remote}/{b}");
+                if run_git_capture(&repo_root, &["rev-parse", "--verify", &remote_ref]).is_ok() {
+                    remote_ref
+                } else {
+                    b.to_string()
+                }
+            };
+
+            let target_sha = run_git_capture(&repo_root, &["rev-parse", &resolved_ref])
+                .map_err(|e| format!("Não foi possível resolver '{resolved_ref}': {e}"))?
+                .trim()
+                .to_string();
+
+            if wt_dir.join(".git").exists() {
+                log(
+                    "info",
+                    &format!(
+                        "Atualizando Git Worktree isolada em {} para {resolved_ref}...",
+                        wt_dir.display()
+                    ),
+                );
+                run_git_capture(&wt_dir, &["reset", "--hard"])?;
+                run_git_capture(&wt_dir, &["clean", "-fd"])?;
+                run_git_capture(&wt_dir, &["checkout", "--detach", &target_sha])?;
+            } else {
+                if let Some(parent) = wt_dir.parent() {
+                    fs::create_dir_all(parent)
+                        .map_err(|e| format!("Erro criando diretório pai da worktree: {e}"))?;
+                }
+                log(
+                    "info",
+                    &format!(
+                        "Criando Git Worktree isolada em {} ({resolved_ref})...",
+                        wt_dir.display()
+                    ),
+                );
+                run_git_capture(
+                    &repo_root,
+                    &[
+                        "worktree",
+                        "add",
+                        "--detach",
+                        &wt_dir.to_string_lossy(),
+                        &target_sha,
+                    ],
+                )?;
+            }
+
+            let wt_uproject = wt_dir.join(rel_uproject);
+            if !wt_uproject.exists() {
+                return Err(format!(
+                    "Arquivo .uproject não encontrado na worktree: {}",
+                    wt_uproject.display()
+                ));
+            }
+            let wt_proj_dir = wt_uproject
+                .parent()
+                .unwrap_or(&wt_dir)
+                .to_path_buf();
+
+            let short_commit: String = target_sha.chars().take(8).collect();
+            let commit_subject = run_git_capture(&wt_dir, &["log", "-1", "--pretty=format:%s"])
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+
+            log(
+                "success",
+                &format!("Worktree isolada pronta em {} ({short_commit})", wt_dir.display()),
+            );
+
+            Ok(SyncedWorkspace {
+                active_project_dir: wt_proj_dir,
+                active_uproject_path: wt_uproject,
+                branch_label: target_ref,
+                commit_hash: target_sha,
+                short_commit,
+                commit_subject,
+                previous_branch: None,
+                did_stash: false,
+                repo_root,
+            })
+        }
+    }
+}
+
+pub fn restore_after_build<F>(ws: &SyncedWorkspace, mut log: F)
+where
+    F: FnMut(&str, &str),
+{
+    if let Some(prev) = &ws.previous_branch {
+        log("info", &format!("Restaurando branch anterior '{prev}'..."));
+        if let Err(e) = run_git_capture(&ws.repo_root, &["checkout", prev]) {
+            log("warn", &format!("Não foi possível restaurar branch '{prev}': {e}"));
+        }
+    }
+    if ws.did_stash {
+        log("info", "Restaurando alterações locais do auto-stash (git stash pop)...");
+        if let Err(e) = run_git_capture(&ws.repo_root, &["stash", "pop"]) {
+            log("warn", &format!("Conflito ou aviso no stash pop: {e}"));
+        }
+    }
+}

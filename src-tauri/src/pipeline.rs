@@ -1,0 +1,689 @@
+use crate::discovery::{
+    discover_unreal_engines, inspect_steam_sdk, inspect_uproject,
+};
+use crate::git_ops::{inspect_git_repo, restore_after_build, sync_repository_for_build};
+use crate::models::{
+    BuildHistoryEntry, BuildProfile, BuildStatus, GlobalSettings, PipelineActionMode,
+    PipelineProgressEvent,
+};
+use crate::output_mgr::{
+    compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, resolve_output_dir,
+    resolve_zip_path,
+};
+use crate::runner::{run_streaming_cmd_line, ActiveRunControl, LogSink};
+use crate::steam::run_steampipe_upload;
+use crate::storage::{
+    append_history_entry, get_logs_dir, load_history, save_profile,
+};
+use crate::unreal::{
+    build_compile_cpp_cmd, build_generate_project_files_cmd, build_uat_command_string,
+    check_engine_version_warning, resolve_engine_for_project,
+};
+use crate::vault::{get_github_pat, get_profile_secrets};
+use crate::versioning::{
+    format_steam_description, format_version, update_default_game_ini_version,
+};
+use chrono::Utc;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Instant;
+use tauri::{AppHandle, Emitter};
+
+fn emit_progress(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    stage_index: usize,
+    total_stages: usize,
+    percent: u8,
+    message: &str,
+    running: bool,
+    status: Option<&str>,
+) {
+    let _ = app.emit(
+        "pipeline-progress",
+        PipelineProgressEvent {
+            run_id: run_id.to_string(),
+            stage: stage.to_string(),
+            stage_index,
+            total_stages,
+            percent,
+            message: message.to_string(),
+            running,
+            status: status.map(|s| s.to_string()),
+        },
+    );
+}
+
+pub fn execute_pipeline(
+    app: AppHandle,
+    data_dir: PathBuf,
+    mut profile: BuildProfile,
+    settings: GlobalSettings,
+    mode: PipelineActionMode,
+    existing_output_override: Option<String>,
+    control: Arc<ActiveRunControl>,
+) -> Result<Option<BuildHistoryEntry>, String> {
+    let run_id = control.run_id.clone();
+    let started_at = Utc::now();
+    let timer = Instant::now();
+    let log_file_path = get_logs_dir(&data_dir).join(format!("{run_id}.log"));
+    let sink = LogSink::new(app.clone(), run_id.clone(), &log_file_path);
+
+    let result = execute_inner(
+        &app,
+        &data_dir,
+        &mut profile,
+        &settings,
+        &mode,
+        existing_output_override.as_deref(),
+        &sink,
+        &control,
+        started_at.to_rfc3339(),
+        &timer,
+        &log_file_path,
+    );
+
+    match &result {
+        Ok(Some(entry)) => {
+            let max_hist = settings.max_history_entries;
+            let _ = append_history_entry(&data_dir, entry.clone(), max_hist);
+            emit_progress(
+                &app,
+                &run_id,
+                "Concluído",
+                1,
+                1,
+                100,
+                "Execução finalizada com sucesso!",
+                false,
+                Some("success"),
+            );
+        }
+        Ok(None) => {
+            emit_progress(
+                &app,
+                &run_id,
+                "Concluído",
+                1,
+                1,
+                100,
+                "Ação concluída!",
+                false,
+                Some("success"),
+            );
+        }
+        Err(err) => {
+            let was_cancelled = control.cancelled.load(Ordering::SeqCst);
+            sink.emit("pipeline", "error", err);
+            let status_str = if was_cancelled { "cancelled" } else { "failed" };
+            emit_progress(
+                &app,
+                &run_id,
+                if was_cancelled { "Cancelado" } else { "Erro" },
+                1,
+                1,
+                100,
+                err,
+                false,
+                Some(status_str),
+            );
+
+            // Record failed/cancelled build history for build/pipeline runs
+            if matches!(
+                mode,
+                PipelineActionMode::FullPipeline
+                    | PipelineActionMode::UnrealOnly
+                    | PipelineActionMode::SteamOnly
+            ) {
+                let project_name = Path::new(&profile.uproject_path)
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&profile.name)
+                    .to_string();
+                let fail_entry = BuildHistoryEntry {
+                    id: run_id.clone(),
+                    profile_id: profile.id.clone(),
+                    profile_name: profile.name.clone(),
+                    project_name,
+                    started_at: started_at.to_rfc3339(),
+                    finished_at: Utc::now().to_rfc3339(),
+                    duration_secs: timer.elapsed().as_secs_f64(),
+                    author: settings.author_display_name.clone(),
+                    git_branch: if matches!(profile.git_config.target_mode, crate::models::GitTargetMode::DefaultBranch)
+                        && (profile.git_config.target_branch.trim().is_empty()
+                            || profile.git_config.target_branch.trim() == "main")
+                    {
+                        "default".to_string()
+                    } else {
+                        profile.git_config.target_branch.clone()
+                    },
+                    git_commit: profile.git_config.target_commit.clone().unwrap_or_default(),
+                    git_commit_subject: String::new(),
+                    version: format_version(&profile.version_config),
+                    build_number: profile.version_config.build_number,
+                    engine_version: profile.engine_id_override.clone().unwrap_or_default(),
+                    platform: profile.unreal_config.platform.clone(),
+                    configuration: profile.unreal_config.configuration.as_str().to_string(),
+                    output_path: existing_output_override.unwrap_or_default(),
+                    zip_path: None,
+                    output_size_bytes: 0,
+                    steam_uploaded: false,
+                    steam_app_id: None,
+                    steam_build_id: None,
+                    steam_branch: None,
+                    steam_preview: profile.steam_config.preview_only,
+                    stages_executed: vec![format!("{:?}", mode)],
+                    status: if was_cancelled {
+                        BuildStatus::Cancelled
+                    } else {
+                        BuildStatus::Failed
+                    },
+                    error_message: Some(err.clone()),
+                    log_file_path: log_file_path.to_string_lossy().to_string(),
+                    pinned: false,
+                    maps_used: profile.unreal_config.selected_maps.clone(),
+                };
+                let _ = append_history_entry(&data_dir, fail_entry, settings.max_history_entries);
+            }
+        }
+    }
+
+    result
+}
+
+#[allow(clippy::too_many_arguments)]
+fn execute_inner(
+    app: &AppHandle,
+    data_dir: &Path,
+    profile: &mut BuildProfile,
+    settings: &GlobalSettings,
+    mode: &PipelineActionMode,
+    existing_output_override: Option<&str>,
+    sink: &LogSink,
+    control: &ActiveRunControl,
+    started_at: String,
+    timer: &Instant,
+    log_file_path: &Path,
+) -> Result<Option<BuildHistoryEntry>, String> {
+    let run_id = &control.run_id;
+
+    // Quick Steam Login Test doesn't even require uproject
+    if *mode == PipelineActionMode::SteamLoginTest {
+        emit_progress(app, run_id, "Steam Auth", 1, 1, 20, "Testando login no SteamCMD...", true, None);
+        let sdk_path = if !profile.steam_config.steam_sdk_path_override.trim().is_empty() {
+            profile.steam_config.steam_sdk_path_override.clone()
+        } else {
+            settings.default_steam_sdk_path.clone()
+        };
+        let sdk = inspect_steam_sdk(&sdk_path);
+        let secrets = get_profile_secrets(data_dir, &profile.id)?;
+        run_steampipe_upload(
+            app,
+            &sdk,
+            &profile.steam_config,
+            &secrets,
+            &profile.id,
+            "Steam Login Test",
+            None,
+            &profile.unreal_config.platform,
+            &profile.unreal_config.server_platform,
+            true,
+            sink,
+            control,
+        )?;
+        sink.emit("steam", "success", "Sessão SteamCMD validada e armazenada em cache!");
+        return Ok(None);
+    }
+
+    let orig_uproject = PathBuf::from(profile.uproject_path.trim());
+    if profile.uproject_path.trim().is_empty() || !orig_uproject.exists() {
+        return Err("Arquivo .uproject não selecionado ou não encontrado neste perfil.".to_string());
+    }
+
+    let inspection = inspect_uproject(&profile.uproject_path)?;
+    let engines = discover_unreal_engines(&settings.custom_engines);
+
+    let run_git = match mode {
+        PipelineActionMode::FullPipeline => profile.git_config.enabled_in_pipeline,
+        PipelineActionMode::GitOnly => true,
+        _ => false,
+    };
+    let run_unreal = match mode {
+        PipelineActionMode::FullPipeline => profile.unreal_config.enabled_in_pipeline,
+        PipelineActionMode::UnrealOnly => true,
+        _ => false,
+    };
+    let run_zip = match mode {
+        PipelineActionMode::FullPipeline => profile.output_config.create_zip && run_unreal,
+        PipelineActionMode::ZipOnly => true,
+        _ => false,
+    };
+    let run_steam = match mode {
+        PipelineActionMode::FullPipeline => profile.steam_config.enabled_in_pipeline,
+        PipelineActionMode::SteamOnly => true,
+        _ => false,
+    };
+
+    // Quick dev actions: Compile C++ or Generate Project Files
+    if *mode == PipelineActionMode::GenerateProjectFiles || *mode == PipelineActionMode::CompileCpp {
+        let engine = resolve_engine_for_project(
+            &engines,
+            profile.engine_id_override.as_deref(),
+            &inspection.engine_association,
+        )
+        .ok_or_else(|| "Nenhuma instalação da Unreal Engine encontrada.".to_string())?;
+        if let Some(warn) = check_engine_version_warning(engine, &inspection.engine_association) {
+            sink.emit("unreal", "warn", &warn);
+        }
+
+        if *mode == PipelineActionMode::GenerateProjectFiles {
+            emit_progress(app, run_id, "Generate Project Files", 1, 1, 25, "Gerando arquivos de projeto C++...", true, None);
+            let cmd = build_generate_project_files_cmd(
+                Path::new(&engine.install_dir),
+                &orig_uproject,
+                None,
+            );
+            let code = run_streaming_cmd_line(&cmd, Some(Path::new(&inspection.project_dir)), "unreal", sink, control)?;
+            if code != 0 {
+                return Err(format!("GenerateProjectFiles falhou com código {code}"));
+            }
+            sink.emit("unreal", "success", "Arquivos de projeto C++ gerados com sucesso!");
+            return Ok(None);
+        } else {
+            emit_progress(app, run_id, "Compile C++", 1, 1, 25, "Compilando projeto C++ (Editor)...", true, None);
+            let editor_target = inspection
+                .targets
+                .iter()
+                .find(|t| t.target_type == "Editor")
+                .map(|t| t.name.clone())
+                .unwrap_or_else(|| format!("{}Editor", inspection.project_name));
+            let cmd = build_compile_cpp_cmd(
+                Path::new(&engine.install_dir),
+                &orig_uproject,
+                &editor_target,
+                "Win64",
+                "Development",
+            );
+            let code = run_streaming_cmd_line(&cmd, Some(Path::new(&inspection.project_dir)), "unreal", sink, control)?;
+            if code != 0 {
+                return Err(format!("Compilação C++ falhou com código {code}"));
+            }
+            sink.emit("unreal", "success", "Compilação C++ concluída com sucesso!");
+            return Ok(None);
+        }
+    }
+
+    let total_stages = [run_git, run_unreal, run_zip, run_steam]
+        .iter()
+        .filter(|&&b| b)
+        .count()
+        .max(1);
+    let mut stage_idx = 0usize;
+    let mut stages_executed = Vec::new();
+
+    // Active project paths (may switch to isolated git worktree!)
+    let mut active_project_dir = PathBuf::from(&inspection.project_dir);
+    let mut active_uproject = orig_uproject.clone();
+    let mut branch_label = match profile.git_config.target_mode {
+        crate::models::GitTargetMode::Branch if !profile.git_config.target_branch.trim().is_empty() => {
+            profile.git_config.target_branch.clone()
+        }
+        _ => String::new(),
+    };
+    let mut commit_hash = String::new();
+    let mut short_commit = String::new();
+    let mut commit_subject = String::new();
+    let mut synced_ws = None;
+
+    // 1. GIT SYNC
+    if run_git {
+        stage_idx += 1;
+        emit_progress(
+            app,
+            run_id,
+            "Git Sync",
+            stage_idx,
+            total_stages,
+            10,
+            "Sincronizando repositório GitHub...",
+            true,
+            None,
+        );
+        let pat = get_github_pat(data_dir).unwrap_or_default();
+        let ws = sync_repository_for_build(
+            &orig_uproject,
+            &profile.git_config,
+            &settings.default_worktree_root,
+            &profile.id,
+            if pat.trim().is_empty() { None } else { Some(pat.as_str()) },
+            |lvl, msg| sink.emit("git", lvl, msg),
+        )?;
+        active_project_dir = ws.active_project_dir.clone();
+        active_uproject = ws.active_uproject_path.clone();
+        branch_label = ws.branch_label.clone();
+        commit_hash = ws.commit_hash.clone();
+        short_commit = ws.short_commit.clone();
+        commit_subject = ws.commit_subject.clone();
+        synced_ws = Some(ws);
+        stages_executed.push("Git Sync".to_string());
+
+        if *mode == PipelineActionMode::GitOnly {
+            return Ok(None);
+        }
+    } else if let Ok(git_st) = inspect_git_repo(Path::new(&inspection.project_dir)) {
+        if git_st.is_git_repo {
+            branch_label = git_st
+                .current_branch
+                .filter(|b| !b.is_empty())
+                .or_else(|| {
+                    if git_st.default_branch.is_empty() {
+                        None
+                    } else {
+                        Some(git_st.default_branch)
+                    }
+                })
+                .unwrap_or(branch_label);
+            commit_hash = git_st.current_commit.unwrap_or_default();
+            short_commit = git_st.current_short_commit.unwrap_or_default();
+        }
+    }
+    if branch_label.trim().is_empty() {
+        branch_label = "local".to_string();
+    }
+
+    // Versioning
+    let version_str = format_version(&profile.version_config);
+    let steam_desc = format_steam_description(
+        &profile.version_config,
+        &inspection.project_name,
+        &branch_label,
+        if short_commit.is_empty() { "local" } else { &short_commit },
+        profile.unreal_config.configuration.as_str(),
+    );
+
+    // Output directory resolution
+    let output_dir = if let Some(ov) = existing_output_override {
+        if !ov.trim().is_empty() {
+            PathBuf::from(ov.trim())
+        } else {
+            resolve_output_dir(
+                &profile.output_config,
+                &inspection.project_name,
+                profile.unreal_config.configuration.as_str(),
+                &profile.unreal_config.platform,
+                &version_str,
+                profile.version_config.build_number,
+                &branch_label,
+                if short_commit.is_empty() { "local" } else { &short_commit },
+            )
+        }
+    } else {
+        resolve_output_dir(
+            &profile.output_config,
+            &inspection.project_name,
+            profile.unreal_config.configuration.as_str(),
+            &profile.unreal_config.platform,
+            &version_str,
+            profile.version_config.build_number,
+            &branch_label,
+            if short_commit.is_empty() { "local" } else { &short_commit },
+        )
+    };
+
+    // Resolve Engine
+    let mut engine_version_label = inspection.engine_association.clone();
+
+    // 2. UNREAL BUILD / COOK / PACKAGE
+    if run_unreal {
+        stage_idx += 1;
+        emit_progress(
+            app,
+            run_id,
+            "Unreal Build",
+            stage_idx,
+            total_stages,
+            35,
+            "Executando Unreal Automation Tool (BuildCookRun)...",
+            true,
+            None,
+        );
+
+        let engine = resolve_engine_for_project(
+            &engines,
+            profile.engine_id_override.as_deref(),
+            &inspection.engine_association,
+        )
+        .ok_or_else(|| "Nenhuma instalação da Unreal Engine encontrada. Adicione nas Configurações.".to_string())?;
+
+        engine_version_label = engine.version.clone();
+        sink.emit(
+            "unreal",
+            "info",
+            &format!("Engine selecionada: {} ({})", engine.name, engine.install_dir),
+        );
+        if let Some(warn) = check_engine_version_warning(engine, &inspection.engine_association) {
+            sink.emit("unreal", "warn", &warn);
+        }
+
+        if profile.version_config.sync_to_default_game_ini {
+            match update_default_game_ini_version(&active_project_dir, &version_str) {
+                Ok(true) => sink.emit(
+                    "unreal",
+                    "info",
+                    &format!("DefaultGame.ini atualizado: ProjectVersion={version_str}"),
+                ),
+                Ok(false) => {}
+                Err(e) => sink.emit("unreal", "warn", &e),
+            }
+        }
+
+        // Apply retention policy BEFORE or AFTER? Better: apply ReplacePrevious before if fixed name, or keep_last_n after!
+        if !profile.unreal_config.incremental_cook && !profile.unreal_config.no_clean_stage {
+            std::fs::create_dir_all(&output_dir)
+                .map_err(|e| format!("Erro criando pasta de output {}: {e}", output_dir.display()))?;
+        } else {
+            let _ = std::fs::create_dir_all(&output_dir);
+        }
+
+        let client_cmd = build_uat_command_string(
+            Path::new(&engine.install_dir),
+            &active_uproject,
+            &profile.unreal_config,
+            &output_dir,
+            false,
+        );
+        sink.emit("unreal", "stage", "Iniciando BuildCookRun (Client/Game)...");
+        let code = run_streaming_cmd_line(
+            &client_cmd,
+            Some(&active_project_dir),
+            "unreal",
+            sink,
+            control,
+        )?;
+        if code != 0 {
+            if let Some(ref ws) = synced_ws {
+                if profile.git_config.restore_branch_after_build {
+                    restore_after_build(ws, |l, m| sink.emit("git", l, m));
+                }
+            }
+            return Err(format!("Unreal BuildCookRun (Client/Game) falhou com código {code}."));
+        }
+        sink.emit("unreal", "success", "Build Client/Game concluída com sucesso!");
+
+        // Optional Dedicated Server build pass
+        if profile.unreal_config.build_server_also {
+            sink.emit("unreal", "stage", "Iniciando BuildCookRun (Dedicated Server)...");
+            let server_cmd = build_uat_command_string(
+                Path::new(&engine.install_dir),
+                &active_uproject,
+                &profile.unreal_config,
+                &output_dir,
+                true,
+            );
+            let srv_code = run_streaming_cmd_line(
+                &server_cmd,
+                Some(&active_project_dir),
+                "unreal",
+                sink,
+                control,
+            )?;
+            if srv_code != 0 {
+                if let Some(ref ws) = synced_ws {
+                    if profile.git_config.restore_branch_after_build {
+                        restore_after_build(ws, |l, m| sink.emit("git", l, m));
+                    }
+                }
+                return Err(format!(
+                    "Unreal BuildCookRun (Dedicated Server) falhou com código {srv_code}."
+                ));
+            }
+            sink.emit("unreal", "success", "Build Dedicated Server concluída com sucesso!");
+        }
+
+        stages_executed.push("Unreal Build".to_string());
+
+        // Enforce disk retention policy after successful build
+        if let Ok(history) = load_history(data_dir) {
+            enforce_retention_policy(
+                &profile.output_config,
+                &output_dir,
+                &profile.id,
+                &history,
+                |l, m| sink.emit("output", l, m),
+            );
+        }
+    }
+
+    if let Some(ref ws) = synced_ws {
+        if profile.git_config.restore_branch_after_build {
+            restore_after_build(ws, |l, m| sink.emit("git", l, m));
+        }
+    }
+
+    // 3. OPTIONAL ZIP COMPRESSION
+    let mut zip_path_result: Option<String> = None;
+    if run_zip {
+        stage_idx += 1;
+        emit_progress(
+            app,
+            run_id,
+            "Compactação ZIP",
+            stage_idx,
+            total_stages,
+            72,
+            "Compactando build em .zip...",
+            true,
+            None,
+        );
+        let zpath = resolve_zip_path(&profile.output_config, &output_dir, &version_str);
+        compress_folder_to_zip(&output_dir, &zpath, |l, m| sink.emit("zip", l, m))?;
+        zip_path_result = Some(zpath.to_string_lossy().to_string());
+        stages_executed.push("ZIP".to_string());
+    }
+
+    // 4. STEAMPIPE UPLOAD
+    let mut steam_uploaded = false;
+    let mut steam_build_id: Option<String> = None;
+    if run_steam {
+        stage_idx += 1;
+        emit_progress(
+            app,
+            run_id,
+            "Steam Upload",
+            stage_idx,
+            total_stages,
+            85,
+            "Enviando depots para Steamworks (SteamPipe)...",
+            true,
+            None,
+        );
+        let sdk_path = if !profile.steam_config.steam_sdk_path_override.trim().is_empty() {
+            profile.steam_config.steam_sdk_path_override.clone()
+        } else {
+            settings.default_steam_sdk_path.clone()
+        };
+        let sdk = inspect_steam_sdk(&sdk_path);
+        let secrets = get_profile_secrets(data_dir, &profile.id)?;
+        let archive_opt = if output_dir.exists() {
+            Some(output_dir.as_path())
+        } else {
+            None
+        };
+        steam_build_id = run_steampipe_upload(
+            app,
+            &sdk,
+            &profile.steam_config,
+            &secrets,
+            &profile.id,
+            &steam_desc,
+            archive_opt,
+            &profile.unreal_config.platform,
+            &profile.unreal_config.server_platform,
+            false,
+            sink,
+            control,
+        )?;
+        steam_uploaded = true;
+        stages_executed.push("Steam Upload".to_string());
+        sink.emit("steam", "success", "Pipeline SteamPipe finalizada com sucesso!");
+    }
+
+    // Auto increment build number if enabled and we actually ran Unreal or Full pipeline
+    if (run_unreal || *mode == PipelineActionMode::FullPipeline)
+        && profile.version_config.auto_increment_build
+    {
+        profile.version_config.build_number = profile.version_config.build_number.saturating_add(1);
+        let _ = save_profile(data_dir, profile.clone());
+    }
+
+    let size_bytes = if output_dir.exists() {
+        dir_size_bytes(&output_dir)
+    } else {
+        0
+    };
+
+    let entry = BuildHistoryEntry {
+        id: run_id.clone(),
+        profile_id: profile.id.clone(),
+        profile_name: profile.name.clone(),
+        project_name: inspection.project_name,
+        started_at,
+        finished_at: Utc::now().to_rfc3339(),
+        duration_secs: timer.elapsed().as_secs_f64(),
+        author: settings.author_display_name.clone(),
+        git_branch: branch_label,
+        git_commit: commit_hash,
+        git_commit_subject: commit_subject,
+        version: version_str,
+        build_number: profile.version_config.build_number.saturating_sub(if profile.version_config.auto_increment_build && (run_unreal || *mode == PipelineActionMode::FullPipeline) { 1 } else { 0 }),
+        engine_version: engine_version_label,
+        platform: profile.unreal_config.platform.clone(),
+        configuration: profile.unreal_config.configuration.as_str().to_string(),
+        output_path: output_dir.to_string_lossy().to_string(),
+        zip_path: zip_path_result,
+        output_size_bytes: size_bytes,
+        steam_uploaded,
+        steam_app_id: if steam_uploaded {
+            Some(profile.steam_config.app_id.clone())
+        } else {
+            None
+        },
+        steam_build_id,
+        steam_branch: if steam_uploaded && !profile.steam_config.set_live_branch.trim().is_empty() {
+            Some(profile.steam_config.set_live_branch.clone())
+        } else {
+            None
+        },
+        steam_preview: profile.steam_config.preview_only,
+        stages_executed,
+        status: BuildStatus::Success,
+        error_message: None,
+        log_file_path: log_file_path.to_string_lossy().to_string(),
+        pinned: false,
+        maps_used: profile.unreal_config.selected_maps.clone(),
+    };
+
+    Ok(Some(entry))
+}

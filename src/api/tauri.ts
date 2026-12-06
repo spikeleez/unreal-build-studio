@@ -1,0 +1,231 @@
+import { invoke } from "@tauri-apps/api/core";
+import { open, save } from "@tauri-apps/plugin-dialog";
+import type {
+  ArtifactCleanupResult,
+  BuildHistoryEntry,
+  BuildProfile,
+  DiskVolumeInfo,
+  EngineInstallation,
+  GitCommitInfo,
+  GitHubRepoSummary,
+  GitRepoStatus,
+  GlobalSecretsStatus,
+  GlobalSettings,
+  IdeInstallation,
+  PipelineActionMode,
+  ProfileSecretsInput,
+  ProfileSecretsStatus,
+  ProjectInspection,
+  TrayNotificationPayload,
+  TraySnapshot,
+  SteamSdkInfo,
+  VdfPreview,
+} from "../types/models";
+
+export interface AppUpdateStatus {
+  currentVersion: string;
+  updaterConfigured: boolean;
+  repoUrl: string;
+}
+
+export interface RescanResult {
+  engines: EngineInstallation[];
+  ides: IdeInstallation[];
+}
+
+export const api = {
+  getGlobalSettings: () => invoke<GlobalSettings>("get_global_settings"),
+  saveGlobalSettings: (settings: GlobalSettings) =>
+    invoke<GlobalSettings>("save_global_settings", { settings }),
+
+  getGlobalSecretsStatus: () => invoke<GlobalSecretsStatus>("get_global_secrets_status"),
+  setGithubPat: (pat: string) => invoke<GlobalSecretsStatus>("set_github_pat", { pat }),
+
+  getProfileSecretsStatus: (profileId: string) =>
+    invoke<ProfileSecretsStatus>("get_profile_secrets_status", { profileId }),
+  updateProfileSecrets: (profileId: string, input: ProfileSecretsInput) =>
+    invoke<ProfileSecretsStatus>("update_profile_secrets", { profileId, input }),
+
+  discoverEngines: () => invoke<EngineInstallation[]>("discover_engines"),
+  discoverIdes: () => invoke<IdeInstallation[]>("discover_ides"),
+  rescanEnvironment: () => invoke<RescanResult>("rescan_environment"),
+  inspectProject: (uprojectPath: string) =>
+    invoke<ProjectInspection>("inspect_project", { uprojectPath }),
+  inspectSteamSdk: (sdkPath: string) => invoke<SteamSdkInfo>("inspect_steam_sdk", { sdkPath }),
+
+  listProfiles: () => invoke<BuildProfile[]>("list_profiles"),
+  createProfile: (name: string) => invoke<BuildProfile>("create_profile", { name }),
+  saveProfile: (profile: BuildProfile) => invoke<BuildProfile>("save_profile", { profile }),
+  duplicateProfile: (profileId: string, newName: string) =>
+    invoke<BuildProfile>("duplicate_profile", { profileId, newName }),
+  deleteProfile: (profileId: string) => invoke<void>("delete_profile", { profileId }),
+
+  exportProfileJson: (profileId: string) =>
+    invoke<string>("export_profile_json", { profileId }),
+  importProfileJson: (rawJson: string) =>
+    invoke<BuildProfile>("import_profile_json", { rawJson }),
+  writeTextFile: (path: string, content: string) =>
+    invoke<void>("write_text_file", { path, content }),
+  readTextFile: (path: string) => invoke<string>("read_text_file", { path }),
+
+  gitInspectRepo: (projectDir: string) =>
+    invoke<GitRepoStatus>("git_inspect_repo", { projectDir }),
+  gitSyncRemoteHead: (repoDir: string) =>
+    invoke<GitRepoStatus>("git_sync_remote_head", { repoDir }),
+  gitFetch: (repoDir: string) => invoke<string>("git_fetch", { repoDir }),
+  gitListCommits: (repoDir: string, branchOrRef: string, limit = 50) =>
+    invoke<GitCommitInfo[]>("git_list_commits", { repoDir, branchOrRef, limit }),
+  githubFetchSummary: (ownerRepo: string) =>
+    invoke<GitHubRepoSummary>("github_fetch_summary", { ownerRepo }),
+
+  previewOutputPaths: (
+    profile: BuildProfile,
+    projectName: string,
+    branch: string,
+    shortCommit: string
+  ) =>
+    invoke<[string, string]>("preview_output_paths", {
+      profile,
+      projectName,
+      branch,
+      shortCommit,
+    }),
+
+  previewUnrealCommand: (
+    profile: BuildProfile,
+    projectAssociation: string,
+    projectName: string,
+    branch: string,
+    shortCommit: string
+  ) =>
+    invoke<string>("preview_unreal_command", {
+      profile,
+      projectAssociation,
+      projectName,
+      branch,
+      shortCommit,
+    }),
+
+  previewSteamVdf: (
+    profile: BuildProfile,
+    projectName: string,
+    branch: string,
+    shortCommit: string
+  ) =>
+    invoke<VdfPreview>("preview_steam_vdf", {
+      profile,
+      projectName,
+      branch,
+      shortCommit,
+    }),
+
+  openInUnrealEditor: (uprojectPath: string, engineIdOverride: string | null) =>
+    invoke<void>("open_in_unreal_editor", { uprojectPath, engineIdOverride }),
+  openInIde: (uprojectPath: string, ideId: string) =>
+    invoke<void>("open_in_ide", { uprojectPath, ideId }),
+  openFolderInExplorer: (path: string) =>
+    invoke<void>("open_folder_in_explorer", { path }),
+  syncVersionIniNow: (uprojectPath: string, versionStr: string) =>
+    invoke<boolean>("sync_version_ini_now", { uprojectPath, versionStr }),
+
+  startPipeline: (
+    profile: BuildProfile,
+    mode: PipelineActionMode,
+    existingOutputOverride: string | null = null
+  ) =>
+    invoke<string>("start_pipeline", {
+      profile,
+      mode,
+      existingOutputOverride,
+    }),
+  cancelPipeline: () => invoke<void>("cancel_pipeline"),
+  sendSteamGuardInput: (code: string) => invoke<void>("send_steam_guard_input", { code }),
+  isPipelineRunning: () => invoke<boolean>("is_pipeline_running"),
+
+  listBuildHistory: () => invoke<BuildHistoryEntry[]>("list_build_history"),
+  deleteHistoryEntry: (id: string) =>
+    invoke<BuildHistoryEntry[]>("delete_history_entry", { id }),
+  clearBuildHistory: () => invoke<void>("clear_build_history"),
+  togglePinHistoryEntry: (id: string, pinned: boolean) =>
+    invoke<BuildHistoryEntry[]>("toggle_pin_history_entry", { id, pinned }),
+  getDiskVolumeInfo: (rootPath: string) =>
+    invoke<DiskVolumeInfo>("get_disk_volume_info", { rootPath }),
+  deleteBuildArtifacts: (ids: string[]) =>
+    invoke<ArtifactCleanupResult>("delete_build_artifacts", { ids }),
+  readBuildLogFile: (logPath: string) => invoke<string>("read_build_log_file", { logPath }),
+  getAppUpdateStatus: () => invoke<AppUpdateStatus>("get_app_update_status"),
+
+  pickFolder: async (title: string, defaultPath?: string) => {
+    const res = await open({ directory: true, multiple: false, title, defaultPath });
+    return typeof res === "string" ? res : null;
+  },
+  pickFile: async (
+    title: string,
+    filters: { name: string; extensions: string[] }[],
+    defaultPath?: string
+  ) => {
+    const res = await open({ directory: false, multiple: false, title, filters, defaultPath });
+    return typeof res === "string" ? res : null;
+  },
+  saveJsonFile: async (defaultPath: string) => {
+    const res = await save({
+      title: "Exportar Perfil de Build (JSON Seguro)",
+      defaultPath,
+      filters: [{ name: "JSON Profile", extensions: ["json"] }],
+    });
+    return typeof res === "string" ? res : null;
+  },
+
+  syncTraySnapshot: (snapshot: TraySnapshot) =>
+    invoke<void>("sync_tray_snapshot", { snapshot }),
+
+  getTraySnapshot: () => invoke<TraySnapshot | null>("get_tray_snapshot"),
+
+  showMainWindow: (targetScreen?: string | null) =>
+    invoke<void>("show_main_window", { targetScreen: targetScreen ?? null }),
+
+  hideMainToTray: () => invoke<void>("hide_main_to_tray"),
+
+  hideTrayPopup: () => invoke<void>("hide_tray_popup"),
+
+  resizeTrayPopup: (height: number) =>
+    invoke<void>("resize_tray_popup", { height }),
+
+  triggerTrayCommand: (action: string, profileId?: string | null) =>
+    invoke<void>("trigger_tray_command", {
+      action,
+      profileId: profileId ?? null,
+    }),
+
+  openPromptWindow: (kind: string, profileId?: string | null) =>
+    invoke<void>("open_prompt_window", {
+      kind,
+      profileId: profileId ?? null,
+    }),
+
+  getActivePrompt: () =>
+    invoke<{ kind: string; profileId?: string | null } | null>(
+      "get_active_prompt"
+    ),
+
+  resizePromptWindow: (height: number) =>
+    invoke<void>("resize_prompt_window", { height }),
+
+  hidePromptWindow: () => invoke<void>("hide_prompt_window"),
+
+  showTrayNotification: (payload: TrayNotificationPayload) =>
+    invoke<void>("show_tray_notification", { payload }),
+
+  getTrayNotification: () =>
+    invoke<TrayNotificationPayload | null>("get_tray_notification"),
+
+  resizeNotifyWindow: (height: number) =>
+    invoke<void>("resize_notify_window", { height }),
+
+  hideTrayNotification: () => invoke<void>("hide_tray_notification"),
+
+  isMainWindowActive: () => invoke<boolean>("is_main_window_active"),
+
+  exitApplication: (cancelActive = false) =>
+    invoke<void>("exit_application", { cancelActive }),
+};

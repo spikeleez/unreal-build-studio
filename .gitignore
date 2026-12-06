@@ -1,0 +1,25 @@
+# Dependencies & build outputs
+node_modules/
+dist/
+dist-ssr/
+
+# Rust / Tauri build artifacts & auto-generated schemas
+src-tauri/target/
+src-tauri/gen/
+
+# Secrets, signing keys & local vaults (NEVER commit)
+*.key
+*.pem
+*.sig
+.tauri/
+secrets.vault
+.env
+.env.*
+
+# Logs & OS/Editor noise
+*.log
+*.local
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

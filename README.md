@@ -1,0 +1,47 @@
+# Unreal Build Studio
+
+Desktop App nativo em **Tauri 2.0 (Rust + React + TypeScript + Tailwind CSS)** para automação completa de builds da **Unreal Engine**, sincronização com **Git/GitHub**, gerenciamento de perfis e publicação automatizada na **Steamworks (SteamPipe / `steamcmd.exe`)**.
+
+## Funcionalidades Principais
+
+- **GitHub & Branches / Commits**:
+  - Fetch remoto (`git fetch --all --prune --tags`), inspeção de working tree, lista de branches locais/remotas e histórico de commits.
+  - Integração opcional com API do GitHub (Pull Requests abertos, último release e repositórios privados via PAT no cofre local).
+  - Dois modos de sincronização: **Checkout Seguro** (com aviso de alterações locais ou Auto-Stash + restauração) e **Git Worktree Isolada** (builda outra branch/commit sem mexer nos arquivos onde você está codando).
+- **Versionamento Avançado**:
+  - `Major.Minor.Patch` + `Build #` auto-incrementado + sufixo de pré-lançamento + sincronização opcional com `ProjectVersion` em `Config/DefaultGame.ini`.
+  - Templates personalizáveis de versão e descrição para a Steam.
+- **Unreal Engine (UBT / UAT)**:
+  - Auto-detecção de instalações da Unreal Engine via Windows Registry / Epic Launcher + suporte a caminhos customizados.
+  - Seletor visual de mapas (`.umap`) em `Content/` e `Plugins/**/Content/` (`-MapsToCook`, `-CookAll`, `-CookMapsOnly` ou `DefaultGame.ini`).
+  - Suporte a `Win64`, `Linux`, `LinuxArm64`, `Mac`, `Android` e build opcional de **Dedicated Server** na mesma execução.
+  - Controle completo de flags do `BuildCookRun` (`-build`, `-cook`, `-stage`, `-package`, `-archive`, `-pak`, `-iostore`, `-compressed`, `-makebinaryconfig`, `-prereqs`, `-distribution`, `-clean`, `-cookincremental`, `-iterativedeploy`, `-nodebuginfo`, `-signpak`, `-UbtArgs`, etc.).
+- **Steamworks SDK (SteamPipe)**:
+  - Leitura automática da estrutura `tools\ContentBuilder` do Steamworks SDK, geração automática de `app_<AppID>.vdf` e `depot_<DepotID>.vdf` (com múltiplos depots e preview em tempo real).
+  - Execução via ConPTY com suporte ao **Steam Guard (Código 2FA / Steam Mobile App)** e encerramento automático limpo pós-upload.
+  - Remoção automática opcional de `steam_appid.txt` e exclusão padrão de `.pdb` dos pacotes publicados.
+- **Bandeja do Windows & Fluxo Contínuo**:
+  - Ícone permanente na bandeja do Windows com menu rápido adaptado aos temas Claro e Escuro (sincronizar Git, executar build, enviar para Steam, pipeline completa, trocar perfil e status ao vivo).
+  - Comportamento configurável ao fechar a janela (*Perguntar sempre*, *Minimizar para a bandeja*, *Encerrar*) com proteção automática contra interrupção acidental de builds/uploads ativos.
+  - Opção de iniciar com o Windows e iniciar minimizado na bandeja.
+- **Cofre Local & Perfis Compartilháveis**:
+  - Tudo é salvo automaticamente em `%APPDATA%\UnrealBuildStudio\`.
+  - Credenciais sigilosas (Steam Username/Password, GitHub PAT) ficam criptografadas apenas na máquina local via **Windows DPAPI** (`secrets.vault`) e **nunca** são incluídas na exportação `.json` de perfis.
+- **Controle de Output, Disco & `.zip`**:
+  - Política de retenção (`Substituir build anterior`, `Manter últimas N`, `Manter todas`).
+  - Compactação `.zip` opcional pós-build preservando a pasta original intacta.
+- **Atalhos Dev & IDEs**:
+  - Abrir direto no Unreal Editor, Rider, Visual Studio, VS Code ou IDEs customizadas, além de `Generate Project Files` e `Compilar C++`.
+
+## Instalação e Build
+
+- **Usuários finais (Windows)**: baixe o instalador `Unreal Build Studio_1.0.0_x64-setup.exe` diretamente na página de [Releases](https://github.com/spikeleez/unreal-build-studio/releases).
+- **Desenvolvimento / Build local**:
+
+```bash
+# Modo desenvolvimento (abre a janela desktop nativa)
+npm run tauri dev
+
+# Gerar executável + instalador Windows NSIS (*-setup.exe)
+npm run tauri build
+```

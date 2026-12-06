@@ -1,0 +1,81 @@
+name: Release & Auto-Updater
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Tag da release (ex: v1.0.0)"
+        required: true
+        default: "v1.0.0"
+      prerelease:
+        description: "Marcar como Pre-release (canal Beta/Hotfix)"
+        type: boolean
+        default: false
+
+jobs:
+  release-windows:
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Check Tauri updater signing secret
+        id: signing
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "$SIGNING_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build & Publish Tauri NSIS Installer + Updater JSON (Signed)
+        if: steps.signing.outputs.enabled == 'true'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.event.inputs.tag_name || format('v{0}', '__VERSION__') }}
+          releaseName: "Unreal Build Studio v__VERSION__"
+          releaseBody: "Instalador Windows NSIS e artefatos de atualização automática (`latest.json` + `.sig`)."
+          releaseDraft: false
+          prerelease: ${{ github.event.inputs.prerelease || false }}
+          args: --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+      - name: Build & Publish Tauri NSIS Installer (Standard)
+        if: steps.signing.outputs.enabled != 'true'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.event.inputs.tag_name || format('v{0}', '__VERSION__') }}
+          releaseName: "Unreal Build Studio v__VERSION__"
+          releaseBody: "Instalador Windows NSIS (`*-setup.exe`) do Unreal Build Studio v__VERSION__."
+          releaseDraft: false
+          prerelease: ${{ github.event.inputs.prerelease || false }}

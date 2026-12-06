@@ -1,0 +1,634 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum BuildConfiguration {
+    Development,
+    Shipping,
+    DebugGame,
+    Test,
+}
+
+impl BuildConfiguration {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            BuildConfiguration::Development => "Development",
+            BuildConfiguration::Shipping => "Shipping",
+            BuildConfiguration::DebugGame => "DebugGame",
+            BuildConfiguration::Test => "Test",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GitSyncMode {
+    DirectSafe,
+    IsolatedWorktree,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GitTargetMode {
+    DefaultBranch,
+    Branch,
+    Commit,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum GitDirtyPolicy {
+    Abort,
+    AutoStash,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum MapSelectionMode {
+    Selected,
+    CookAll,
+    MapsOnly,
+    IniDefault,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputRetentionPolicy {
+    ReplacePrevious,
+    KeepLastN,
+    KeepAll,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum IdeKind {
+    Rider,
+    #[serde(rename = "visualstudio")]
+    VisualStudio,
+    #[serde(rename = "vscode")]
+    VsCode,
+    Custom,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum BuildStatus {
+    Success,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ProfileAccentColor {
+    #[default]
+    Mint,
+    Blue,
+    Indigo,
+    Purple,
+    Pink,
+    Orange,
+    Yellow,
+    Cyan,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    #[default]
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum UpdateChannel {
+    #[default]
+    Stable,
+    Beta,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CloseBehavior {
+    #[default]
+    Ask,
+    Tray,
+    Exit,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineInstallation {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub major_version: u32,
+    pub minor_version: u32,
+    pub patch_version: u32,
+    pub changelist: u64,
+    pub branch_name: String,
+    pub install_dir: String,
+    pub source: String,
+    pub is_valid: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdeInstallation {
+    pub id: String,
+    pub name: String,
+    pub kind: IdeKind,
+    pub executable_path: String,
+    pub args_template: String,
+    pub detected: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnrealTargetInfo {
+    pub name: String,
+    pub target_type: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveredMap {
+    pub name: String,
+    pub package_path: String,
+    pub disk_path: String,
+    pub plugin_name: Option<String>,
+    pub is_default_game_map: bool,
+    pub is_editor_startup_map: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectInspection {
+    pub uproject_path: String,
+    pub project_dir: String,
+    pub project_name: String,
+    pub display_name: String,
+    pub engine_association: String,
+    pub has_cpp_source: bool,
+    pub targets: Vec<UnrealTargetInfo>,
+    pub maps: Vec<DiscoveredMap>,
+    pub ini_project_version: String,
+    pub sln_path: Option<String>,
+    pub git_repo_root: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranchInfo {
+    pub name: String,
+    pub full_name: String,
+    pub is_remote: bool,
+    pub is_current: bool,
+    pub last_commit_hash: String,
+    pub last_commit_short: String,
+    pub last_commit_subject: String,
+    pub last_commit_author: String,
+    pub last_commit_date: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitWorktreeInfo {
+    pub path: String,
+    pub branch: String,
+    pub head: String,
+    pub is_main: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitRepoStatus {
+    pub is_git_repo: bool,
+    pub repo_root: String,
+    pub remote_url: Option<String>,
+    pub github_owner_repo: Option<String>,
+    pub current_branch: Option<String>,
+    pub current_commit: Option<String>,
+    pub current_short_commit: Option<String>,
+    pub default_branch: String,
+    pub is_dirty: bool,
+    pub dirty_files_count: usize,
+    pub dirty_summary: Vec<String>,
+    pub ahead: i32,
+    pub behind: i32,
+    pub branches: Vec<GitBranchInfo>,
+    pub tags: Vec<String>,
+    pub worktrees: Vec<GitWorktreeInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitCommitInfo {
+    pub hash: String,
+    pub short_hash: String,
+    pub subject: String,
+    pub author_name: String,
+    pub author_email: String,
+    pub date_iso: String,
+    pub refs: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubPrInfo {
+    pub number: u64,
+    pub title: String,
+    pub head_ref: String,
+    pub base_ref: String,
+    pub author: String,
+    pub updated_at: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubRepoSummary {
+    pub full_name: String,
+    pub default_branch: String,
+    pub html_url: String,
+    pub is_private: bool,
+    pub open_prs: Vec<GitHubPrInfo>,
+    pub latest_release_tag: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitProfileConfig {
+    pub enabled_in_pipeline: bool,
+    pub sync_mode: GitSyncMode,
+    pub worktree_path: String,
+    pub target_mode: GitTargetMode,
+    pub target_branch: String,
+    pub target_commit: Option<String>,
+    pub auto_pull: bool,
+    pub dirty_policy: GitDirtyPolicy,
+    pub restore_branch_after_build: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionConfig {
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+    pub build_number: u32,
+    pub pre_release: String,
+    pub auto_increment_build: bool,
+    pub sync_to_default_game_ini: bool,
+    pub version_template: String,
+    pub steam_desc_template: String,
+    #[serde(default)]
+    pub release_notes: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnrealBuildConfig {
+    pub enabled_in_pipeline: bool,
+    pub platform: String,
+    pub configuration: BuildConfiguration,
+    pub target_name: String,
+    pub distribution: bool,
+    pub build_server_also: bool,
+    pub server_platform: String,
+    pub server_configuration: BuildConfiguration,
+    pub server_target_name: String,
+    pub map_selection_mode: MapSelectionMode,
+    pub selected_maps: Vec<String>,
+    pub step_build: bool,
+    pub step_cook: bool,
+    pub step_stage: bool,
+    pub step_package: bool,
+    pub step_archive: bool,
+    pub pak: bool,
+    pub iostore: bool,
+    pub compressed: bool,
+    pub make_binary_config: bool,
+    pub prereqs: bool,
+    pub no_bootstrap_exe: bool,
+    pub crash_reporter: bool,
+    pub clean: bool,
+    pub incremental_cook: bool,
+    pub iterative_deploy: bool,
+    pub no_clean_stage: bool,
+    pub fast_cook: bool,
+    pub no_debug_info: bool,
+    pub separate_debug_info: bool,
+    pub map_file: bool,
+    pub skip_cooking_editor_content: bool,
+    pub ignore_cook_errors: bool,
+    pub ignore_light_map_errors: bool,
+    pub cook_partial_gc: bool,
+    pub noxge: bool,
+    pub unattended: bool,
+    pub utf8_output: bool,
+    pub zen_store: bool,
+    pub cultures_to_cook: String,
+    pub i18n_preset: String,
+    pub sign_pak_key_file: String,
+    pub package_encryption_key_file: String,
+    pub cmdline: String,
+    pub ubt_args: String,
+    pub additional_build_options: String,
+    pub additional_cooker_options: String,
+    pub additional_pak_options: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputConfig {
+    pub output_root_dir: String,
+    pub folder_name_pattern: String,
+    pub retention_policy: OutputRetentionPolicy,
+    pub keep_last_count: usize,
+    pub create_zip: bool,
+    pub zip_name_pattern: String,
+    pub zip_output_dir: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamFileMapping {
+    pub local_path: String,
+    pub depot_path: String,
+    pub recursive: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamFileProperty {
+    pub local_path: String,
+    pub attributes: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamDepotConfig {
+    pub id: String,
+    pub enabled: bool,
+    pub label: String,
+    pub depot_id: String,
+    pub source_target: String,
+    pub content_root_override: String,
+    pub file_mappings: Vec<SteamFileMapping>,
+    pub file_exclusions: Vec<String>,
+    pub install_script: String,
+    pub file_properties: Vec<SteamFileProperty>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamConfig {
+    pub enabled_in_pipeline: bool,
+    pub steam_sdk_path_override: String,
+    pub app_id: String,
+    pub preview_only: bool,
+    pub set_live_branch: String,
+    pub content_root: String,
+    pub build_output_path: String,
+    pub local_content_server_path: String,
+    pub verbose: bool,
+    pub remove_steam_app_id_txt: bool,
+    pub depots: Vec<SteamDepotConfig>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildProfile {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    #[serde(default)]
+    pub profile_revision: u32,
+    #[serde(default)]
+    pub accent_color: ProfileAccentColor,
+    pub created_at: String,
+    pub updated_at: String,
+    pub uproject_path: String,
+    pub engine_id_override: Option<String>,
+    pub preferred_ide_id: Option<String>,
+    pub git_config: GitProfileConfig,
+    pub version_config: VersionConfig,
+    pub unreal_config: UnrealBuildConfig,
+    pub output_config: OutputConfig,
+    pub steam_config: SteamConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileSecrets {
+    pub steam_username: String,
+    pub steam_password: String,
+    pub pak_sign_password: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileSecretsStatus {
+    pub has_steam_username: bool,
+    pub steam_username_masked: String,
+    pub has_steam_password: bool,
+    pub has_pak_sign_password: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileSecretsInput {
+    pub steam_username: Option<String>,
+    pub steam_password: Option<String>,
+    pub pak_sign_password: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalSecretsStatus {
+    pub has_github_pat: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamSdkInfo {
+    pub valid: bool,
+    pub input_path: String,
+    pub sdk_root: String,
+    pub content_builder_path: String,
+    pub steam_cmd_path: String,
+    pub scripts_path: String,
+    pub output_path: String,
+    pub sdk_version: String,
+    pub has_cached_session: bool,
+    pub cached_accounts: Vec<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GlobalSettings {
+    pub default_steam_sdk_path: String,
+    pub custom_engines: Vec<String>,
+    pub custom_ides: Vec<IdeInstallation>,
+    pub default_builds_root: String,
+    pub default_worktree_root: String,
+    pub active_profile_id: Option<String>,
+    pub author_display_name: String,
+    pub compact_logs: bool,
+    pub auto_scroll_logs: bool,
+    pub max_history_entries: usize,
+    #[serde(default)]
+    pub theme: ThemeMode,
+    #[serde(default = "default_true")]
+    pub confirm_before_exit_while_running: bool,
+    #[serde(default = "default_true")]
+    pub notify_on_complete: bool,
+    #[serde(default)]
+    pub update_channel: UpdateChannel,
+    #[serde(default)]
+    pub close_behavior: CloseBehavior,
+    #[serde(default)]
+    pub launch_on_startup: bool,
+    #[serde(default)]
+    pub start_in_tray: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildHistoryEntry {
+    pub id: String,
+    pub profile_id: String,
+    pub profile_name: String,
+    pub project_name: String,
+    pub started_at: String,
+    pub finished_at: String,
+    pub duration_secs: f64,
+    pub author: String,
+    pub git_branch: String,
+    pub git_commit: String,
+    pub git_commit_subject: String,
+    pub version: String,
+    pub build_number: u32,
+    pub engine_version: String,
+    pub platform: String,
+    pub configuration: String,
+    pub output_path: String,
+    pub zip_path: Option<String>,
+    pub output_size_bytes: u64,
+    pub steam_uploaded: bool,
+    pub steam_app_id: Option<String>,
+    pub steam_build_id: Option<String>,
+    pub steam_branch: Option<String>,
+    pub steam_preview: bool,
+    pub stages_executed: Vec<String>,
+    pub status: BuildStatus,
+    pub error_message: Option<String>,
+    pub log_file_path: String,
+    #[serde(default)]
+    pub pinned: bool,
+    #[serde(default)]
+    pub maps_used: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredBuildFolderInfo {
+    pub history_id: String,
+    pub project_name: String,
+    pub version: String,
+    pub build_number: u32,
+    pub label: String,
+    pub output_path: String,
+    pub zip_path: Option<String>,
+    pub size_bytes: u64,
+    pub pinned: bool,
+    pub status: BuildStatus,
+    pub finished_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskVolumeInfo {
+    pub root_path: String,
+    pub free_bytes: u64,
+    pub total_bytes: u64,
+    pub tracked_builds_bytes: u64,
+    pub items: Vec<StoredBuildFolderInfo>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactCleanupResult {
+    pub deleted_count: usize,
+    pub freed_bytes: u64,
+    pub errors: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogLineEvent {
+    pub run_id: String,
+    pub timestamp: String,
+    pub stage: String,
+    pub level: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineProgressEvent {
+    pub run_id: String,
+    pub stage: String,
+    pub stage_index: usize,
+    pub total_stages: usize,
+    pub percent: u8,
+    pub message: String,
+    pub running: bool,
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamGuardPromptEvent {
+    pub run_id: String,
+    pub prompt_type: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PipelineActionMode {
+    FullPipeline,
+    GitOnly,
+    UnrealOnly,
+    ZipOnly,
+    SteamOnly,
+    CompileCpp,
+    GenerateProjectFiles,
+    SteamLoginTest,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportedProfileEnvelope {
+    pub schema_version: u32,
+    pub exported_at: String,
+    pub app: String,
+    pub note: String,
+    pub required_local_secrets: Vec<String>,
+    pub profile: BuildProfile,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VdfPreview {
+    pub app_vdf_name: String,
+    pub app_vdf_content: String,
+    pub depot_vdfs: Vec<(String, String)>,
+}

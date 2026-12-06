@@ -1,0 +1,437 @@
+use crate::models::{
+    BuildConfiguration, BuildHistoryEntry, BuildProfile, CloseBehavior, ExportedProfileEnvelope,
+    GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode, GlobalSettings, MapSelectionMode,
+    OutputConfig, OutputRetentionPolicy, ProfileAccentColor, SteamConfig, SteamDepotConfig,
+    SteamFileMapping, ThemeMode, UnrealBuildConfig, UpdateChannel, VersionConfig,
+};
+use chrono::Utc;
+use std::fs;
+use std::path::{Path, PathBuf};
+use uuid::Uuid;
+
+pub fn get_data_dir() -> PathBuf {
+    let base = std::env::var("APPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| {
+            std::env::var("USERPROFILE")
+                .map(|p| PathBuf::from(p).join("AppData").join("Roaming"))
+                .unwrap_or_else(|_| PathBuf::from("."))
+        });
+    base.join("UnrealBuildStudio")
+}
+
+pub fn get_profiles_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("profiles")
+}
+
+pub fn get_logs_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("logs")
+}
+
+fn default_builds_root() -> String {
+    std::env::var("USERPROFILE")
+        .map(|p| PathBuf::from(p).join("UnrealSteamBuilds").to_string_lossy().to_string())
+        .unwrap_or_else(|_| "C:\\UnrealSteamBuilds".to_string())
+}
+
+fn default_worktree_root() -> String {
+    std::env::var("USERPROFILE")
+        .map(|p| {
+            PathBuf::from(p)
+                .join("UnrealSteamWorktrees")
+                .to_string_lossy()
+                .to_string()
+        })
+        .unwrap_or_else(|_| "C:\\UnrealSteamWorktrees".to_string())
+}
+
+fn detect_initial_steam_sdk() -> String {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(user_profile) = std::env::var("USERPROFILE") {
+        let up = PathBuf::from(&user_profile);
+        candidates.push(up.join("Desktop").join("Steam SDK"));
+        candidates.push(up.join("Desktop").join("sdk"));
+        candidates.push(up.join("Documents").join("Steam SDK"));
+        candidates.push(up.join("Documents").join("sdk"));
+    }
+    candidates.push(PathBuf::from("C:\\SteamworksSDK"));
+    candidates.push(PathBuf::from("C:\\SDKs\\Steamworks"));
+    candidates.push(PathBuf::from("C:\\sdk"));
+
+    for root in candidates {
+        if root
+            .join("tools")
+            .join("ContentBuilder")
+            .join("builder")
+            .join("steamcmd.exe")
+            .exists()
+        {
+            return root.to_string_lossy().to_string();
+        }
+    }
+    String::new()
+}
+
+pub fn default_global_settings() -> GlobalSettings {
+    let username = std::env::var("USERNAME").unwrap_or_else(|_| "Developer".to_string());
+    GlobalSettings {
+        default_steam_sdk_path: detect_initial_steam_sdk(),
+        custom_engines: Vec::new(),
+        custom_ides: Vec::new(),
+        default_builds_root: default_builds_root(),
+        default_worktree_root: default_worktree_root(),
+        active_profile_id: None,
+        author_display_name: username,
+        compact_logs: false,
+        auto_scroll_logs: true,
+        max_history_entries: 200,
+        theme: ThemeMode::Dark,
+        confirm_before_exit_while_running: true,
+        notify_on_complete: true,
+        update_channel: UpdateChannel::Stable,
+        close_behavior: CloseBehavior::Ask,
+        launch_on_startup: false,
+        start_in_tray: false,
+    }
+}
+
+pub fn load_settings(data_dir: &Path) -> Result<GlobalSettings, String> {
+    fs::create_dir_all(data_dir).map_err(|e| format!("Erro criando pasta AppData: {e}"))?;
+    let path = data_dir.join("app_settings.json");
+    if !path.exists() {
+        let def = default_global_settings();
+        save_settings(data_dir, &def)?;
+        return Ok(def);
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Erro lendo configurações: {e}"))?;
+    serde_json::from_str::<GlobalSettings>(&raw)
+        .map_err(|e| format!("Erro parseando configurações: {e}"))
+}
+
+pub fn save_settings(data_dir: &Path, settings: &GlobalSettings) -> Result<(), String> {
+    fs::create_dir_all(data_dir).map_err(|e| format!("Erro criando pasta AppData: {e}"))?;
+    let path = data_dir.join("app_settings.json");
+    let json = serde_json::to_string_pretty(settings)
+        .map_err(|e| format!("Erro serializando configurações: {e}"))?;
+    fs::write(path, json).map_err(|e| format!("Erro salvando configurações: {e}"))
+}
+
+pub const CURRENT_PROFILE_REVISION: u32 = 1;
+
+fn migrate_legacy_profile_defaults(profile: &mut BuildProfile) -> bool {
+    if profile.profile_revision >= CURRENT_PROFILE_REVISION {
+        return false;
+    }
+    // Legacy v0 profiles had skip_cooking_editor_content=true and make_binary_config=true
+    // enabled by default, which causes Unreal NeverCook failures on /Engine/Editor* refs.
+    profile.unreal_config.skip_cooking_editor_content = false;
+    profile.unreal_config.make_binary_config = false;
+    if profile.git_config.target_mode == GitTargetMode::DefaultBranch
+        && profile.git_config.target_branch.trim() == "main"
+    {
+        profile.git_config.target_branch.clear();
+    }
+    profile.profile_revision = CURRENT_PROFILE_REVISION;
+    true
+}
+
+pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
+    let now = Utc::now().to_rfc3339();
+    let id = Uuid::new_v4().to_string();
+    BuildProfile {
+        id: id.clone(),
+        name: name.to_string(),
+        description: String::new(),
+        profile_revision: CURRENT_PROFILE_REVISION,
+        accent_color: ProfileAccentColor::Mint,
+        created_at: now.clone(),
+        updated_at: now,
+        uproject_path: String::new(),
+        engine_id_override: None,
+        preferred_ide_id: None,
+        git_config: GitProfileConfig {
+            enabled_in_pipeline: true,
+            sync_mode: GitSyncMode::DirectSafe,
+            worktree_path: String::new(),
+            target_mode: GitTargetMode::DefaultBranch,
+            target_branch: String::new(),
+            target_commit: None,
+            auto_pull: true,
+            dirty_policy: GitDirtyPolicy::Abort,
+            restore_branch_after_build: false,
+        },
+        version_config: VersionConfig {
+            major: 0,
+            minor: 1,
+            patch: 0,
+            build_number: 1,
+            pre_release: String::new(),
+            auto_increment_build: true,
+            sync_to_default_game_ini: true,
+            version_template: "{major}.{minor}.{patch}".to_string(),
+            steam_desc_template: "v{version} (Build #{build}) | {branch}@{shortCommit}".to_string(),
+            release_notes: String::new(),
+        },
+        unreal_config: UnrealBuildConfig {
+            enabled_in_pipeline: true,
+            platform: "Win64".to_string(),
+            configuration: BuildConfiguration::Shipping,
+            target_name: String::new(),
+            distribution: false,
+            build_server_also: false,
+            server_platform: "Linux".to_string(),
+            server_configuration: BuildConfiguration::Shipping,
+            server_target_name: String::new(),
+            map_selection_mode: MapSelectionMode::IniDefault,
+            selected_maps: Vec::new(),
+            step_build: true,
+            step_cook: true,
+            step_stage: true,
+            step_package: true,
+            step_archive: true,
+            pak: true,
+            iostore: true,
+            compressed: true,
+            make_binary_config: false,
+            prereqs: true,
+            no_bootstrap_exe: false,
+            crash_reporter: false,
+            clean: false,
+            incremental_cook: false,
+            iterative_deploy: false,
+            no_clean_stage: false,
+            fast_cook: false,
+            no_debug_info: true,
+            separate_debug_info: false,
+            map_file: false,
+            skip_cooking_editor_content: false,
+            ignore_cook_errors: false,
+            ignore_light_map_errors: false,
+            cook_partial_gc: false,
+            noxge: true,
+            unattended: true,
+            utf8_output: true,
+            zen_store: false,
+            cultures_to_cook: String::new(),
+            i18n_preset: String::new(),
+            sign_pak_key_file: String::new(),
+            package_encryption_key_file: String::new(),
+            cmdline: String::new(),
+            ubt_args: String::new(),
+            additional_build_options: String::new(),
+            additional_cooker_options: String::new(),
+            additional_pak_options: String::new(),
+        },
+        output_config: OutputConfig {
+            output_root_dir: builds_root.to_string(),
+            folder_name_pattern: "{ProjectName}_{Config}_v{Version}".to_string(),
+            retention_policy: OutputRetentionPolicy::KeepLastN,
+            keep_last_count: 3,
+            create_zip: false,
+            zip_name_pattern: "{FolderName}.zip".to_string(),
+            zip_output_dir: String::new(),
+        },
+        steam_config: SteamConfig {
+            enabled_in_pipeline: true,
+            steam_sdk_path_override: String::new(),
+            app_id: String::new(),
+            preview_only: false,
+            set_live_branch: String::new(),
+            content_root: String::new(),
+            build_output_path: String::new(),
+            local_content_server_path: String::new(),
+            verbose: true,
+            remove_steam_app_id_txt: true,
+            depots: vec![SteamDepotConfig {
+                id: Uuid::new_v4().to_string(),
+                enabled: true,
+                label: "Windows Client (Principal)".to_string(),
+                depot_id: String::new(),
+                source_target: "client".to_string(),
+                content_root_override: String::new(),
+                file_mappings: vec![SteamFileMapping {
+                    local_path: "*".to_string(),
+                    depot_path: ".".to_string(),
+                    recursive: true,
+                }],
+                file_exclusions: vec!["*.pdb".to_string()],
+                install_script: String::new(),
+                file_properties: Vec::new(),
+            }],
+        },
+    }
+}
+
+pub fn list_profiles(data_dir: &Path) -> Result<Vec<BuildProfile>, String> {
+    let dir = get_profiles_dir(data_dir);
+    fs::create_dir_all(&dir).map_err(|e| format!("Erro criando pasta de perfis: {e}"))?;
+    let mut profiles = Vec::new();
+    for entry in fs::read_dir(&dir).map_err(|e| format!("Erro listando perfis: {e}"))? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) == Some("json") {
+            if let Ok(raw) = fs::read_to_string(&path) {
+                if let Ok(mut p) = serde_json::from_str::<BuildProfile>(&raw) {
+                    if migrate_legacy_profile_defaults(&mut p) {
+                        if let Ok(updated_json) = serde_json::to_string_pretty(&p) {
+                            let _ = fs::write(&path, updated_json);
+                        }
+                    }
+                    profiles.push(p);
+                }
+            }
+        }
+    }
+    profiles.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+    Ok(profiles)
+}
+
+pub fn save_profile(data_dir: &Path, mut profile: BuildProfile) -> Result<BuildProfile, String> {
+    let dir = get_profiles_dir(data_dir);
+    fs::create_dir_all(&dir).map_err(|e| format!("Erro criando pasta de perfis: {e}"))?;
+    if profile.id.trim().is_empty() {
+        profile.id = Uuid::new_v4().to_string();
+    }
+    if profile.profile_revision < CURRENT_PROFILE_REVISION {
+        profile.profile_revision = CURRENT_PROFILE_REVISION;
+    }
+    profile.updated_at = Utc::now().to_rfc3339();
+    if profile.created_at.trim().is_empty() {
+        profile.created_at = profile.updated_at.clone();
+    }
+    let path = dir.join(format!("{}.json", profile.id));
+    let json = serde_json::to_string_pretty(&profile)
+        .map_err(|e| format!("Erro serializando perfil: {e}"))?;
+    fs::write(path, json).map_err(|e| format!("Erro salvando perfil: {e}"))?;
+    Ok(profile)
+}
+
+pub fn get_profile(data_dir: &Path, profile_id: &str) -> Result<BuildProfile, String> {
+    let path = get_profiles_dir(data_dir).join(format!("{profile_id}.json"));
+    let raw = fs::read_to_string(&path).map_err(|_| "Perfil não encontrado".to_string())?;
+    let mut profile =
+        serde_json::from_str::<BuildProfile>(&raw).map_err(|e| format!("Perfil inválido: {e}"))?;
+    if migrate_legacy_profile_defaults(&mut profile) {
+        if let Ok(updated_json) = serde_json::to_string_pretty(&profile) {
+            let _ = fs::write(&path, updated_json);
+        }
+    }
+    Ok(profile)
+}
+
+pub fn delete_profile(data_dir: &Path, profile_id: &str) -> Result<(), String> {
+    let path = get_profiles_dir(data_dir).join(format!("{profile_id}.json"));
+    if path.exists() {
+        fs::remove_file(path).map_err(|e| format!("Erro removendo perfil: {e}"))?;
+    }
+    Ok(())
+}
+
+pub fn build_export_envelope(profile: &BuildProfile) -> ExportedProfileEnvelope {
+    ExportedProfileEnvelope {
+        schema_version: 1,
+        exported_at: Utc::now().to_rfc3339(),
+        app: "Unreal Build Studio".to_string(),
+        note: "Credenciais sigilosas (Steam Username/Password, GitHub PAT e senhas de assinatura) foram omitidas por segurança e devem ser preenchidas localmente em cada máquina.".to_string(),
+        required_local_secrets: vec![
+            "steamUsername".to_string(),
+            "steamPassword".to_string(),
+            "pakSignPassword".to_string(),
+        ],
+        profile: profile.clone(),
+    }
+}
+
+pub fn parse_imported_profile(raw_json: &str) -> Result<BuildProfile, String> {
+    let mut profile = if let Ok(env) = serde_json::from_str::<ExportedProfileEnvelope>(raw_json) {
+        env.profile
+    } else {
+        serde_json::from_str::<BuildProfile>(raw_json)
+            .map_err(|e| format!("JSON de perfil inválido: {e}"))?
+    };
+
+    migrate_legacy_profile_defaults(&mut profile);
+
+    let now = Utc::now().to_rfc3339();
+    profile.id = Uuid::new_v4().to_string();
+    profile.created_at = now.clone();
+    profile.updated_at = now;
+    if !profile.name.ends_with("(Importado)") {
+        profile.name = format!("{} (Importado)", profile.name);
+    }
+    Ok(profile)
+}
+
+pub fn load_history(data_dir: &Path) -> Result<Vec<BuildHistoryEntry>, String> {
+    let path = data_dir.join("build_history.json");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Erro lendo histórico: {e}"))?;
+    let mut entries = serde_json::from_str::<Vec<BuildHistoryEntry>>(&raw)
+        .map_err(|e| format!("Erro parseando histórico: {e}"))?;
+    entries.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+    Ok(entries)
+}
+
+pub fn save_history(data_dir: &Path, entries: &[BuildHistoryEntry]) -> Result<(), String> {
+    fs::create_dir_all(data_dir).map_err(|e| format!("Erro criando pasta AppData: {e}"))?;
+    let path = data_dir.join("build_history.json");
+    let json = serde_json::to_string_pretty(entries)
+        .map_err(|e| format!("Erro serializando histórico: {e}"))?;
+    fs::write(path, json).map_err(|e| format!("Erro salvando histórico: {e}"))
+}
+
+pub fn append_history_entry(
+    data_dir: &Path,
+    entry: BuildHistoryEntry,
+    max_entries: usize,
+) -> Result<Vec<BuildHistoryEntry>, String> {
+    let mut entries = load_history(data_dir).unwrap_or_default();
+    entries.insert(0, entry);
+    if max_entries > 0 && entries.len() > max_entries {
+        let removed = entries.split_off(max_entries);
+        for old in removed {
+            if !old.log_file_path.is_empty() {
+                let _ = fs::remove_file(&old.log_file_path);
+            }
+        }
+    }
+    save_history(data_dir, &entries)?;
+    Ok(entries)
+}
+
+pub fn delete_history_entry(data_dir: &Path, id: &str) -> Result<Vec<BuildHistoryEntry>, String> {
+    let mut entries = load_history(data_dir).unwrap_or_default();
+    if let Some(pos) = entries.iter().position(|e| e.id == id) {
+        let removed = entries.remove(pos);
+        if !removed.log_file_path.is_empty() {
+            let _ = fs::remove_file(&removed.log_file_path);
+        }
+    }
+    save_history(data_dir, &entries)?;
+    Ok(entries)
+}
+
+pub fn clear_history(data_dir: &Path) -> Result<(), String> {
+    let entries = load_history(data_dir).unwrap_or_default();
+    for entry in entries {
+        if !entry.log_file_path.is_empty() {
+            let _ = fs::remove_file(&entry.log_file_path);
+        }
+    }
+    save_history(data_dir, &[])
+}
+
+pub fn toggle_pin_history_entry(
+    data_dir: &Path,
+    id: &str,
+    pinned: bool,
+) -> Result<Vec<BuildHistoryEntry>, String> {
+    let mut entries = load_history(data_dir).unwrap_or_default();
+    if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
+        entry.pinned = pinned;
+    }
+    save_history(data_dir, &entries)?;
+    Ok(entries)
+}

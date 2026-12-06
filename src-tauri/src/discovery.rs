@@ -1,0 +1,738 @@
+use crate::models::{
+    DiscoveredMap, EngineInstallation, IdeInstallation, IdeKind, ProjectInspection, SteamSdkInfo,
+    UnrealTargetInfo,
+};
+use serde::Deserialize;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use walkdir::{DirEntry, WalkDir};
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+use winreg::RegKey;
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+#[derive(Deserialize)]
+struct BuildVersionJson {
+    #[serde(rename = "MajorVersion")]
+    major_version: Option<u32>,
+    #[serde(rename = "MinorVersion")]
+    minor_version: Option<u32>,
+    #[serde(rename = "PatchVersion")]
+    patch_version: Option<u32>,
+    #[serde(rename = "Changelist")]
+    changelist: Option<u64>,
+    #[serde(rename = "BranchName")]
+    branch_name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct LauncherInstalledDat {
+    #[serde(rename = "InstallationList")]
+    installation_list: Option<Vec<LauncherInstalledItem>>,
+}
+
+#[derive(Deserialize)]
+struct LauncherInstalledItem {
+    #[serde(rename = "InstallLocation")]
+    install_location: Option<String>,
+    #[serde(rename = "AppName")]
+    app_name: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct UprojectJson {
+    #[serde(rename = "EngineAssociation")]
+    engine_association: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct VsWhereItem {
+    #[serde(rename = "displayName")]
+    display_name: Option<String>,
+    #[serde(rename = "productPath")]
+    product_path: Option<String>,
+    #[serde(rename = "installationPath")]
+    installation_path: Option<String>,
+}
+
+fn normalize_path_key(p: &Path) -> String {
+    p.to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+fn read_engine_entry(id: String, dir: PathBuf, source: &str) -> Option<EngineInstallation> {
+    let run_uat = dir
+        .join("Engine")
+        .join("Build")
+        .join("BatchFiles")
+        .join("RunUAT.bat");
+    if !run_uat.exists() {
+        return None;
+    }
+
+    let version_file = dir.join("Engine").join("Build").join("Build.version");
+    let mut major = 0u32;
+    let mut minor = 0u32;
+    let mut patch = 0u32;
+    let mut changelist = 0u64;
+    let mut branch_name = String::new();
+
+    if let Ok(raw) = fs::read_to_string(&version_file) {
+        if let Ok(parsed) = serde_json::from_str::<BuildVersionJson>(&raw) {
+            major = parsed.major_version.unwrap_or(0);
+            minor = parsed.minor_version.unwrap_or(0);
+            patch = parsed.patch_version.unwrap_or(0);
+            changelist = parsed.changelist.unwrap_or(0);
+            branch_name = parsed.branch_name.unwrap_or_default();
+        }
+    }
+
+    let version = if major > 0 {
+        format!("{major}.{minor}.{patch}")
+    } else {
+        id.clone()
+    };
+
+    let name = if major > 0 {
+        format!("Unreal Engine {version}")
+    } else {
+        format!("Unreal Engine ({id})")
+    };
+
+    Some(EngineInstallation {
+        id,
+        name,
+        version,
+        major_version: major,
+        minor_version: minor,
+        patch_version: patch,
+        changelist,
+        branch_name,
+        install_dir: dir.to_string_lossy().to_string(),
+        source: source.to_string(),
+        is_valid: true,
+    })
+}
+
+pub fn discover_unreal_engines(custom_paths: &[String]) -> Vec<EngineInstallation> {
+    let mut candidates: Vec<(String, PathBuf, &str)> = Vec::new();
+
+    // 1. HKCU\SOFTWARE\Epic Games\Unreal Engine\Builds
+    if let Ok(hkcu_builds) =
+        RegKey::predef(HKEY_CURRENT_USER).open_subkey("SOFTWARE\\Epic Games\\Unreal Engine\\Builds")
+    {
+        for item in hkcu_builds.enum_values().flatten() {
+            let (name, val) = item;
+            let path_str = val.to_string();
+            if !path_str.trim().is_empty() {
+                candidates.push((name, PathBuf::from(path_str), "registry"));
+            }
+        }
+    }
+
+    // 2. HKLM\SOFTWARE\EpicGames\Unreal Engine\*
+    if let Ok(hklm_ue) =
+        RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey("SOFTWARE\\EpicGames\\Unreal Engine")
+    {
+        for sub_name in hklm_ue.enum_keys().flatten() {
+            if let Ok(sub) = hklm_ue.open_subkey(&sub_name) {
+                if let Ok(dir) = sub.get_value::<String, _>("InstalledDirectory") {
+                    candidates.push((sub_name, PathBuf::from(dir), "registry"));
+                }
+            }
+        }
+    }
+
+    // 3. C:\ProgramData\Epic\UnrealEngineLauncher\LauncherInstalled.dat
+    let launcher_dat = PathBuf::from("C:\\ProgramData\\Epic\\UnrealEngineLauncher\\LauncherInstalled.dat");
+    if let Ok(raw) = fs::read_to_string(&launcher_dat) {
+        if let Ok(parsed) = serde_json::from_str::<LauncherInstalledDat>(&raw) {
+            for item in parsed.installation_list.unwrap_or_default() {
+                if let (Some(loc), Some(app)) = (item.install_location, item.app_name) {
+                    if app.starts_with("UE_") {
+                        let id = app.trim_start_matches("UE_").to_string();
+                        candidates.push((id, PathBuf::from(loc), "launcher"));
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Common Epic Games folders across C..F
+    for base in [
+        "C:\\Program Files\\Epic Games",
+        "D:\\Epic Games",
+        "D:\\EpicGames",
+        "E:\\Epic Games",
+        "E:\\EpicGames",
+        "F:\\Epic Games",
+        "F:\\EpicGames",
+    ] {
+        if let Ok(entries) = fs::read_dir(base) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    let fname = entry.file_name().to_string_lossy().to_string();
+                    let id = fname.trim_start_matches("UE_").to_string();
+                    candidates.push((id, p, "launcher"));
+                }
+            }
+        }
+    }
+
+    // 5. Custom user paths
+    for c in custom_paths {
+        let p = PathBuf::from(c);
+        let id = p
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Custom")
+            .trim_start_matches("UE_")
+            .to_string();
+        candidates.push((id, p, "custom"));
+    }
+
+    let mut seen = HashSet::new();
+    let mut engines = Vec::new();
+
+    for (id, dir, src) in candidates {
+        let key = normalize_path_key(&dir);
+        if seen.contains(&key) {
+            continue;
+        }
+        if let Some(inst) = read_engine_entry(id, dir, src) {
+            seen.insert(key);
+            engines.push(inst);
+        }
+    }
+
+    engines.sort_by(|a, b| {
+        (b.major_version, b.minor_version, b.patch_version)
+            .cmp(&(a.major_version, a.minor_version, a.patch_version))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    engines
+}
+
+pub fn discover_ides(custom_ides: &[IdeInstallation]) -> Vec<IdeInstallation> {
+    let mut ides = Vec::new();
+    let mut seen_paths = HashSet::new();
+
+    // 1. JetBrains Rider
+    let mut rider_candidates = Vec::new();
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        let direct = PathBuf::from(&local_app)
+            .join("Programs")
+            .join("Rider")
+            .join("bin")
+            .join("rider64.exe");
+        rider_candidates.push(direct);
+
+        let toolbox_rider = PathBuf::from(&local_app)
+            .join("JetBrains")
+            .join("Toolbox")
+            .join("apps")
+            .join("Rider");
+        if toolbox_rider.exists() {
+            for entry in WalkDir::new(toolbox_rider).max_depth(4).into_iter().flatten() {
+                if entry.file_name().to_string_lossy().eq_ignore_ascii_case("rider64.exe") {
+                    rider_candidates.push(entry.into_path());
+                }
+            }
+        }
+    }
+    if let Ok(pf) = std::env::var("ProgramFiles") {
+        let jb = PathBuf::from(pf).join("JetBrains");
+        if jb.exists() {
+            for entry in WalkDir::new(jb).max_depth(3).into_iter().flatten() {
+                if entry.file_name().to_string_lossy().eq_ignore_ascii_case("rider64.exe") {
+                    rider_candidates.push(entry.into_path());
+                }
+            }
+        }
+    }
+    for r in rider_candidates {
+        if r.exists() {
+            let key = normalize_path_key(&r);
+            if seen_paths.insert(key) {
+                ides.push(IdeInstallation {
+                    id: "detected-rider".to_string(),
+                    name: "JetBrains Rider".to_string(),
+                    kind: IdeKind::Rider,
+                    executable_path: r.to_string_lossy().to_string(),
+                    args_template: "\"{uproject}\"".to_string(),
+                    detected: true,
+                });
+                break;
+            }
+        }
+    }
+
+    // 2. Visual Studio via vswhere.exe
+    let vswhere = PathBuf::from("C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe");
+    if vswhere.exists() {
+        let mut cmd = Command::new(&vswhere);
+        cmd.args(["-all", "-format", "json", "-utf8"]);
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        if let Ok(out) = cmd.output()
+        {
+            if out.status.success() {
+                if let Ok(items) = serde_json::from_slice::<Vec<VsWhereItem>>(&out.stdout) {
+                    for (idx, item) in items.into_iter().enumerate() {
+                        let exe = item.product_path.unwrap_or_else(|| {
+                            item.installation_path
+                                .as_deref()
+                                .map(|p| format!("{p}\\Common7\\IDE\\devenv.exe"))
+                                .unwrap_or_default()
+                        });
+                        if !exe.is_empty() && Path::new(&exe).exists() {
+                            let key = normalize_path_key(Path::new(&exe));
+                            if seen_paths.insert(key) {
+                                ides.push(IdeInstallation {
+                                    id: format!("detected-vs-{idx}"),
+                                    name: item
+                                        .display_name
+                                        .unwrap_or_else(|| "Visual Studio".to_string()),
+                                    kind: IdeKind::VisualStudio,
+                                    executable_path: exe,
+                                    args_template: "\"{sln}\"".to_string(),
+                                    detected: true,
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Visual Studio Code
+    let mut vscode_candidates = Vec::new();
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        vscode_candidates.push(
+            PathBuf::from(local_app)
+                .join("Programs")
+                .join("Microsoft VS Code")
+                .join("Code.exe"),
+        );
+    }
+    vscode_candidates.push(PathBuf::from("C:\\Program Files\\Microsoft VS Code\\Code.exe"));
+    for c in vscode_candidates {
+        if c.exists() {
+            let key = normalize_path_key(&c);
+            if seen_paths.insert(key) {
+                ides.push(IdeInstallation {
+                    id: "detected-vscode".to_string(),
+                    name: "Visual Studio Code".to_string(),
+                    kind: IdeKind::VsCode,
+                    executable_path: c.to_string_lossy().to_string(),
+                    args_template: "\"{projectDir}\"".to_string(),
+                    detected: true,
+                });
+                break;
+            }
+        }
+    }
+
+    // 4. Custom user IDEs
+    for custom in custom_ides {
+        ides.push(custom.clone());
+    }
+
+    ides
+}
+
+fn read_ini_values(path: &Path) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    if let Ok(raw) = fs::read_to_string(path) {
+        for line in raw.lines() {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with(';') || trimmed.starts_with('[') {
+                continue;
+            }
+            if let Some((k, v)) = trimmed.split_once('=') {
+                map.insert(k.trim().to_string(), v.trim().to_string());
+            }
+        }
+    }
+    map
+}
+
+fn normalize_map_package(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some((pkg, _asset)) = trimmed.split_once('.') {
+        pkg.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn is_ignored_dir(entry: &DirEntry) -> bool {
+    if !entry.file_type().is_dir() {
+        return false;
+    }
+    let name = entry.file_name().to_string_lossy();
+    matches!(
+        name.as_ref(),
+        "Saved" | "Intermediate" | "DerivedDataCache" | "Binaries" | ".git" | ".vs" | ".idea"
+    )
+}
+
+fn find_plugin_name_for_content_dir(content_dir: &Path, plugins_root: &Path) -> Option<String> {
+    let mut cur = content_dir.parent();
+    while let Some(dir) = cur {
+        if dir == plugins_root {
+            break;
+        }
+        if let Ok(entries) = fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.extension().and_then(|s| s.to_str()) == Some("uplugin") {
+                    return p
+                        .file_stem()
+                        .and_then(|s| s.to_str())
+                        .map(|s| s.to_string());
+                }
+            }
+        }
+        cur = dir.parent();
+    }
+    None
+}
+
+fn scan_umap_folder(
+    content_dir: &Path,
+    mount_prefix: &str,
+    plugin_name: Option<String>,
+    default_game_map: &str,
+    editor_startup_map: &str,
+    out: &mut Vec<DiscoveredMap>,
+) {
+    if !content_dir.exists() {
+        return;
+    }
+    for entry in WalkDir::new(content_dir)
+        .into_iter()
+        .filter_entry(|e| !is_ignored_dir(e))
+        .flatten()
+    {
+        let p = entry.path();
+        if p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("umap") {
+            if let Ok(rel) = p.strip_prefix(content_dir) {
+                let mut rel_str = rel.to_string_lossy().replace('\\', "/");
+                if let Some(stripped) = rel_str.strip_suffix(".umap") {
+                    rel_str = stripped.to_string();
+                }
+                let package_path = format!("{mount_prefix}/{rel_str}");
+                let name = p
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Map")
+                    .to_string();
+                out.push(DiscoveredMap {
+                    name,
+                    is_default_game_map: package_path.eq_ignore_ascii_case(default_game_map),
+                    is_editor_startup_map: package_path.eq_ignore_ascii_case(editor_startup_map),
+                    package_path,
+                    disk_path: p.to_string_lossy().to_string(),
+                    plugin_name: plugin_name.clone(),
+                });
+            }
+        }
+    }
+}
+
+pub fn inspect_uproject(uproject_path: &str) -> Result<ProjectInspection, String> {
+    let upath = PathBuf::from(uproject_path);
+    if !upath.exists() {
+        return Err(format!("Arquivo .uproject não encontrado: {uproject_path}"));
+    }
+    let project_dir = upath
+        .parent()
+        .ok_or_else(|| "Diretório do projeto inválido".to_string())?
+        .to_path_buf();
+
+    let project_name = upath
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("UnrealProject")
+        .to_string();
+
+    let raw_uproj =
+        fs::read_to_string(&upath).map_err(|e| format!("Erro lendo .uproject: {e}"))?;
+    let uproj_json: UprojectJson =
+        serde_json::from_str(&raw_uproj).map_err(|e| format!("Erro parseando .uproject: {e}"))?;
+    let engine_association = uproj_json.engine_association.unwrap_or_default();
+
+    let default_engine_ini = read_ini_values(&project_dir.join("Config").join("DefaultEngine.ini"));
+    let default_game_ini = read_ini_values(&project_dir.join("Config").join("DefaultGame.ini"));
+
+    let display_name = default_game_ini
+        .get("ProjectName")
+        .cloned()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| project_name.clone());
+    let ini_project_version = default_game_ini
+        .get("ProjectVersion")
+        .cloned()
+        .unwrap_or_else(|| "0.1.0".to_string());
+
+    let default_game_map = default_engine_ini
+        .get("GameDefaultMap")
+        .map(|s| normalize_map_package(s))
+        .unwrap_or_default();
+    let editor_startup_map = default_engine_ini
+        .get("EditorStartupMap")
+        .map(|s| normalize_map_package(s))
+        .unwrap_or_default();
+
+    // Targets from Source/*.Target.cs
+    let source_dir = project_dir.join("Source");
+    let has_cpp_source = source_dir.exists();
+    let mut targets = Vec::new();
+    if has_cpp_source {
+        if let Ok(entries) = fs::read_dir(&source_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                let fname = entry.file_name().to_string_lossy().to_string();
+                if p.is_file() && fname.ends_with(".Target.cs") {
+                    let target_name = fname.trim_end_matches(".Target.cs").to_string();
+                    let content = fs::read_to_string(&p).unwrap_or_default();
+                    let target_type = if content.contains("TargetType.Editor") {
+                        "Editor"
+                    } else if content.contains("TargetType.Server") {
+                        "Server"
+                    } else if content.contains("TargetType.Client") {
+                        "Client"
+                    } else if content.contains("TargetType.Program") {
+                        "Program"
+                    } else {
+                        "Game"
+                    };
+                    targets.push(UnrealTargetInfo {
+                        name: target_name,
+                        target_type: target_type.to_string(),
+                    });
+                }
+            }
+        }
+    }
+
+    // Discover .umap files across Content/ and Plugins/**/Content/
+    let mut maps = Vec::new();
+    scan_umap_folder(
+        &project_dir.join("Content"),
+        "/Game",
+        None,
+        &default_game_map,
+        &editor_startup_map,
+        &mut maps,
+    );
+
+    let plugins_dir = project_dir.join("Plugins");
+    if plugins_dir.exists() {
+        for entry in WalkDir::new(&plugins_dir)
+            .into_iter()
+            .filter_entry(|e| !is_ignored_dir(e))
+            .flatten()
+        {
+            let p = entry.path();
+            if p.is_dir() && p.file_name().and_then(|s| s.to_str()) == Some("Content") {
+                if let Some(plugin_name) = find_plugin_name_for_content_dir(p, &plugins_dir) {
+                    let prefix = format!("/{plugin_name}");
+                    scan_umap_folder(
+                        p,
+                        &prefix,
+                        Some(plugin_name),
+                        &default_game_map,
+                        &editor_startup_map,
+                        &mut maps,
+                    );
+                }
+            }
+        }
+    }
+
+    maps.sort_by(|a, b| {
+        b.is_default_game_map
+            .cmp(&a.is_default_game_map)
+            .then_with(|| a.plugin_name.is_some().cmp(&b.plugin_name.is_some()))
+            .then_with(|| a.package_path.cmp(&b.package_path))
+    });
+
+    // Solution file
+    let mut sln_path = None;
+    let candidate_sln = project_dir.join(format!("{project_name}.sln"));
+    if candidate_sln.exists() {
+        sln_path = Some(candidate_sln.to_string_lossy().to_string());
+    } else if let Ok(entries) = fs::read_dir(&project_dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if matches!(p.extension().and_then(|s| s.to_str()), Some("sln") | Some("slnx")) {
+                sln_path = Some(p.to_string_lossy().to_string());
+                break;
+            }
+        }
+    }
+
+    // Git root
+    let mut git_cmd = Command::new("git");
+    git_cmd.args(["-C", &project_dir.to_string_lossy(), "rev-parse", "--show-toplevel"]);
+    #[cfg(windows)]
+    git_cmd.creation_flags(CREATE_NO_WINDOW);
+    let git_repo_root = git_cmd
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().replace('/', "\\"));
+
+    Ok(ProjectInspection {
+        uproject_path: upath.to_string_lossy().to_string(),
+        project_dir: project_dir.to_string_lossy().to_string(),
+        project_name,
+        display_name,
+        engine_association,
+        has_cpp_source,
+        targets,
+        maps,
+        ini_project_version,
+        sln_path,
+        git_repo_root,
+    })
+}
+
+pub fn inspect_steam_sdk(input_path: &str) -> SteamSdkInfo {
+    let trimmed = input_path.trim();
+    if trimmed.is_empty() {
+        return SteamSdkInfo {
+            valid: false,
+            input_path: String::new(),
+            sdk_root: String::new(),
+            content_builder_path: String::new(),
+            steam_cmd_path: String::new(),
+            scripts_path: String::new(),
+            output_path: String::new(),
+            sdk_version: String::new(),
+            has_cached_session: false,
+            cached_accounts: Vec::new(),
+            error: Some("Caminho do Steam SDK não informado.".to_string()),
+        };
+    }
+
+    let p = PathBuf::from(trimmed);
+    // Support: <SDK>, <SDK>/tools, <SDK>/tools/ContentBuilder, <SDK>/tools/ContentBuilder/builder
+    let content_builder = if p.join("builder").join("steamcmd.exe").exists() {
+        p.clone()
+    } else if p.join("steamcmd.exe").exists() {
+        p.parent().map(|x| x.to_path_buf()).unwrap_or_else(|| p.clone())
+    } else if p
+        .join("ContentBuilder")
+        .join("builder")
+        .join("steamcmd.exe")
+        .exists()
+    {
+        p.join("ContentBuilder")
+    } else if p
+        .join("tools")
+        .join("ContentBuilder")
+        .join("builder")
+        .join("steamcmd.exe")
+        .exists()
+    {
+        p.join("tools").join("ContentBuilder")
+    } else {
+        return SteamSdkInfo {
+            valid: false,
+            input_path: trimmed.to_string(),
+            sdk_root: trimmed.to_string(),
+            content_builder_path: String::new(),
+            steam_cmd_path: String::new(),
+            scripts_path: String::new(),
+            output_path: String::new(),
+            sdk_version: String::new(),
+            has_cached_session: false,
+            cached_accounts: Vec::new(),
+            error: Some(
+                "Não foi encontrado tools\\ContentBuilder\\builder\\steamcmd.exe neste diretório."
+                    .to_string(),
+            ),
+        };
+    };
+
+    let sdk_root = content_builder
+        .parent()
+        .and_then(|t| t.parent())
+        .map(|r| r.to_path_buf())
+        .unwrap_or_else(|| content_builder.clone());
+
+    let steam_cmd = content_builder.join("builder").join("steamcmd.exe");
+    let scripts_path = content_builder.join("scripts");
+    let output_path = content_builder.join("output");
+
+    // Parse SDK version from Readme.txt
+    let mut sdk_version = "Desconhecida".to_string();
+    let readme_path = sdk_root.join("Readme.txt");
+    if let Ok(raw) = fs::read_to_string(&readme_path) {
+        for line in raw.lines().take(40) {
+            let t = line.trim();
+            if t.starts_with('v') && t.chars().nth(1).map(|c| c.is_ascii_digit()).unwrap_or(false) {
+                sdk_version = t.to_string();
+                break;
+            }
+        }
+    }
+
+    // Check builder/config/config.vdf for cached Steam login sessions
+    let mut cached_accounts = Vec::new();
+    let config_vdf = content_builder.join("builder").join("config").join("config.vdf");
+    if let Ok(raw) = fs::read_to_string(&config_vdf) {
+        if let Some(idx) = raw.find("\"Accounts\"") {
+            let slice = &raw[idx..];
+            let mut depth = 0i32;
+            let mut started = false;
+            for line in slice.lines() {
+                let t = line.trim();
+                if t.contains('{') {
+                    depth += 1;
+                    started = true;
+                }
+                if t.contains('}') {
+                    depth -= 1;
+                    if started && depth <= 0 {
+                        break;
+                    }
+                }
+                if depth == 1 && t.starts_with('"') && t.ends_with('"') && t.len() > 2 {
+                    let acct = t.trim_matches('"').to_string();
+                    if acct != "Accounts" {
+                        cached_accounts.push(acct);
+                    }
+                }
+            }
+        }
+    }
+
+    SteamSdkInfo {
+        valid: steam_cmd.exists(),
+        input_path: trimmed.to_string(),
+        sdk_root: sdk_root.to_string_lossy().to_string(),
+        content_builder_path: content_builder.to_string_lossy().to_string(),
+        steam_cmd_path: steam_cmd.to_string_lossy().to_string(),
+        scripts_path: scripts_path.to_string_lossy().to_string(),
+        output_path: output_path.to_string_lossy().to_string(),
+        sdk_version,
+        has_cached_session: !cached_accounts.is_empty(),
+        cached_accounts,
+        error: None,
+    }
+}

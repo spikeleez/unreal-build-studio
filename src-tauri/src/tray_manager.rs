@@ -1,0 +1,675 @@
+use serde::{Deserialize, Serialize};
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::WebviewWindowBuilder;
+use tauri::{
+    App, AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, Position, Size,
+    State, WebviewUrl, WebviewWindow, WindowEvent,
+};
+
+use crate::models::CloseBehavior;
+use crate::{storage, AppState};
+
+pub const MAIN_TRAY_ID: &str = "main-tray";
+pub const TRAY_WIDTH_LOGICAL: f64 = 380.0;
+pub const TRAY_INITIAL_HEIGHT_LOGICAL: f64 = 520.0;
+pub const NOTIFY_WIDTH_LOGICAL: f64 = 380.0;
+pub const NOTIFY_INITIAL_HEIGHT_LOGICAL: f64 = 240.0;
+pub const PROMPT_WIDTH_LOGICAL: f64 = 604.0;
+pub const PROMPT_INITIAL_HEIGHT_LOGICAL: f64 = 470.0;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayPromptPayload {
+    pub kind: String,
+    pub profile_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayCommandEvent {
+    pub action: String,
+    pub profile_id: Option<String>,
+}
+
+#[cfg(target_os = "windows")]
+pub fn apply_windows_autostart(enabled: bool) -> Result<(), String> {
+    use winreg::enums::{HKEY_CURRENT_USER, KEY_WRITE};
+    use winreg::RegKey;
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let subkey = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    let value_name = "UnrealBuildStudio";
+
+    if enabled {
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("Não foi possível localizar o executável: {e}"))?;
+        let (run_key, _) = hkcu
+            .create_subkey(subkey)
+            .map_err(|e| format!("Erro acessando chave de inicialização: {e}"))?;
+        let cmd = format!("\"{}\" --tray", exe.to_string_lossy());
+        run_key
+            .set_value(value_name, &cmd)
+            .map_err(|e| format!("Erro registrando inicialização automática: {e}"))?;
+    } else if let Ok(run_key) = hkcu.open_subkey_with_flags(subkey, KEY_WRITE) {
+        let _ = run_key.delete_value(value_name);
+    }
+
+    Ok(())
+}
+
+#[cfg(not(target_os = "windows"))]
+pub fn apply_windows_autostart(_enabled: bool) -> Result<(), String> {
+    Ok(())
+}
+
+fn monitor_for_point(app: &AppHandle, point: Option<PhysicalPosition<f64>>) -> Option<Monitor> {
+    if let Some(pt) = point {
+        if let Ok(monitors) = app.available_monitors() {
+            for m in monitors {
+                let pos = m.position();
+                let size = m.size();
+                let x0 = pos.x as f64;
+                let y0 = pos.y as f64;
+                let x1 = x0 + size.width as f64;
+                let y1 = y0 + size.height as f64;
+                if pt.x >= x0 && pt.x <= x1 && pt.y >= y0 && pt.y <= y1 {
+                    return Some(m);
+                }
+            }
+        }
+    }
+
+    app.get_webview_window("main")
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten())
+}
+
+fn position_bottom_right_on_monitor(
+    win: &WebviewWindow,
+    monitor: Option<&Monitor>,
+    anchor_x: Option<f64>,
+    width_logical: f64,
+    height_logical: f64,
+) {
+    let fallback_mon = monitor
+        .cloned()
+        .or_else(|| win.current_monitor().ok().flatten())
+        .or_else(|| win.app_handle().primary_monitor().ok().flatten());
+
+    let Some(mon) = fallback_mon else {
+        return;
+    };
+
+    let scale = mon.scale_factor().max(1.0);
+    let wa = mon.work_area();
+    let wa_left = wa.position.x;
+    let wa_top = wa.position.y;
+    let wa_right = wa.position.x + wa.size.width as i32;
+    let wa_bottom = wa.position.y + wa.size.height as i32;
+
+    let max_h_logical = ((wa.size.height as f64) / scale - 20.0).max(240.0);
+    let clamped_h_logical = height_logical.clamp(160.0, max_h_logical);
+
+    let phys_w = (width_logical * scale).round() as i32;
+    let phys_h = (clamped_h_logical * scale).round() as i32;
+    let margin = (2.0 * scale).round() as i32;
+
+    let desired_x = match anchor_x {
+        Some(ax) => ax.round() as i32 - phys_w / 2,
+        None => wa_right - phys_w - margin,
+    };
+    let min_x = wa_left + margin;
+    let max_x = (wa_right - phys_w - margin).max(min_x);
+    let x = desired_x.clamp(min_x, max_x);
+
+    let desired_y = wa_bottom - phys_h - margin;
+    let min_y = wa_top + margin;
+    let y = desired_y.max(min_y);
+
+    let _ = win.set_size(Size::Physical(PhysicalSize::new(
+        phys_w.max(1) as u32,
+        phys_h.max(1) as u32,
+    )));
+    let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+}
+
+fn center_window_on_monitor(
+    win: &WebviewWindow,
+    width_logical: f64,
+    height_logical: f64,
+) {
+    let monitor = win
+        .app_handle()
+        .get_webview_window("main")
+        .and_then(|w| w.current_monitor().ok().flatten())
+        .or_else(|| win.current_monitor().ok().flatten())
+        .or_else(|| win.app_handle().primary_monitor().ok().flatten());
+
+    let Some(mon) = monitor else {
+        return;
+    };
+
+    let scale = mon.scale_factor().max(1.0);
+    let wa = mon.work_area();
+    let max_h_logical = ((wa.size.height as f64) / scale - 32.0).max(280.0);
+    let clamped_h_logical = height_logical.clamp(220.0, max_h_logical);
+
+    let phys_w = (width_logical * scale).round() as i32;
+    let phys_h = (clamped_h_logical * scale).round() as i32;
+
+    let x = wa.position.x + ((wa.size.width as i32 - phys_w) / 2).max(0);
+    let y = wa.position.y + ((wa.size.height as i32 - phys_h) / 2).max(0);
+
+    let _ = win.set_size(Size::Physical(PhysicalSize::new(
+        phys_w.max(1) as u32,
+        phys_h.max(1) as u32,
+    )));
+    let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
+}
+
+pub fn show_main_window_inner(app: &AppHandle) {
+    if let Some(tray_win) = app.get_webview_window("tray") {
+        let _ = tray_win.hide();
+    }
+    if let Some(prompt_win) = app.get_webview_window("prompt") {
+        let _ = prompt_win.hide();
+    }
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.unminimize();
+        let _ = main_win.show();
+        let _ = main_win.set_focus();
+    }
+}
+
+pub fn hide_main_to_tray_inner(app: &AppHandle) {
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.hide();
+    }
+}
+
+fn hide_tray_popup_inner(app: &AppHandle) {
+    if let Some(tray_win) = app.get_webview_window("tray") {
+        let _ = tray_win.hide();
+    }
+    if let Some(state) = app.try_state::<AppState>() {
+        if let Ok(mut guard) = state.last_tray_hide_at.lock() {
+            *guard = Some(Instant::now());
+        }
+    }
+}
+
+fn toggle_tray_popup(app: &AppHandle, click_pos: Option<PhysicalPosition<f64>>) {
+    let Some(tray_win) = app.get_webview_window("tray") else {
+        return;
+    };
+
+    if tray_win.is_visible().unwrap_or(false) {
+        hide_tray_popup_inner(app);
+        return;
+    }
+
+    let state = app.state::<AppState>();
+    if let Ok(guard) = state.last_tray_hide_at.lock() {
+        if let Some(ts) = *guard {
+            if ts.elapsed() < Duration::from_millis(240) {
+                return;
+            }
+        }
+    }
+
+    if let Ok(mut guard) = state.last_tray_anchor_x.lock() {
+        *guard = click_pos.map(|p| p.x);
+    }
+
+    let target_h = state
+        .last_tray_height
+        .lock()
+        .ok()
+        .map(|h| *h)
+        .unwrap_or(TRAY_INITIAL_HEIGHT_LOGICAL);
+
+    let monitor = monitor_for_point(app, click_pos);
+    position_bottom_right_on_monitor(
+        &tray_win,
+        monitor.as_ref(),
+        click_pos.map(|p| p.x),
+        TRAY_WIDTH_LOGICAL,
+        target_h,
+    );
+
+    let _ = app.emit("tray-opened", ());
+    let _ = tray_win.show();
+    let _ = tray_win.set_focus();
+}
+
+fn build_aux_window(
+    app: &App,
+    label: &str,
+    url: &str,
+    width: f64,
+    height: f64,
+    focus_on_create: bool,
+) -> tauri::Result<WebviewWindow> {
+    let win = WebviewWindowBuilder::new(app, label, WebviewUrl::App(url.into()))
+        .title("Unreal Build Studio")
+        .inner_size(width, height)
+        .transparent(true)
+        .decorations(false)
+        .resizable(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .shadow(false)
+        .focused(focus_on_create)
+        .visible(false)
+        .build()?;
+
+    let _ = win.set_icon(tauri::include_image!("icons/window-icon.png"));
+    Ok(win)
+}
+
+pub fn setup_tray_and_windows(app: &App) -> tauri::Result<()> {
+    let app_handle = app.handle().clone();
+    let state = app.state::<AppState>();
+    let settings = storage::load_settings(&state.data_dir)
+        .unwrap_or_else(|_| storage::default_global_settings());
+    let launch_with_tray_flag = std::env::args().any(|a| a == "--tray");
+    let start_in_tray = launch_with_tray_flag || settings.start_in_tray;
+
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.set_icon(tauri::include_image!("icons/window-icon.png"));
+
+        let main_app_handle = app_handle.clone();
+        main_win.on_window_event(move |event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                let st = main_app_handle.state::<AppState>();
+                if !st.allow_exit.load(Ordering::SeqCst) {
+                    api.prevent_close();
+                    let cfg = storage::load_settings(&st.data_dir)
+                        .unwrap_or_else(|_| storage::default_global_settings());
+                    let has_active_run = st
+                        .active_run
+                        .lock()
+                        .map(|g| g.is_some())
+                        .unwrap_or(false);
+
+                    match cfg.close_behavior {
+                        CloseBehavior::Tray => {
+                            hide_main_to_tray_inner(&main_app_handle);
+                        }
+                        CloseBehavior::Exit if !has_active_run => {
+                            st.allow_exit.store(true, Ordering::SeqCst);
+                            main_app_handle.exit(0);
+                        }
+                        _ => {
+                            show_main_window_inner(&main_app_handle);
+                            let _ = main_app_handle.emit("app-close-requested", ());
+                        }
+                    }
+                }
+            }
+        });
+
+        if !start_in_tray {
+            let _ = main_win.show();
+            let _ = main_win.set_focus();
+        }
+    }
+
+    if let Ok(tray_win) = build_aux_window(
+        app,
+        "tray",
+        "index.html?view=tray",
+        TRAY_WIDTH_LOGICAL,
+        TRAY_INITIAL_HEIGHT_LOGICAL,
+        true,
+    ) {
+        let tray_app_handle = app_handle.clone();
+        let tray_win_clone = tray_win.clone();
+        tray_win.on_window_event(move |event| match event {
+            WindowEvent::Focused(false) => {
+                hide_tray_popup_inner(&tray_app_handle);
+            }
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                let _ = tray_win_clone.hide();
+            }
+            _ => {}
+        });
+    }
+
+    if let Ok(notify_win) = build_aux_window(
+        app,
+        "notify",
+        "index.html?view=notify",
+        NOTIFY_WIDTH_LOGICAL,
+        NOTIFY_INITIAL_HEIGHT_LOGICAL,
+        false,
+    ) {
+        let notify_win_clone = notify_win.clone();
+        notify_win.on_window_event(move |event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = notify_win_clone.hide();
+            }
+        });
+    }
+
+    if let Ok(prompt_win) = build_aux_window(
+        app,
+        "prompt",
+        "index.html?view=prompt",
+        PROMPT_WIDTH_LOGICAL,
+        PROMPT_INITIAL_HEIGHT_LOGICAL,
+        true,
+    ) {
+        let prompt_win_clone = prompt_win.clone();
+        prompt_win.on_window_event(move |event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = prompt_win_clone.hide();
+            }
+        });
+    }
+
+    TrayIconBuilder::with_id(MAIN_TRAY_ID)
+        .icon(tauri::include_image!("icons/window-icon.png"))
+        .tooltip("Unreal Build Studio — Pronto")
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            let app_h = tray.app_handle();
+            match event {
+                TrayIconEvent::Click {
+                    button: MouseButton::Left | MouseButton::Right,
+                    button_state: MouseButtonState::Up,
+                    position,
+                    ..
+                } => {
+                    toggle_tray_popup(app_h, Some(position));
+                }
+                TrayIconEvent::DoubleClick {
+                    button: MouseButton::Left,
+                    ..
+                } => {
+                    show_main_window_inner(app_h);
+                }
+                _ => {}
+            }
+        })
+        .build(app)?;
+
+    Ok(())
+}
+
+fn build_tooltip_from_snapshot(snapshot: &serde_json::Value) -> String {
+    let is_running = snapshot
+        .get("isRunning")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let has_failed = snapshot
+        .get("lastError")
+        .and_then(|v| v.as_str())
+        .map(|s| !s.is_empty())
+        .unwrap_or(false);
+    let profile_name = snapshot
+        .get("activeProfile")
+        .and_then(|p| p.get("name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("Unreal Build Studio");
+    let branch = snapshot
+        .get("activeProfile")
+        .and_then(|p| p.get("branchLabel"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("");
+
+    if is_running {
+        let stage = snapshot
+            .get("stage")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Executando");
+        let pct = snapshot
+            .get("percent")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        format!("Unreal Build Studio — {stage} ({pct}%) · {profile_name}")
+    } else if has_failed {
+        format!("Unreal Build Studio — Falha · {profile_name}")
+    } else if branch.is_empty() {
+        format!("Unreal Build Studio — Pronto · {profile_name}")
+    } else {
+        format!("Unreal Build Studio — Pronto · {profile_name} · {branch}")
+    }
+}
+
+#[tauri::command]
+pub fn sync_tray_snapshot(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    snapshot: serde_json::Value,
+) -> Result<(), String> {
+    if let Ok(mut guard) = state.tray_snapshot.lock() {
+        *guard = Some(snapshot.clone());
+    }
+    if let Some(tray) = app.tray_by_id(MAIN_TRAY_ID) {
+        let tooltip = build_tooltip_from_snapshot(&snapshot);
+        let _ = tray.set_tooltip(Some(tooltip));
+    }
+    let _ = app.emit("tray-snapshot-updated", snapshot);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_tray_snapshot(state: State<'_, AppState>) -> Option<serde_json::Value> {
+    state.tray_snapshot.lock().ok().and_then(|g| g.clone())
+}
+
+#[tauri::command]
+pub fn show_main_window(app: AppHandle, target_screen: Option<String>) -> Result<(), String> {
+    show_main_window_inner(&app);
+    if let Some(screen) = target_screen {
+        let _ = app.emit("tray-navigate", screen);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_main_to_tray(app: AppHandle) -> Result<(), String> {
+    hide_main_to_tray_inner(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_tray_popup(app: AppHandle) -> Result<(), String> {
+    hide_tray_popup_inner(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn resize_tray_popup(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    height: f64,
+) -> Result<(), String> {
+    if let Ok(mut guard) = state.last_tray_height.lock() {
+        *guard = height;
+    }
+    if let Some(tray_win) = app.get_webview_window("tray") {
+        let anchor_x = state.last_tray_anchor_x.lock().ok().and_then(|g| *g);
+        let monitor = tray_win
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| app.primary_monitor().ok().flatten());
+        position_bottom_right_on_monitor(
+            &tray_win,
+            monitor.as_ref(),
+            anchor_x,
+            TRAY_WIDTH_LOGICAL,
+            height,
+        );
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn trigger_tray_command(
+    app: AppHandle,
+    action: String,
+    profile_id: Option<String>,
+) -> Result<(), String> {
+    hide_tray_popup_inner(&app);
+    let _ = app.emit(
+        "tray-command",
+        TrayCommandEvent {
+            action,
+            profile_id,
+        },
+    );
+    Ok(())
+}
+
+#[tauri::command]
+pub fn open_prompt_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    kind: String,
+    profile_id: Option<String>,
+) -> Result<(), String> {
+    hide_tray_popup_inner(&app);
+    let payload = TrayPromptPayload { kind, profile_id };
+    if let Ok(mut guard) = state.active_prompt.lock() {
+        *guard = Some(payload.clone());
+    }
+
+    if let Some(prompt_win) = app.get_webview_window("prompt") {
+        center_window_on_monitor(
+            &prompt_win,
+            PROMPT_WIDTH_LOGICAL,
+            PROMPT_INITIAL_HEIGHT_LOGICAL,
+        );
+        let _ = app.emit("tray-prompt-open", payload);
+        let _ = prompt_win.show();
+        let _ = prompt_win.set_focus();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_active_prompt(state: State<'_, AppState>) -> Option<TrayPromptPayload> {
+    state.active_prompt.lock().ok().and_then(|g| g.clone())
+}
+
+#[tauri::command]
+pub fn resize_prompt_window(app: AppHandle, height: f64) -> Result<(), String> {
+    if let Some(prompt_win) = app.get_webview_window("prompt") {
+        center_window_on_monitor(&prompt_win, PROMPT_WIDTH_LOGICAL, height);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_prompt_window(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if let Ok(mut guard) = state.active_prompt.lock() {
+        *guard = None;
+    }
+    if let Some(prompt_win) = app.get_webview_window("prompt") {
+        let _ = prompt_win.hide();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn show_tray_notification(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    payload: serde_json::Value,
+) -> Result<(), String> {
+    if let Ok(mut guard) = state.active_notification.lock() {
+        *guard = Some(payload.clone());
+    }
+    if let Some(notify_win) = app.get_webview_window("notify") {
+        let monitor = app
+            .get_webview_window("main")
+            .and_then(|w| w.current_monitor().ok().flatten())
+            .or_else(|| app.primary_monitor().ok().flatten());
+        position_bottom_right_on_monitor(
+            &notify_win,
+            monitor.as_ref(),
+            None,
+            NOTIFY_WIDTH_LOGICAL,
+            NOTIFY_INITIAL_HEIGHT_LOGICAL,
+        );
+        let _ = app.emit("tray-notification-updated", payload);
+        let _ = notify_win.show();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_tray_notification(state: State<'_, AppState>) -> Option<serde_json::Value> {
+    state
+        .active_notification
+        .lock()
+        .ok()
+        .and_then(|g| g.clone())
+}
+
+#[tauri::command]
+pub fn resize_notify_window(app: AppHandle, height: f64) -> Result<(), String> {
+    if let Some(notify_win) = app.get_webview_window("notify") {
+        let monitor = notify_win
+            .current_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| app.primary_monitor().ok().flatten());
+        position_bottom_right_on_monitor(
+            &notify_win,
+            monitor.as_ref(),
+            None,
+            NOTIFY_WIDTH_LOGICAL,
+            height,
+        );
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_tray_notification(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if let Ok(mut guard) = state.active_notification.lock() {
+        *guard = None;
+    }
+    if let Some(notify_win) = app.get_webview_window("notify") {
+        let _ = notify_win.hide();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn is_main_window_active(app: AppHandle) -> bool {
+    if let Some(main_win) = app.get_webview_window("main") {
+        let visible = main_win.is_visible().unwrap_or(false);
+        let minimized = main_win.is_minimized().unwrap_or(false);
+        let focused = main_win.is_focused().unwrap_or(false);
+        return visible && !minimized && focused;
+    }
+    false
+}
+
+#[tauri::command]
+pub fn exit_application(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    cancel_active: Option<bool>,
+) -> Result<(), String> {
+    if cancel_active.unwrap_or(false) {
+        if let Ok(guard) = state.active_run.lock() {
+            if let Some(ctrl) = guard.as_ref() {
+                ctrl.cancel();
+            }
+        }
+    }
+    state.allow_exit.store(true, Ordering::SeqCst);
+    app.exit(0);
+    Ok(())
+}

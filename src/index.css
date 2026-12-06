@@ -1,0 +1,220 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "SF Pro", "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+}
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --window-background: #1e1e1e;
+  --fill-tertiary: rgba(255, 255, 255, 0.05);
+  --fill-primary: rgba(255, 255, 255, 0.10);
+  --fill-hover: rgba(255, 255, 255, 0.14);
+  --surface-control: rgba(255, 255, 255, 0.07);
+  --surface-control-hover: rgba(255, 255, 255, 0.12);
+  --surface-input: rgba(255, 255, 255, 0.06);
+  --surface-code: #161618;
+  --label-primary: rgba(255, 255, 255, 0.85);
+  --label-secondary: rgba(255, 255, 255, 0.55);
+  --divider: rgba(255, 255, 255, 0.10);
+  --border-control: rgba(255, 255, 255, 0.12);
+  --segmented-bg: rgba(255, 255, 255, 0.06);
+  --segmented-active-bg: rgba(255, 255, 255, 0.12);
+  --glass-bg: rgba(34, 34, 38, 0.90);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --shadow-control: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-popover: 0 22px 48px rgba(0, 0, 0, 0.55);
+
+  --green: #30d158;
+  --yellow: #ffd600;
+  --red: #ff4245;
+  --cyan: #3cd3fe;
+  --tint-green: rgba(48, 209, 88, 0.12);
+  --tint-yellow: rgba(255, 214, 0, 0.12);
+  --tint-red: rgba(255, 66, 69, 0.12);
+  --tint-cyan: rgba(60, 211, 254, 0.12);
+
+  --switch-track-off: rgba(255, 255, 255, 0.18);
+  --switch-knob: #ffffff;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --window-background: #ffffff;
+  --fill-tertiary: rgba(0, 0, 0, 0.05);
+  --fill-primary: rgba(0, 0, 0, 0.05);
+  --fill-hover: rgba(0, 0, 0, 0.08);
+  --surface-control: #ffffff;
+  --surface-control-hover: #f5f6f8;
+  --surface-input: #ffffff;
+  --surface-code: rgba(0, 0, 0, 0.04);
+  --label-primary: rgba(0, 0, 0, 0.85);
+  --label-secondary: #656870;
+  --divider: rgba(0, 0, 0, 0.10);
+  --border-control: rgba(0, 0, 0, 0.12);
+  --segmented-bg: rgba(0, 0, 0, 0.06);
+  --segmented-active-bg: #ffffff;
+  --glass-bg: rgba(252, 252, 254, 0.92);
+  --glass-border: rgba(0, 0, 0, 0.12);
+  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-popover: 0 18px 42px rgba(0, 0, 0, 0.14);
+
+  --green: #1e7338;
+  --yellow: #9a6700;
+  --red: #c92528;
+  --cyan: #0070a8;
+  --tint-green: rgba(48, 209, 88, 0.14);
+  --tint-yellow: rgba(255, 214, 0, 0.16);
+  --tint-red: rgba(255, 66, 69, 0.12);
+  --tint-cyan: rgba(60, 211, 254, 0.14);
+
+  --switch-track-off: rgba(0, 0, 0, 0.20);
+  --switch-knob: #ffffff;
+}
+
+/* 8 Profile Accents (Dark mode defaults + Light high-contrast inks) */
+:root,
+[data-accent="mint"] {
+  --profile-accent: #00dac3;
+  --profile-ink: #00dac3;
+  --profile-tint: rgba(0, 218, 195, 0.12);
+  --profile-on-accent: #101317;
+}
+[data-theme="light"][data-accent="mint"] {
+  --profile-ink: #00796b;
+}
+
+[data-accent="blue"] {
+  --profile-accent: #0091ff;
+  --profile-ink: #38a8ff;
+  --profile-tint: rgba(0, 145, 255, 0.12);
+  --profile-on-accent: #ffffff;
+}
+[data-theme="light"][data-accent="blue"] {
+  --profile-ink: #0066cc;
+}
+
+[data-accent="indigo"] {
+  --profile-accent: #6d7cff;
+  --profile-ink: #8894ff;
+  --profile-tint: rgba(109, 124, 255, 0.12);
+  --profile-on-accent: #ffffff;
+}
+[data-theme="light"][data-accent="indigo"] {
+  --profile-ink: #4752cc;
+}
+
+[data-accent="purple"] {
+  --profile-accent: #db34f2;
+  --profile-ink: #e564f7;
+  --profile-tint: rgba(219, 52, 242, 0.12);
+  --profile-on-accent: #ffffff;
+}
+[data-theme="light"][data-accent="purple"] {
+  --profile-ink: #9c1bb0;
+}
+
+[data-accent="pink"] {
+  --profile-accent: #ff375f;
+  --profile-ink: #ff5c7c;
+  --profile-tint: rgba(255, 55, 95, 0.12);
+  --profile-on-accent: #ffffff;
+}
+[data-theme="light"][data-accent="pink"] {
+  --profile-ink: #c9183e;
+}
+
+[data-accent="orange"] {
+  --profile-accent: #ff9230;
+  --profile-ink: #ff9f47;
+  --profile-tint: rgba(255, 146, 48, 0.12);
+  --profile-on-accent: #101317;
+}
+[data-theme="light"][data-accent="orange"] {
+  --profile-ink: #b85600;
+}
+
+[data-accent="yellow"] {
+  --profile-accent: #ffd600;
+  --profile-ink: #ffd600;
+  --profile-tint: rgba(255, 214, 0, 0.12);
+  --profile-on-accent: #101317;
+}
+[data-theme="light"][data-accent="yellow"] {
+  --profile-ink: #8f6b00;
+}
+
+[data-accent="cyan"] {
+  --profile-accent: #3cd3fe;
+  --profile-ink: #3cd3fe;
+  --profile-tint: rgba(60, 211, 254, 0.12);
+  --profile-on-accent: #101317;
+}
+[data-theme="light"][data-accent="cyan"] {
+  --profile-ink: #00779b;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--window-background);
+  color: var(--label-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 16px;
+}
+
+html[data-window-role],
+html[data-window-role] body,
+html[data-window-role] #root {
+  background: transparent !important;
+  background-color: transparent !important;
+  overflow: hidden;
+}
+
+/* Native select dark/light popup option consistency on Windows WebView2 */
+[data-theme="dark"] select option {
+  background-color: #262628;
+  color: #e6e6e6;
+}
+
+[data-theme="light"] select option {
+  background-color: #ffffff;
+  color: #1c1c1e;
+}
+
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 136, 0.28);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 136, 0.45);
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+.no-select {
+  user-select: none;
+}

@@ -1,0 +1,1922 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import type {
+  ArtifactCleanupResult,
+  BuildHistoryEntry,
+  BuildProfile,
+  CloseBehavior,
+  DiskVolumeInfo,
+  EngineInstallation,
+  GitCommitInfo,
+  GitHubRepoSummary,
+  GitRepoStatus,
+  GlobalSecretsStatus,
+  GlobalSettings,
+  IdeInstallation,
+  LogLineEvent,
+  PipelineActionMode,
+  PipelineProgressEvent,
+  ProfileAccentColor,
+  ProfileSecretsStatus,
+  ProjectInspection,
+  SteamGuardPromptEvent,
+  SteamSdkInfo,
+  ThemeMode,
+  TrayProfileSummary,
+  TraySnapshot,
+  VdfPreview,
+} from "./types/models";
+import { api, type AppUpdateStatus } from "./api/tauri";
+import {
+  ForgeButton,
+  ForgeFieldLabel,
+  ForgeModal,
+  ForgeSidebar,
+  ForgeTextField,
+  ForgeTitleBar,
+  type ScreenId,
+} from "./components/ForgeUI";
+import {
+  ActiveTaskExitModal,
+  CloseAppModal,
+} from "./components/TrayUI";
+import {
+  buildSteamRecommendedUnrealConfig,
+  formatBytes,
+  getAccentMeta,
+  resolveEngineForProfile,
+  resolveTargetBranchDisplay,
+  resolveTargetCommitDisplay,
+} from "./utils/format";
+import {
+  OnboardingView,
+  OverviewView,
+} from "./views/OnboardingAndOverviewView";
+import { SourceView, VersionView } from "./views/SourceAndVersionView";
+import {
+  AdvancedUnrealView,
+  MapsPickerView,
+  UnrealView,
+} from "./views/UnrealMapsAdvancedView";
+import {
+  CleanupConfirmModal,
+  OutputDiskView,
+} from "./views/OutputDiskView";
+import {
+  DepotsView,
+  SteamGuardView,
+  SteamView,
+} from "./views/SteamAndDepotsView";
+import {
+  CancelConfirmModal,
+  CancelledView,
+  ExecutionLogsView,
+  FailureResumeView,
+  ReviewView,
+  type ReviewScope,
+} from "./views/PipelineExecutionViews";
+import {
+  BuildDetailsView,
+  HistoryView,
+} from "./views/HistoryAndDetailsView";
+import {
+  ExportProfileView,
+  ProfilesView,
+} from "./views/ProfilesAndExportView";
+import { SettingsView, type SettingsTab } from "./views/SettingsView";
+
+const EMPTY_SECRETS: ProfileSecretsStatus = {
+  hasSteamUsername: false,
+  steamUsernameMasked: "",
+  hasSteamPassword: false,
+  hasPakSignPassword: false,
+};
+
+export const App: React.FC = () => {
+  const [booting, setBooting] = useState(true);
+  const [screen, setScreen] = useState<ScreenId>("overview");
+  const [reviewScope, setReviewScope] = useState<ReviewScope>("full");
+
+  const [settings, setSettings] = useState<GlobalSettings | null>(null);
+  const [globalSecrets, setGlobalSecrets] = useState<GlobalSecretsStatus>({
+    hasGithubPat: false,
+  });
+  const [profiles, setProfiles] = useState<BuildProfile[]>([]);
+  const [activeProfileId, setActiveProfileId] = useState<string>("");
+  const [profileSecrets, setProfileSecrets] =
+    useState<ProfileSecretsStatus>(EMPTY_SECRETS);
+
+  const [engines, setEngines] = useState<EngineInstallation[]>([]);
+  const [ides, setIdes] = useState<IdeInstallation[]>([]);
+  const [inspection, setInspection] = useState<ProjectInspection | null>(null);
+  const [gitStatus, setGitStatus] = useState<GitRepoStatus | null>(null);
+  const [commits, setCommits] = useState<GitCommitInfo[]>([]);
+  const [ghSummary, setGhSummary] = useState<GitHubRepoSummary | null>(null);
+  const [sdkInfo, setSdkInfo] = useState<SteamSdkInfo | null>(null);
+  const [diskInfo, setDiskInfo] = useState<DiskVolumeInfo | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
+
+  const [history, setHistory] = useState<BuildHistoryEntry[]>([]);
+  const [selectedHistoryEntry, setSelectedHistoryEntry] =
+    useState<BuildHistoryEntry | null>(null);
+
+  const [previewOutDir, setPreviewOutDir] = useState("");
+  const [previewZipPath, setPreviewZipPath] = useState("");
+  const [uatPreviewCmd, setUatPreviewCmd] = useState("");
+  const [vdfPreview, setVdfPreview] = useState<VdfPreview | null>(null);
+  const [existingUploadDir, setExistingUploadDir] = useState<string | null>(null);
+
+  const [exportedProfileTarget, setExportedProfileTarget] =
+    useState<BuildProfile | null>(null);
+  const [exportedJson, setExportedJson] = useState("");
+
+  // Execution state
+  const [isRunning, setIsRunning] = useState(false);
+  const [progress, setProgress] = useState<PipelineProgressEvent | null>(null);
+  const [logs, setLogs] = useState<LogLineEvent[]>([]);
+  const [elapsedSecs, setElapsedSecs] = useState(0);
+  const [steamGuardPrompt, setSteamGuardPrompt] =
+    useState<SteamGuardPromptEvent | null>(null);
+  const [lastRunError, setLastRunError] = useState<string | null>(null);
+  const [lastRunErrorStage, setLastRunErrorStage] = useState<string | null>(null);
+  const [lastRunActionMode, setLastRunActionMode] =
+    useState<PipelineActionMode>("full_pipeline");
+  const [trayStageTrack, setTrayStageTrack] = useState({
+    gitSyncDone: false,
+    buildStageDone: false,
+    steamStageDone: false,
+  });
+
+  // UI flags & modals
+  const [dirtyDraft, setDirtyDraft] = useState(false);
+  const [fetchingGit, setFetchingGit] = useState(false);
+  const [rescanningEnv, setRescanningEnv] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
+  const [closeDialogOpen, setCloseDialogOpen] = useState(false);
+  const [activeTaskExitOpen, setActiveTaskExitOpen] = useState(false);
+  const [settingsRequestedTab, setSettingsRequestedTab] =
+    useState<SettingsTab | null>(null);
+
+  const [nameModalMode, setNameModalMode] = useState<
+    null | { kind: "create" } | { kind: "duplicate"; source: BuildProfile }
+  >(null);
+  const [nameModalValue, setNameModalValue] = useState("");
+
+  const activeProfile = useMemo(
+    () => profiles.find((p) => p.id === activeProfileId) ?? profiles[0] ?? null,
+    [profiles, activeProfileId]
+  );
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 3800);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  // Apply theme & profile accent to root CSS variables
+  useEffect(() => {
+    const theme: ThemeMode = settings?.theme === "light" ? "light" : "dark";
+    const accent = activeProfile?.accentColor || "mint";
+    document.documentElement.setAttribute("data-theme", theme);
+    document.documentElement.setAttribute("data-accent", accent);
+  }, [settings?.theme, activeProfile?.accentColor]);
+
+  const activeProfileIdRef = useRef(activeProfileId);
+  activeProfileIdRef.current = activeProfileId;
+  const lastModeRef = useRef(lastRunActionMode);
+  lastModeRef.current = lastRunActionMode;
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+  const elapsedSecsRef = useRef(elapsedSecs);
+  elapsedSecsRef.current = elapsedSecs;
+  const profilesRef = useRef(profiles);
+  profilesRef.current = profiles;
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const previewOutDirRef = useRef(previewOutDir);
+  previewOutDirRef.current = previewOutDir;
+  const existingUploadDirRef = useRef(existingUploadDir);
+  existingUploadDirRef.current = existingUploadDir;
+  const isRunningRef = useRef(isRunning);
+  isRunningRef.current = isRunning;
+  const gitRefreshSeqRef = useRef(0);
+
+  // Helpers for async non-blocking refresh
+  const refreshProjectAndGit = useCallback(
+    async (profile: BuildProfile | null, loadCommits = true) => {
+      const reqSeq = ++gitRefreshSeqRef.current;
+      if (!profile?.uprojectPath?.trim()) {
+        setInspection(null);
+        setGitStatus(null);
+        setCommits([]);
+        setGhSummary(null);
+        return;
+      }
+      try {
+        const insp = await api.inspectProject(profile.uprojectPath);
+        if (reqSeq !== gitRefreshSeqRef.current) return;
+        setInspection(insp);
+        if (insp.gitRepoRoot) {
+          const gs = await api.gitInspectRepo(insp.projectDir);
+          if (reqSeq !== gitRefreshSeqRef.current) return;
+          setGitStatus(gs);
+
+          // Normalize legacy default targetBranch ("main") when using default_branch mode
+          if (
+            profile.gitConfig.targetMode === "default_branch" &&
+            profile.gitConfig.targetBranch.trim() === "main" &&
+            gs.isGitRepo &&
+            gs.defaultBranch &&
+            gs.defaultBranch !== "main"
+          ) {
+            setProfiles((prev) =>
+              prev.map((p) => {
+                if (
+                  p.id !== profile.id ||
+                  p.gitConfig.targetMode !== "default_branch" ||
+                  p.gitConfig.targetBranch.trim() !== "main"
+                ) {
+                  return p;
+                }
+                const cleaned: BuildProfile = {
+                  ...p,
+                  gitConfig: { ...p.gitConfig, targetBranch: "" },
+                };
+                void api.saveProfile(cleaned).catch(() => {});
+                return cleaned;
+              })
+            );
+          }
+
+          if (loadCommits && gs.isGitRepo) {
+            const targetRef =
+              profile.gitConfig.targetMode === "default_branch"
+                ? gs.defaultBranch || gs.currentBranch || "HEAD"
+                : profile.gitConfig.targetBranch || gs.currentBranch || "HEAD";
+            const cm = await api
+              .gitListCommits(gs.repoRoot, targetRef, 40)
+              .catch(async () =>
+                targetRef !== "HEAD"
+                  ? api.gitListCommits(gs.repoRoot, "HEAD", 40).catch(() => [])
+                  : []
+              );
+            if (reqSeq !== gitRefreshSeqRef.current) return;
+            setCommits(cm);
+
+            // Sync remote HEAD in background (bounded 8s timeout) so refs/remotes/<remote>/HEAD
+            // stays accurate even if repo changed default branch from main -> develop.
+            let latestDefault = gs.defaultBranch;
+            api
+              .gitSyncRemoteHead(gs.repoRoot)
+              .then(async (syncedGs) => {
+                if (reqSeq !== gitRefreshSeqRef.current) return;
+                setGitStatus(syncedGs);
+                if (
+                  syncedGs.defaultBranch &&
+                  syncedGs.defaultBranch !== latestDefault
+                ) {
+                  latestDefault = syncedGs.defaultBranch;
+                  if (profile.gitConfig.targetMode === "default_branch") {
+                    const updatedCommits = await api
+                      .gitListCommits(syncedGs.repoRoot, syncedGs.defaultBranch, 40)
+                      .catch(() => null);
+                    if (updatedCommits && reqSeq === gitRefreshSeqRef.current) {
+                      setCommits(updatedCommits);
+                    }
+                  }
+                }
+              })
+              .catch(() => {});
+
+            if (gs.githubOwnerRepo) {
+              api
+                .githubFetchSummary(gs.githubOwnerRepo)
+                .then(async (summary) => {
+                  if (reqSeq !== gitRefreshSeqRef.current) return;
+                  setGhSummary(summary);
+                  if (
+                    summary.defaultBranch &&
+                    summary.defaultBranch !== latestDefault
+                  ) {
+                    latestDefault = summary.defaultBranch;
+                    setGitStatus((prev) =>
+                      prev
+                        ? { ...prev, defaultBranch: summary.defaultBranch }
+                        : prev
+                    );
+                    if (profile.gitConfig.targetMode === "default_branch") {
+                      const updatedCommits = await api
+                        .gitListCommits(gs.repoRoot, summary.defaultBranch, 40)
+                        .catch(() => null);
+                      if (updatedCommits && reqSeq === gitRefreshSeqRef.current) {
+                        setCommits(updatedCommits);
+                      }
+                    }
+                  }
+                })
+                .catch(() => {});
+            }
+          }
+        } else {
+          setGitStatus(null);
+          setCommits([]);
+          setGhSummary(null);
+        }
+      } catch {
+        if (reqSeq === gitRefreshSeqRef.current) {
+          setInspection(null);
+        }
+      }
+    },
+    []
+  );
+
+  const refreshDiskAndSdk = useCallback(
+    async (profile: BuildProfile | null, currentSettings: GlobalSettings | null) => {
+      if (profile) {
+        const root =
+          profile.outputConfig.outputRootDir.trim() ||
+          currentSettings?.defaultBuildsRoot ||
+          "";
+        api
+          .getDiskVolumeInfo(root)
+          .then(setDiskInfo)
+          .catch(() => {});
+
+        const sdkPath =
+          profile.steamConfig.steamSdkPathOverride.trim() ||
+          currentSettings?.defaultSteamSdkPath ||
+          "";
+        if (sdkPath) {
+          api
+            .inspectSteamSdk(sdkPath)
+            .then(setSdkInfo)
+            .catch(() => {});
+        } else {
+          setSdkInfo(null);
+        }
+      }
+    },
+    []
+  );
+
+  // Non-blocking staged startup (Step A: instant local JSON; Step B: background discovery)
+  useEffect(() => {
+    let alive = true;
+
+    async function bootstrap() {
+      try {
+        const [loadedSettings, loadedProfiles, loadedHist, loadedGlobalSec, appMeta, running] =
+          await Promise.all([
+            api.getGlobalSettings(),
+            api.listProfiles(),
+            api.listBuildHistory().catch(() => [] as BuildHistoryEntry[]),
+            api.getGlobalSecretsStatus().catch(() => ({ hasGithubPat: false })),
+            api.getAppUpdateStatus().catch(() => null),
+            api.isPipelineRunning().catch(() => false),
+          ]);
+
+        if (!alive) return;
+
+        setSettings(loadedSettings);
+        setProfiles(loadedProfiles);
+        setHistory(loadedHist);
+        setGlobalSecrets(loadedGlobalSec);
+        if (appMeta) setUpdateStatus(appMeta);
+        setIsRunning(running);
+
+        const initial =
+          loadedProfiles.find(
+            (p) => p.id === loadedSettings.activeProfileId
+          ) ??
+          loadedProfiles[0] ??
+          null;
+
+        if (initial) {
+          setActiveProfileId(initial.id);
+          if (!initial.uprojectPath.trim()) {
+            setScreen("onboarding");
+          } else {
+            setScreen(running ? "run" : "overview");
+          }
+        }
+        setBooting(false);
+
+        // Background non-blocking hydration after window paints
+        Promise.allSettled([
+          api.discoverEngines().then((e) => alive && setEngines(e)),
+          api.discoverIdes().then((i) => alive && setIdes(i)),
+          initial
+            ? api
+                .getProfileSecretsStatus(initial.id)
+                .then((s) => alive && setProfileSecrets(s))
+            : Promise.resolve(),
+          refreshProjectAndGit(initial, true),
+          refreshDiskAndSdk(initial, loadedSettings),
+        ]);
+      } catch (e) {
+        console.error("Bootstrap error:", e);
+        if (alive) {
+          setBooting(false);
+          showToast(`Erro ao iniciar: ${String(e)}`);
+        }
+      }
+    }
+
+    void bootstrap();
+
+    return () => {
+      alive = false;
+    };
+  }, [refreshProjectAndGit, refreshDiskAndSdk, showToast]);
+
+  // Event listeners from Rust backend
+  useEffect(() => {
+    const unsubs: (() => void)[] = [];
+
+    listen<LogLineEvent>("pipeline-log", (ev) => {
+      setLogs((prev) => {
+        const next = prev.length > 3500 ? prev.slice(-2500) : prev;
+        return [...next, ev.payload];
+      });
+    }).then((u) => unsubs.push(u));
+
+    listen<PipelineProgressEvent>("pipeline-progress", (ev) => {
+      setProgress(ev.payload);
+      setIsRunning(ev.payload.running);
+      const stLower = ev.payload.stage.toLowerCase();
+      setTrayStageTrack((prev) => ({
+        gitSyncDone:
+          prev.gitSyncDone ||
+          stLower.includes("version") ||
+          stLower.includes("unreal") ||
+          stLower.includes("cook") ||
+          stLower.includes("build") ||
+          stLower.includes("zip") ||
+          stLower.includes("steam"),
+        buildStageDone:
+          prev.buildStageDone ||
+          stLower.includes("zip") ||
+          stLower.includes("steam"),
+        steamStageDone: prev.steamStageDone,
+      }));
+    }).then((u) => unsubs.push(u));
+
+    listen<SteamGuardPromptEvent>("steam-guard-prompt", (ev) => {
+      setSteamGuardPrompt(ev.payload);
+      setScreen("steam_guard");
+      void api.showMainWindow("steam_guard");
+    }).then((u) => unsubs.push(u));
+
+    listen<{ runId: string; message?: string }>("steam-guard-resolved", () => {
+      setSteamGuardPrompt(null);
+      setScreen((cur) => (cur === "steam_guard" ? "run" : cur));
+    }).then((u) => unsubs.push(u));
+
+    listen<{
+      runId: string;
+      ok: boolean;
+      error?: string;
+      historyEntry?: BuildHistoryEntry | null;
+    }>("pipeline-finished", async (ev) => {
+      const stageAtEnd = progressRef.current?.stage || "build";
+      setIsRunning(false);
+      setSteamGuardPrompt(null);
+      setCancelModalOpen(false);
+      setActiveTaskExitOpen(false);
+
+      const [updatedProfiles, updatedHist] = await Promise.all([
+        api.listProfiles().catch(() => null),
+        api.listBuildHistory().catch(() => null),
+      ]);
+      if (updatedProfiles) setProfiles(updatedProfiles);
+      if (updatedHist) setHistory(updatedHist);
+
+      const activeId = activeProfileIdRef.current;
+      const refreshedActive =
+        updatedProfiles?.find((p) => p.id === activeId) ?? null;
+      if (refreshedActive) {
+        void refreshDiskAndSdk(refreshedActive, settingsRef.current);
+      }
+
+      const mode = lastModeRef.current;
+      const curSettings = settingsRef.current;
+      const profName =
+        refreshedActive?.name ||
+        profilesRef.current.find((p) => p.id === activeId)?.name ||
+        "Unreal Build Studio";
+      const buildNum =
+        ev.payload.historyEntry?.buildNumber ??
+        refreshedActive?.versionConfig.buildNumber ??
+        1;
+      const steamBranch =
+        ev.payload.historyEntry?.steamBranch ||
+        refreshedActive?.steamConfig.setLiveBranch?.trim() ||
+        "default";
+
+      if (ev.payload.ok) {
+        setLastRunError(null);
+        setLastRunErrorStage(null);
+        setTrayStageTrack({
+          gitSyncDone: true,
+          buildStageDone: mode !== "git_only",
+          steamStageDone: mode === "full_pipeline" || mode === "steam_only",
+        });
+        if (ev.payload.historyEntry) {
+          setSelectedHistoryEntry(ev.payload.historyEntry);
+          setScreen("build_details");
+        } else {
+          showToast("Ação concluída com sucesso!");
+        }
+
+        if (curSettings?.notifyOnComplete !== false) {
+          const activeNow = await api.isMainWindowActive().catch(() => true);
+          if (!activeNow) {
+            const title =
+              mode === "git_only"
+                ? "Git sincronizado"
+                : mode === "unreal_only"
+                ? "Build concluída"
+                : mode === "steam_only"
+                ? "Envio à Steam concluído"
+                : "Pipeline concluída";
+            const body =
+              mode === "git_only"
+                ? "Repositório atualizado com sucesso em segundo plano."
+                : mode === "unreal_only"
+                ? "Build da Unreal Engine gerada e pronta localmente."
+                : mode === "steam_only"
+                ? `Artefato enviado para a branch ${steamBranch} na Steam.`
+                : `Git sincronizado, build gerada e envio para ${steamBranch} concluído.`;
+            void api.showTrayNotification({
+              kind: "success",
+              title,
+              subtitle: `${profName} · Build #${buildNum}`,
+              body,
+              screenTarget: ev.payload.historyEntry ? "build_details" : "history",
+              theme: curSettings?.theme === "light" ? "light" : "dark",
+              accentColor: refreshedActive?.accentColor || "mint",
+            });
+          }
+        }
+      } else {
+        const err = ev.payload.error || "Execução encerrada.";
+        const cancelled =
+          err.toLowerCase().includes("cancelad") ||
+          ev.payload.historyEntry?.status === "cancelled";
+        if (ev.payload.historyEntry) {
+          setSelectedHistoryEntry(ev.payload.historyEntry);
+        }
+        if (cancelled) {
+          setLastRunError(null);
+          setLastRunErrorStage(null);
+          setScreen("cancelled");
+        } else {
+          setLastRunError(err);
+          setLastRunErrorStage(stageAtEnd);
+          if (
+            mode === "full_pipeline" ||
+            mode === "unreal_only" ||
+            mode === "steam_only"
+          ) {
+            setScreen("failure");
+          } else {
+            showToast(err);
+          }
+          if (curSettings?.notifyOnComplete !== false) {
+            const activeNow = await api.isMainWindowActive().catch(() => true);
+            if (!activeNow) {
+              void api.showTrayNotification({
+                kind: "failed",
+                title: `Falha na etapa de ${stageAtEnd}`,
+                subtitle: `${profName} · Build #${buildNum}`,
+                body: err,
+                screenTarget: "failure",
+                theme: curSettings?.theme === "light" ? "light" : "dark",
+                accentColor: refreshedActive?.accentColor || "mint",
+              });
+            }
+          }
+        }
+      }
+    }).then((u) => unsubs.push(u));
+
+    listen<void>("app-close-requested", () => {
+      void handleRequestCloseRef.current();
+    }).then((u) => unsubs.push(u));
+
+    listen<string>("tray-navigate", (ev) => {
+      const target = ev.payload as ScreenId;
+      if (target === "settings") {
+        setSettingsRequestedTab("tray");
+      }
+      setScreen(target);
+    }).then((u) => unsubs.push(u));
+
+    listen<{ action: string; profileId?: string | null }>(
+      "tray-command",
+      async (ev) => {
+        const { action, profileId } = ev.payload;
+        let chosenProfile =
+          profilesRef.current.find((p) => p.id === activeProfileIdRef.current) ??
+          profilesRef.current[0] ??
+          null;
+
+        if (profileId && profileId !== activeProfileIdRef.current) {
+          const found = profilesRef.current.find((p) => p.id === profileId);
+          if (found) {
+            chosenProfile = found;
+            await handleSelectProfileRef.current(found.id);
+          }
+        }
+
+        if (action === "switch_profile") return;
+        if (action === "cancel") {
+          await api.cancelPipeline().catch(() => {});
+          return;
+        }
+        if (!chosenProfile) return;
+
+        if (action === "sync") {
+          await handleStartPipelineRef.current("git_only", null, chosenProfile);
+        } else if (action === "build") {
+          await handleStartPipelineRef.current(
+            "unreal_only",
+            null,
+            chosenProfile
+          );
+        } else if (action === "full") {
+          await handleStartPipelineRef.current(
+            "full_pipeline",
+            null,
+            chosenProfile
+          );
+        } else if (action === "upload") {
+          const histMatch = historyRef.current.find(
+            (h) =>
+              h.profileId === chosenProfile!.id &&
+              h.status === "success" &&
+              Boolean(h.outputPath)
+          )?.outputPath;
+          const dir =
+            existingUploadDirRef.current ||
+            histMatch ||
+            previewOutDirRef.current ||
+            null;
+          await handleStartPipelineRef.current(
+            "steam_only",
+            dir,
+            chosenProfile
+          );
+        }
+      }
+    ).then((u) => unsubs.push(u));
+
+    return () => {
+      for (const u of unsubs) u();
+    };
+  }, [refreshDiskAndSdk, showToast]);
+
+  // Live elapsed timer
+  useEffect(() => {
+    if (!isRunning) return;
+    const t = setInterval(() => {
+      setElapsedSecs((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [isRunning]);
+
+  // Autosave profile debounce + live path/cmd previews
+  const saveTimerRef = useRef<number | null>(null);
+
+  const handleChangeProfile = useCallback(
+    (updated: BuildProfile) => {
+      setProfiles((prev) =>
+        prev.map((p) => (p.id === updated.id ? updated : p))
+      );
+      setDirtyDraft(true);
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = window.setTimeout(async () => {
+        try {
+          await api.saveProfile(updated);
+          setDirtyDraft(false);
+        } catch (e) {
+          showToast(`Erro ao salvar perfil: ${String(e)}`);
+        }
+      }, 450);
+    },
+    [showToast]
+  );
+
+  // Live previews
+  useEffect(() => {
+    if (!activeProfile) return;
+    const projName =
+      inspection?.projectName ||
+      activeProfile.uprojectPath.split(/[\\/]/).pop()?.replace(/\.uproject$/i, "") ||
+      activeProfile.name ||
+      "UnrealProject";
+    const branch = resolveTargetBranchDisplay(activeProfile, gitStatus, ghSummary);
+    const shortSha = resolveTargetCommitDisplay(activeProfile, gitStatus, ghSummary);
+
+    const timer = setTimeout(() => {
+      api
+        .previewOutputPaths(activeProfile, projName, branch, shortSha)
+        .then(([outDir, zipPath]) => {
+          setPreviewOutDir(outDir);
+          setPreviewZipPath(zipPath);
+        })
+        .catch(() => {});
+
+      if (
+        screen === "unreal" ||
+        screen === "advanced" ||
+        screen === "review"
+      ) {
+        api
+          .previewUnrealCommand(
+            activeProfile,
+            inspection?.engineAssociation || "",
+            projName,
+            branch,
+            shortSha
+          )
+          .then(setUatPreviewCmd)
+          .catch(() => {});
+      }
+
+      if (screen === "steam" || screen === "depots") {
+        api
+          .previewSteamVdf(activeProfile, projName, branch, shortSha)
+          .then(setVdfPreview)
+          .catch(() => {});
+      }
+    }, 180);
+
+    return () => clearTimeout(timer);
+  }, [activeProfile, inspection, gitStatus, ghSummary, screen]);
+
+  // Actions
+  const handleSelectProfile = async (id: string) => {
+    setActiveProfileId(id);
+    const target = profiles.find((p) => p.id === id) ?? null;
+    if (settings) {
+      const nextSettings = { ...settings, activeProfileId: id };
+      setSettings(nextSettings);
+      void api.saveGlobalSettings(nextSettings).catch(() => {});
+    }
+    if (target) {
+      api
+        .getProfileSecretsStatus(target.id)
+        .then(setProfileSecrets)
+        .catch(() => setProfileSecrets(EMPTY_SECRETS));
+      void refreshProjectAndGit(target, true);
+      void refreshDiskAndSdk(target, settings);
+      if (!target.uprojectPath.trim()) {
+        setScreen("onboarding");
+      }
+    }
+  };
+
+  const handleChangeTheme = async (theme: ThemeMode) => {
+    if (!settings) return;
+    const next = { ...settings, theme };
+    setSettings(next);
+    await api.saveGlobalSettings(next).catch(() => {});
+  };
+
+  const handleSaveSettingsNow = async (next: GlobalSettings) => {
+    try {
+      const saved = await api.saveGlobalSettings(next);
+      setSettings(saved);
+      showToast("Configurações salvas localmente.");
+      // Refresh cached engines/ides after settings change
+      const res = await api.rescanEnvironment();
+      setEngines(res.engines);
+      setIdes(res.ides);
+      if (activeProfile) void refreshDiskAndSdk(activeProfile, saved);
+    } catch (e) {
+      showToast(`Erro ao salvar configurações: ${String(e)}`);
+    }
+  };
+
+  const handleBrowseUproject = async () => {
+    if (!activeProfile) return;
+    const picked = await api.pickFile("Selecionar arquivo .uproject", [
+      { name: "Unreal Project", extensions: ["uproject"] },
+    ]);
+    if (!picked) return;
+    try {
+      const insp = await api.inspectProject(picked);
+      setInspection(insp);
+      const next: BuildProfile = {
+        ...activeProfile,
+        uprojectPath: picked,
+        name:
+          activeProfile.name === "Perfil Padrão" ||
+          activeProfile.name === "Novo Perfil"
+            ? insp.displayName
+            : activeProfile.name,
+        unrealConfig: {
+          ...activeProfile.unrealConfig,
+          targetName:
+            insp.targets.find((t) => t.targetType === "Game")?.name ||
+            activeProfile.unrealConfig.targetName,
+        },
+      };
+      handleChangeProfile(next);
+      await refreshProjectAndGit(next, true);
+      showToast(`Projeto "${insp.displayName}" carregado (${insp.maps.length} mapas).`);
+    } catch (e) {
+      showToast(`Erro inspecionando .uproject: ${String(e)}`);
+    }
+  };
+
+  const handleRescanEnv = async () => {
+    setRescanningEnv(true);
+    try {
+      const res = await api.rescanEnvironment();
+      setEngines(res.engines);
+      setIdes(res.ides);
+      if (activeProfile) await refreshDiskAndSdk(activeProfile, settings);
+      showToast(
+        `${res.engines.length} Unreal Engine(s) e ${res.ides.length} IDE(s) detectadas.`
+      );
+    } catch (e) {
+      showToast(`Falha na detecção: ${String(e)}`);
+    } finally {
+      setRescanningEnv(false);
+    }
+  };
+
+  const handleStartPipeline = async (
+    mode: PipelineActionMode,
+    overrideDir: string | null = null,
+    profileOverride?: BuildProfile
+  ) => {
+    const target = profileOverride ?? activeProfile;
+    if (!target) return;
+    try {
+      // Save latest draft first cleanly
+      const saved = await api.saveProfile(target);
+      setProfiles((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
+      setDirtyDraft(false);
+
+      setLogs([]);
+      setElapsedSecs(0);
+      setSteamGuardPrompt(null);
+      setLastRunError(null);
+      setLastRunErrorStage(null);
+      setLastRunActionMode(mode);
+      setTrayStageTrack({
+        gitSyncDone: false,
+        buildStageDone: false,
+        steamStageDone: false,
+      });
+      setProgress({
+        runId: "",
+        stage: "Iniciando",
+        stageIndex: 0,
+        totalStages: 1,
+        percent: 5,
+        message: "Preparando processo em segundo plano…",
+        running: true,
+      });
+      setIsRunning(true);
+      setScreen("run");
+
+      await api.startPipeline(saved, mode, overrideDir);
+    } catch (e) {
+      setIsRunning(false);
+      showToast(`Não foi possível iniciar: ${String(e)}`);
+    }
+  };
+
+  const handleRequestClose = async () => {
+    const behavior: CloseBehavior = settingsRef.current?.closeBehavior || "ask";
+    if (behavior === "tray") {
+      await api.hideMainToTray().catch(() => {});
+      return;
+    }
+    if (behavior === "exit") {
+      if (
+        isRunningRef.current &&
+        settingsRef.current?.confirmBeforeExitWhileRunning !== false
+      ) {
+        setActiveTaskExitOpen(true);
+        return;
+      }
+      await api.exitApplication(isRunningRef.current).catch(() => {});
+      return;
+    }
+    setCloseDialogOpen(true);
+  };
+
+  const handleConfirmCloseChoice = async (
+    choice: "tray" | "exit",
+    remember: boolean
+  ) => {
+    setCloseDialogOpen(false);
+    if (remember && settingsRef.current) {
+      const nextSet: GlobalSettings = {
+        ...settingsRef.current,
+        closeBehavior: choice,
+      };
+      setSettings(nextSet);
+      await api.saveGlobalSettings(nextSet).catch(() => {});
+    }
+    if (choice === "tray") {
+      await api.hideMainToTray().catch(() => {});
+      return;
+    }
+    if (
+      isRunningRef.current &&
+      settingsRef.current?.confirmBeforeExitWhileRunning !== false
+    ) {
+      setActiveTaskExitOpen(true);
+      return;
+    }
+    await api.exitApplication(false).catch(() => {});
+  };
+
+  const handleConfirmCloseAnyway = async () => {
+    setActiveTaskExitOpen(false);
+    await api.exitApplication(true).catch(() => {});
+  };
+
+  const handleRequestCloseRef = useRef(handleRequestClose);
+  handleRequestCloseRef.current = handleRequestClose;
+  const handleStartPipelineRef = useRef(handleStartPipeline);
+  handleStartPipelineRef.current = handleStartPipeline;
+  const handleSelectProfileRef = useRef(handleSelectProfile);
+  handleSelectProfileRef.current = handleSelectProfile;
+
+  const traySnapshot = useMemo<TraySnapshot>(() => {
+    const profSummaries: TrayProfileSummary[] = profiles.map((p) => {
+      const eng = resolveEngineForProfile(
+        p,
+        engines,
+        p.id === activeProfile?.id ? inspection?.engineAssociation || "" : ""
+      );
+      const branchDisp =
+        p.id === activeProfile?.id
+          ? resolveTargetBranchDisplay(p, gitStatus, ghSummary)
+          : p.gitConfig.targetMode === "branch" && p.gitConfig.targetBranch
+          ? p.gitConfig.targetBranch
+          : gitStatus?.defaultBranch || "branch padrão";
+      const ver = p.versionConfig;
+      return {
+        id: p.id,
+        name: p.name,
+        accentColor: p.accentColor || "mint",
+        configuration: p.unrealConfig.configuration,
+        engineLabel: eng ? `UE ${eng.version}` : "UE",
+        branchLabel: branchDisp,
+        steamBranchLabel: p.steamConfig.setLiveBranch?.trim() || "default",
+        buildNumber: ver.buildNumber,
+        versionLabel: `v${ver.major}.${ver.minor}.${ver.patch}`,
+      };
+    });
+
+    const activeSummary =
+      profSummaries.find((s) => s.id === activeProfile?.id) ??
+      profSummaries[0] ??
+      null;
+
+    const latestForProfile =
+      history.find((h) => h.profileId === activeProfile?.id) ??
+      history[0] ??
+      null;
+    const latestSuccessForProfile =
+      history.find(
+        (h) =>
+          h.profileId === activeProfile?.id &&
+          h.status === "success" &&
+          Boolean(h.outputPath)
+      ) ?? null;
+
+    const canUploadSteam = Boolean(
+      activeProfile &&
+        activeProfile.steamConfig.appId.trim() &&
+        (existingUploadDir ||
+          latestSuccessForProfile?.outputPath ||
+          previewOutDir)
+    );
+
+    return {
+      theme: settings?.theme === "light" ? "light" : "dark",
+      accentColor: activeProfile?.accentColor || "mint",
+      isRunning,
+      canRunActions: Boolean(activeProfile?.uprojectPath?.trim()),
+      canUploadSteam,
+      stage: progress?.stage || "",
+      stageIndex: progress?.stageIndex ?? 0,
+      totalStages: progress?.totalStages ?? 1,
+      percent: progress?.percent ?? 0,
+      elapsedSecs: elapsedSecsRef.current,
+      message: progress?.message || "",
+      lastError: lastRunError,
+      lastErrorStage: lastRunErrorStage,
+      activeProfile: activeSummary,
+      profiles: profSummaries,
+      latestBuildNumber: latestForProfile?.buildNumber ?? null,
+      latestBuildVersion: latestForProfile?.version
+        ? `v${latestForProfile.version.replace(/^v/, "")}`
+        : null,
+      latestBuildStatus: latestForProfile?.status ?? null,
+      latestBuildBranch: latestForProfile?.gitBranch ?? null,
+      latestBuildOutputPath:
+        existingUploadDir || latestSuccessForProfile?.outputPath || null,
+      gitSyncDone: trayStageTrack.gitSyncDone,
+      buildStageDone: trayStageTrack.buildStageDone,
+      steamStageDone: trayStageTrack.steamStageDone,
+      activeRunMode: isRunning ? lastRunActionMode : null,
+    };
+  }, [
+    profiles,
+    activeProfile,
+    engines,
+    inspection?.engineAssociation,
+    gitStatus,
+    ghSummary,
+    history,
+    existingUploadDir,
+    previewOutDir,
+    settings?.theme,
+    isRunning,
+    progress,
+    lastRunError,
+    lastRunErrorStage,
+    trayStageTrack,
+    lastRunActionMode,
+  ]);
+
+  useEffect(() => {
+    if (booting || !settings) return;
+    void api.syncTraySnapshot(traySnapshot).catch(() => {});
+  }, [booting, settings, traySnapshot]);
+
+  const handleImportProfileJson = async () => {
+    const file = await api.pickFile("Importar perfil JSON (.buildprofile.json)", [
+      { name: "JSON Profile", extensions: ["json"] },
+    ]);
+    if (!file) return;
+    try {
+      const raw = await api.readTextFile(file);
+      const imported = await api.importProfileJson(raw);
+      const nextList = [imported, ...profiles];
+      setProfiles(nextList);
+      setActiveProfileId(imported.id);
+      if (settings) {
+        const nextSet = { ...settings, activeProfileId: imported.id };
+        setSettings(nextSet);
+        void api.saveGlobalSettings(nextSet).catch(() => {});
+      }
+      await refreshProjectAndGit(imported, true);
+      await refreshDiskAndSdk(imported, settings);
+      setProfileSecrets(EMPTY_SECRETS);
+      setScreen(imported.uprojectPath.trim() ? "overview" : "onboarding");
+      showToast(`Perfil "${imported.name}" importado! Revise os caminhos locais e credenciais.`);
+    } catch (e) {
+      showToast(`Falha importando JSON: ${String(e)}`);
+    }
+  };
+
+  const handleOpenExportProfile = async (target: BuildProfile) => {
+    setExportedProfileTarget(target);
+    try {
+      const json = await api.exportProfileJson(target.id);
+      setExportedJson(json);
+    } catch (e) {
+      setExportedJson(`Erro gerando prévia: ${String(e)}`);
+    }
+    setScreen("export_profile");
+  };
+
+  const handleExportLogsTxt = async () => {
+    const defaultName = `unreal-build-log-${activeProfile?.versionConfig.buildNumber || "run"}.txt`;
+    const path = await api.saveJsonFile(defaultName);
+    if (!path) return;
+    const outPath = path.replace(/\.json$/i, ".txt");
+    const content = logs
+      .map((l) => `[${l.timestamp}] [${l.stage.toUpperCase()}] [${l.level}] ${l.text}`)
+      .join("\n");
+    await api.writeTextFile(outPath, content);
+    showToast(`Log exportado para ${outPath}`);
+  };
+
+  const handleExportHistoryCsv = async () => {
+    const path = await api.saveJsonFile("historico-builds.csv");
+    if (!path) return;
+    const outPath = path.replace(/\.json$/i, ".csv");
+    const header = [
+      "Build",
+      "Versao",
+      "Perfil",
+      "Projeto",
+      "Branch",
+      "Commit",
+      "Autor",
+      "Inicio",
+      "DuracaoSegs",
+      "Status",
+      "SteamUploaded",
+      "SteamBranch",
+      "SteamBuildID",
+      "OutputPath",
+    ].join(";");
+    const rows = history.map((h) =>
+      [
+        h.buildNumber,
+        h.version,
+        `"${h.profileName.replace(/"/g, '""')}"`,
+        `"${h.projectName.replace(/"/g, '""')}"`,
+        h.gitBranch,
+        h.gitCommit.slice(0, 7),
+        `"${h.author.replace(/"/g, '""')}"`,
+        h.startedAt,
+        Math.round(h.durationSecs),
+        h.status,
+        h.steamUploaded ? "Sim" : "Nao",
+        h.steamBranch || "",
+        h.steamBuildId || "",
+        `"${h.outputPath.replace(/"/g, '""')}"`,
+      ].join(";")
+    );
+    await api.writeTextFile(outPath, [header, ...rows].join("\r\n"));
+    showToast(`Histórico exportado para ${outPath}`);
+  };
+
+  if (booting || !activeProfile || !settings) {
+    return (
+      <div className="h-screen w-screen bg-[#1e1e1e] text-white/80 flex flex-col">
+        <ForgeTitleBar
+          centerText="CARREGANDO WORKSPACE…"
+          isRunning={false}
+          onRequestClose={() => void handleRequestClose()}
+        />
+        <div className="flex-1 flex items-center justify-center text-[13px] text-white/55">
+          Inicializando Unreal Build Studio…
+        </div>
+      </div>
+    );
+  }
+
+  const themeMode: ThemeMode = settings.theme === "light" ? "light" : "dark";
+  const accentMeta = getAccentMeta(activeProfile.accentColor);
+  const titlebarCenter = isRunning
+    ? `EM EXECUÇÃO  ·  ${progress?.stage.toUpperCase() || "PIPELINE"} (${
+        progress?.percent ?? 0
+      }%)`
+    : `${activeProfile.name.toUpperCase()}  ·  COR ${accentMeta.label.toUpperCase()}`;
+
+  return (
+    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[var(--window-background)] text-[var(--label-primary)]">
+      <ForgeTitleBar
+        centerText={titlebarCenter}
+        isRunning={isRunning}
+        onRequestClose={() => void handleRequestClose()}
+      />
+
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <ForgeSidebar
+          screen={screen}
+          onNavigate={(nextScreen) => {
+            if (nextScreen === "settings") {
+              setSettingsRequestedTab(null);
+            }
+            setScreen(nextScreen);
+          }}
+          profiles={profiles}
+          activeProfile={activeProfile}
+          engines={engines}
+          projectAssociation={inspection?.engineAssociation || ""}
+          onSelectProfile={(id) => void handleSelectProfile(id)}
+          onNewProfile={() => {
+            setNameModalValue("");
+            setNameModalMode({ kind: "create" });
+          }}
+          theme={themeMode}
+          onChangeTheme={(t) => void handleChangeTheme(t)}
+          diskInfo={diskInfo}
+          appVersion={updateStatus?.currentVersion || "1.0.0"}
+          dirtyDraft={dirtyDraft}
+        />
+
+        <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col relative">
+          {screen === "onboarding" && (
+            <OnboardingView
+              profile={activeProfile}
+              settings={settings}
+              engines={engines}
+              ides={ides}
+              inspection={inspection}
+              gitStatus={gitStatus}
+              busy={rescanningEnv}
+              onChangeProfile={handleChangeProfile}
+              onBrowseUproject={() => void handleBrowseUproject()}
+              onRescanEnv={() => void handleRescanEnv()}
+              onImportProfile={() => void handleImportProfileJson()}
+              onCompleteOnboarding={() => {
+                void api.saveProfile(activeProfile);
+                void refreshDiskAndSdk(activeProfile, settings);
+                setScreen("overview");
+              }}
+            />
+          )}
+
+          {screen === "overview" && (
+            <OverviewView
+              profile={activeProfile}
+              engines={engines}
+              ides={ides}
+              inspection={inspection}
+              gitStatus={gitStatus}
+              history={history}
+              diskInfo={diskInfo}
+              isRunning={isRunning}
+              onNavigate={setScreen}
+              onOpenUnrealEditor={() => {
+                api
+                  .openInUnrealEditor(
+                    activeProfile.uprojectPath,
+                    activeProfile.engineIdOverride
+                  )
+                  .catch((e) => showToast(`Erro abrindo Unreal Editor: ${String(e)}`));
+              }}
+              onOpenIde={(ideId) => {
+                api
+                  .openInIde(activeProfile.uprojectPath, ideId)
+                  .catch((e) => showToast(`Erro abrindo IDE: ${String(e)}`));
+              }}
+              onRunPipelineMode={(m) => void handleStartPipeline(m)}
+              onSelectBuildDetails={(entry) => {
+                setSelectedHistoryEntry(entry);
+                setScreen("build_details");
+              }}
+              onOpenReviewWithScope={(sc) => {
+                setReviewScope(sc);
+                setScreen("review");
+              }}
+            />
+          )}
+
+          {screen === "source" && (
+            <SourceView
+              profile={activeProfile}
+              inspection={inspection}
+              gitStatus={gitStatus}
+              commits={commits}
+              ghSummary={ghSummary}
+              hasGithubPat={globalSecrets.hasGithubPat}
+              defaultWorktreeRoot={settings.defaultWorktreeRoot}
+              fetchingGit={fetchingGit}
+              isRunning={isRunning}
+              onChangeProfile={handleChangeProfile}
+              onBrowseUproject={() => void handleBrowseUproject()}
+              onRefreshGit={() => void refreshProjectAndGit(activeProfile, true)}
+              onFetchRemote={async () => {
+                if (!gitStatus?.repoRoot) return;
+                setFetchingGit(true);
+                try {
+                  await api.gitFetch(gitStatus.repoRoot);
+                  await refreshProjectAndGit(activeProfile, true);
+                  showToast("Branches e tags atualizadas com sucesso.");
+                } catch (e) {
+                  showToast(`Erro no git fetch: ${String(e)}`);
+                } finally {
+                  setFetchingGit(false);
+                }
+              }}
+              onSyncNow={() => void handleStartPipeline("git_only")}
+              onSelectBranchOrMode={async (mode, branch) => {
+                const updated: BuildProfile = {
+                  ...activeProfile,
+                  gitConfig: {
+                    ...activeProfile.gitConfig,
+                    targetMode: mode,
+                    targetBranch: mode === "default_branch" ? "" : branch,
+                    targetCommit:
+                      mode === "commit" ? activeProfile.gitConfig.targetCommit : null,
+                  },
+                };
+                handleChangeProfile(updated);
+                if (gitStatus?.repoRoot) {
+                  const refName =
+                    mode === "default_branch"
+                      ? ghSummary?.defaultBranch || gitStatus.defaultBranch || branch
+                      : branch;
+                  const list = await api
+                    .gitListCommits(gitStatus.repoRoot, refName || "HEAD", 40)
+                    .catch(() => []);
+                  setCommits(list);
+                }
+              }}
+              onPickWorktreeDir={async () => {
+                const dir = await api.pickFolder(
+                  "Pasta do Git Worktree isolado",
+                  settings.defaultWorktreeRoot
+                );
+                if (dir) {
+                  handleChangeProfile({
+                    ...activeProfile,
+                    gitConfig: { ...activeProfile.gitConfig, worktreePath: dir },
+                  });
+                }
+              }}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "version" && (
+            <VersionView
+              profile={activeProfile}
+              gitStatus={gitStatus}
+              history={history}
+              authorName={settings.authorDisplayName}
+              onChangeProfile={handleChangeProfile}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "unreal" && (
+            <UnrealView
+              profile={activeProfile}
+              engines={engines}
+              inspection={inspection}
+              onChangeProfile={handleChangeProfile}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "maps" && (
+            <MapsPickerView
+              profile={activeProfile}
+              inspection={inspection}
+              onChangeProfile={handleChangeProfile}
+              onReinspectProject={() => void refreshProjectAndGit(activeProfile, false)}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "advanced" && (
+            <AdvancedUnrealView
+              profile={activeProfile}
+              engines={engines}
+              inspection={inspection}
+              gitStatus={gitStatus}
+              uatPreviewCmd={uatPreviewCmd}
+              secretsStatus={profileSecrets}
+              onChangeProfile={handleChangeProfile}
+              onUpdatePakSignPassword={async (pwd) => {
+                const st = await api.updateProfileSecrets(activeProfile.id, {
+                  pakSignPassword: pwd,
+                });
+                setProfileSecrets(st);
+                showToast("Senha da chave salva no cofre DPAPI.");
+              }}
+              onPickKeyFile={async (field) => {
+                const file = await api.pickFile("Selecionar arquivo de chave Unreal", [
+                  { name: "Key File", extensions: ["json", "txt", "key"] },
+                ]);
+                if (file) {
+                  handleChangeProfile({
+                    ...activeProfile,
+                    unrealConfig: {
+                      ...activeProfile.unrealConfig,
+                      [field]: file,
+                    },
+                  });
+                }
+              }}
+              onResetDefaults={() => {
+                handleChangeProfile({
+                  ...activeProfile,
+                  unrealConfig: buildSteamRecommendedUnrealConfig(
+                    activeProfile.unrealConfig
+                  ),
+                });
+                showToast("Flags restauradas para o padrão recomendado da Steam.");
+              }}
+              onSaveAndBack={() => {
+                void api.saveProfile(activeProfile);
+                setScreen("unreal");
+              }}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "output" && (
+            <OutputDiskView
+              profile={activeProfile}
+              previewOutDir={previewOutDir}
+              previewZipPath={previewZipPath}
+              diskInfo={diskInfo}
+              history={history}
+              isRunning={isRunning}
+              onChangeProfile={handleChangeProfile}
+              onPickOutputRoot={async () => {
+                const dir = await api.pickFolder(
+                  "Selecionar pasta raiz das builds",
+                  activeProfile.outputConfig.outputRootDir
+                );
+                if (dir) {
+                  const next = {
+                    ...activeProfile,
+                    outputConfig: {
+                      ...activeProfile.outputConfig,
+                      outputRootDir: dir,
+                    },
+                  };
+                  handleChangeProfile(next);
+                  void refreshDiskAndSdk(next, settings);
+                }
+              }}
+              onPickZipDir={async () => {
+                const dir = await api.pickFolder(
+                  "Selecionar pasta de destino do .zip",
+                  activeProfile.outputConfig.outputRootDir
+                );
+                if (dir) {
+                  handleChangeProfile({
+                    ...activeProfile,
+                    outputConfig: {
+                      ...activeProfile.outputConfig,
+                      zipOutputDir: dir,
+                    },
+                  });
+                }
+              }}
+              onRunZipOnly={() =>
+                void handleStartPipeline("zip_only", existingUploadDir || previewOutDir)
+              }
+              onOpenCleanupModal={() => setCleanupModalOpen(true)}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "steam" && (
+            <SteamView
+              profile={activeProfile}
+              defaultSdkPath={settings.defaultSteamSdkPath}
+              sdkInfo={sdkInfo}
+              secretsStatus={profileSecrets}
+              existingUploadDir={existingUploadDir}
+              isRunning={isRunning}
+              onChangeProfile={handleChangeProfile}
+              onChangeExistingUploadDir={setExistingUploadDir}
+              onSaveSteamSecrets={async (username, password) => {
+                const st = await api.updateProfileSecrets(activeProfile.id, {
+                  steamUsername: username,
+                  steamPassword: password,
+                });
+                setProfileSecrets(st);
+                showToast("Credenciais Steam protegidas no cofre DPAPI.");
+              }}
+              onPickSdkDir={async () => {
+                const dir = await api.pickFolder(
+                  "Selecionar pasta raiz do Steamworks SDK"
+                );
+                if (dir) {
+                  handleChangeProfile({
+                    ...activeProfile,
+                    steamConfig: {
+                      ...activeProfile.steamConfig,
+                      steamSdkPathOverride: dir,
+                    },
+                  });
+                  api.inspectSteamSdk(dir).then(setSdkInfo).catch(() => {});
+                }
+              }}
+              onReinspectSdk={() => {
+                const p =
+                  activeProfile.steamConfig.steamSdkPathOverride.trim() ||
+                  settings.defaultSteamSdkPath;
+                api.inspectSteamSdk(p).then(setSdkInfo).catch(() => {});
+              }}
+              onPickExistingArtifactDir={async () => {
+                const dir = await api.pickFolder(
+                  "Selecionar pasta da build pronta para enviar",
+                  activeProfile.outputConfig.outputRootDir
+                );
+                if (dir) setExistingUploadDir(dir);
+              }}
+              onOpenReviewUpload={() => {
+                setReviewScope("upload");
+                setScreen("review");
+              }}
+              onOpenReviewFull={() => {
+                setReviewScope("full");
+                setScreen("review");
+              }}
+              onTestSteamLogin={() => void handleStartPipeline("steam_login_test")}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "depots" && (
+            <DepotsView
+              profile={activeProfile}
+              vdfPreview={vdfPreview}
+              previewOutDir={previewOutDir}
+              onChangeProfile={handleChangeProfile}
+              onPreviewDryRunSteam={() => {
+                const next: BuildProfile = {
+                  ...activeProfile,
+                  steamConfig: { ...activeProfile.steamConfig, previewOnly: true },
+                };
+                handleChangeProfile(next);
+                setReviewScope("upload");
+                setScreen("review");
+              }}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "steam_guard" && (
+            <SteamGuardView
+              profile={activeProfile}
+              secretsStatus={profileSecrets}
+              promptMessage={steamGuardPrompt?.message || null}
+              promptType={steamGuardPrompt?.promptType || null}
+              isRunning={isRunning}
+              onSubmitCode={async (code) => {
+                try {
+                  await api.sendSteamGuardInput(code);
+                  setSteamGuardPrompt(null);
+                  setScreen("run");
+                } catch (e) {
+                  showToast(`Erro enviando código: ${String(e)}`);
+                }
+              }}
+              onTriggerLoginTest={() => void handleStartPipeline("steam_login_test")}
+              onCancelPipeline={() => setCancelModalOpen(true)}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "review" && (
+            <ReviewView
+              scope={reviewScope}
+              onChangeScope={setReviewScope}
+              profile={activeProfile}
+              engines={engines}
+              inspection={inspection}
+              gitStatus={gitStatus}
+              sdkInfo={sdkInfo}
+              diskInfo={diskInfo}
+              previewOutDir={previewOutDir}
+              existingUploadDir={existingUploadDir}
+              history={history}
+              onPickExistingUploadDir={async () => {
+                const dir = await api.pickFolder(
+                  "Selecionar pasta da build existente",
+                  activeProfile.outputConfig.outputRootDir
+                );
+                if (dir) setExistingUploadDir(dir);
+              }}
+              onStartExecution={() => {
+                const mode: PipelineActionMode =
+                  reviewScope === "build"
+                    ? "unreal_only"
+                    : reviewScope === "upload"
+                    ? "steam_only"
+                    : "full_pipeline";
+                const override =
+                  reviewScope === "upload"
+                    ? existingUploadDir ||
+                      history.find(
+                        (h) => h.profileId === activeProfile.id && h.outputPath
+                      )?.outputPath ||
+                      previewOutDir
+                    : null;
+                void handleStartPipeline(mode, override);
+              }}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "run" && (
+            <ExecutionLogsView
+              profile={activeProfile}
+              scope={reviewScope}
+              progress={progress}
+              logs={logs}
+              elapsedSecs={elapsedSecs}
+              autoScroll={settings.autoScrollLogs}
+              hasSteamGuardPrompt={Boolean(steamGuardPrompt)}
+              onToggleAutoScroll={(v) => {
+                const next = { ...settings, autoScrollLogs: v };
+                setSettings(next);
+                void api.saveGlobalSettings(next);
+              }}
+              onExportLogs={() => void handleExportLogsTxt()}
+              onRequestCancel={() => setCancelModalOpen(true)}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "cancelled" && (
+            <CancelledView
+              profile={activeProfile}
+              lastCancelledEntry={selectedHistoryEntry}
+              onNavigate={setScreen}
+              onOpenReviewUpload={() => {
+                setReviewScope("upload");
+                setScreen("review");
+              }}
+            />
+          )}
+
+          {screen === "failure" && (
+            <FailureResumeView
+              profile={activeProfile}
+              errorMessage={lastRunError || "Erro durante execução da pipeline."}
+              logs={logs}
+              lastFailedEntry={selectedHistoryEntry}
+              onExportLogs={() => void handleExportLogsTxt()}
+              onRetryUploadOnly={() => {
+                setReviewScope(
+                  lastRunActionMode === "unreal_only" ? "build" : "upload"
+                );
+                setScreen("review");
+              }}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "history" && (
+            <HistoryView
+              profile={activeProfile}
+              profiles={profiles}
+              history={history}
+              diskInfo={diskInfo}
+              onSelectEntry={(entry) => {
+                setSelectedHistoryEntry(entry);
+                setScreen("build_details");
+              }}
+              onExportCsv={() => void handleExportHistoryCsv()}
+              onOpenCleanupModal={() => setCleanupModalOpen(true)}
+              onClearHistory={async () => {
+                await api.clearBuildHistory();
+                setHistory([]);
+                void refreshDiskAndSdk(activeProfile, settings);
+                showToast("Histórico de builds limpo.");
+              }}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "build_details" && (selectedHistoryEntry || history[0]) && (
+            <BuildDetailsView
+              entry={selectedHistoryEntry || history[0]}
+              profile={activeProfile}
+              onTogglePin={async (entry) => {
+                const nextList = await api.togglePinHistoryEntry(
+                  entry.id,
+                  !entry.pinned
+                );
+                setHistory(nextList);
+                const updated = nextList.find((h) => h.id === entry.id) ?? null;
+                setSelectedHistoryEntry(updated);
+                void refreshDiskAndSdk(activeProfile, settings);
+                showToast(
+                  !entry.pinned
+                    ? "Build fixada contra limpeza automática."
+                    : "Build desafixada."
+                );
+              }}
+              onRepeatUploadForEntry={(entry) => {
+                setExistingUploadDir(entry.outputPath);
+                setReviewScope("upload");
+                setScreen("review");
+              }}
+              onBuildFromCommit={(sha, branch) => {
+                handleChangeProfile({
+                  ...activeProfile,
+                  gitConfig: {
+                    ...activeProfile.gitConfig,
+                    targetMode: "commit",
+                    targetBranch: branch || activeProfile.gitConfig.targetBranch,
+                    targetCommit: sha,
+                  },
+                });
+                setScreen("source");
+              }}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "profiles" && (
+            <ProfilesView
+              profiles={profiles}
+              activeProfile={activeProfile}
+              engines={engines}
+              history={history}
+              isRunning={isRunning}
+              onSelectProfile={(id) => void handleSelectProfile(id)}
+              onChangeProfileColor={(profileId, color: ProfileAccentColor) => {
+                const target = profiles.find((p) => p.id === profileId);
+                if (!target) return;
+                const updated = { ...target, accentColor: color };
+                handleChangeProfile(updated);
+              }}
+              onNewProfile={() => {
+                setNameModalValue("");
+                setNameModalMode({ kind: "create" });
+              }}
+              onDuplicateProfile={(p) => {
+                setNameModalValue(`${p.name} (Cópia)`);
+                setNameModalMode({ kind: "duplicate", source: p });
+              }}
+              onDeleteProfile={async (p) => {
+                if (profiles.length <= 1) return;
+                await api.deleteProfile(p.id);
+                const remaining = profiles.filter((x) => x.id !== p.id);
+                setProfiles(remaining);
+                if (activeProfileId === p.id && remaining[0]) {
+                  await handleSelectProfile(remaining[0].id);
+                }
+                showToast(`Perfil "${p.name}" removido.`);
+              }}
+              onImportProfileJson={() => void handleImportProfileJson()}
+              onOpenExportProfile={(p) => void handleOpenExportProfile(p)}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "export_profile" && exportedProfileTarget && (
+            <ExportProfileView
+              profile={exportedProfileTarget}
+              exportedJson={exportedJson}
+              onSaveToFile={async (fileName) => {
+                const path = await api.saveJsonFile(fileName);
+                if (!path) return;
+                await api.writeTextFile(path, exportedJson);
+                showToast(`Perfil exportado com segurança para ${path}`);
+              }}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "settings" && (
+            <SettingsView
+              settings={settings}
+              profile={activeProfile}
+              engines={engines}
+              ides={ides}
+              globalSecretsStatus={globalSecrets}
+              updateStatus={updateStatus}
+              rescanning={rescanningEnv}
+              onChangeSettings={(s) => setSettings(s)}
+              onSaveSettingsNow={(s) => void handleSaveSettingsNow(s)}
+              onChangeTheme={(t) => void handleChangeTheme(t)}
+              onRescanEnvironment={() => void handleRescanEnv()}
+              onSaveGithubPat={async (pat) => {
+                const st = await api.setGithubPat(pat);
+                setGlobalSecrets(st);
+                showToast(
+                  st.hasGithubPat
+                    ? "GitHub PAT salvo no cofre DPAPI."
+                    : "GitHub PAT removido."
+                );
+              }}
+              onNavigate={setScreen}
+              requestedTab={settingsRequestedTab}
+            />
+          )}
+
+          {toast && (
+            <div className="fixed bottom-[90px] right-[28px] z-50 rounded-[10px] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-[16px] py-[10px] text-[12px] text-[var(--label-primary)] shadow-[var(--shadow-popover)]">
+              {toast}
+            </div>
+          )}
+        </main>
+      </div>
+
+      {/* Cancel Execution Modal (19 · Confirmar cancelamento) */}
+      <CancelConfirmModal
+        open={cancelModalOpen}
+        onClose={() => setCancelModalOpen(false)}
+        buildNumber={activeProfile.versionConfig.buildNumber}
+        onConfirmCancel={async () => {
+          setCancelModalOpen(false);
+          await api.cancelPipeline().catch(() => {});
+        }}
+      />
+
+      {/* Storage Cleanup Modal (20 · Confirmar limpeza) */}
+      <CleanupConfirmModal
+        open={cleanupModalOpen}
+        onClose={() => setCleanupModalOpen(false)}
+        profileName={activeProfile.name}
+        diskInfo={diskInfo}
+        latestSuccessfulId={
+          history.find((h) => h.status === "success" && h.outputSizeBytes > 0)?.id ?? null
+        }
+        onCleaned={(res: ArtifactCleanupResult) => {
+          void refreshDiskAndSdk(activeProfile, settings);
+          api.listBuildHistory().then(setHistory).catch(() => {});
+          showToast(
+            `Limpeza concluída: ${res.deletedCount} build(s) removida(s), ${formatBytes(
+              res.freedBytes
+            )} liberados.`
+          );
+        }}
+      />
+
+      {/* Close Behavior Modal (Fechar o aplicativo) */}
+      <CloseAppModal
+        open={closeDialogOpen}
+        onCancel={() => setCloseDialogOpen(false)}
+        onConfirm={(choice, remember) =>
+          void handleConfirmCloseChoice(choice, remember)
+        }
+      />
+
+      {/* Active Task Exit Guard Modal (Sair com tarefa ativa) */}
+      <ActiveTaskExitModal
+        open={activeTaskExitOpen}
+        snapshot={traySnapshot}
+        elapsedSecs={elapsedSecs}
+        onKeepRunning={() => setActiveTaskExitOpen(false)}
+        onInterruptAndExit={() => void handleConfirmCloseAnyway()}
+      />
+
+      {/* New / Duplicate Profile Modal */}
+      <ForgeModal
+        open={Boolean(nameModalMode)}
+        onClose={() => setNameModalMode(null)}
+        maxWidth="max-w-[440px]"
+      >
+        <span className="text-[10px] text-[var(--profile-ink)] uppercase">
+          PERFIS DE PROJETO
+        </span>
+        <h2 className="text-[20px] leading-[24px] font-bold text-[var(--label-primary)]">
+          {nameModalMode?.kind === "duplicate"
+            ? "Duplicar configuração do perfil"
+            : "Criar novo perfil"}
+        </h2>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const cleanName = nameModalValue.trim();
+            if (!cleanName || !nameModalMode) return;
+            try {
+              const created =
+                nameModalMode.kind === "duplicate"
+                  ? await api.duplicateProfile(nameModalMode.source.id, cleanName)
+                  : await api.createProfile(cleanName);
+              const nextList = [created, ...profiles];
+              setProfiles(nextList);
+              setActiveProfileId(created.id);
+              if (settings) {
+                const nextSet = { ...settings, activeProfileId: created.id };
+                setSettings(nextSet);
+                void api.saveGlobalSettings(nextSet);
+              }
+              setNameModalMode(null);
+              await refreshProjectAndGit(created, true);
+              await refreshDiskAndSdk(created, settings);
+              setScreen(created.uprojectPath.trim() ? "overview" : "onboarding");
+              showToast(`Perfil "${created.name}" pronto!`);
+            } catch (err) {
+              showToast(`Erro criando perfil: ${String(err)}`);
+            }
+          }}
+          className="flex flex-col gap-[14px]"
+        >
+          <ForgeFieldLabel label="Nome do perfil">
+            <ForgeTextField
+              value={nameModalValue}
+              onChange={(e) => setNameModalValue(e.target.value)}
+              placeholder="Ex: Orbit / Steam Playtest"
+              autoFocus
+            />
+          </ForgeFieldLabel>
+          <div className="flex justify-end gap-[10px]">
+            <ForgeButton onClick={() => setNameModalMode(null)}>
+              Cancelar
+            </ForgeButton>
+            <ForgeButton
+              type="submit"
+              variant="primary"
+              disabled={!nameModalValue.trim()}
+            >
+              {nameModalMode?.kind === "duplicate" ? "Duplicar perfil" : "Criar perfil"}
+            </ForgeButton>
+          </div>
+        </form>
+      </ForgeModal>
+    </div>
+  );
+};

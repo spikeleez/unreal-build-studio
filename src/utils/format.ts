@@ -1,0 +1,256 @@
+import type {
+  BuildProfile,
+  EngineInstallation,
+  GitHubRepoSummary,
+  GitRepoStatus,
+  ProfileAccentColor,
+} from "../types/models";
+
+export interface AccentMeta {
+  id: ProfileAccentColor;
+  label: string;
+  hex: string;
+  darkTextOnAccent: boolean;
+}
+
+export const PROFILE_ACCENTS: AccentMeta[] = [
+  { id: "mint", label: "Mint", hex: "#00dac3", darkTextOnAccent: true },
+  { id: "blue", label: "Azul", hex: "#0091ff", darkTextOnAccent: false },
+  { id: "indigo", label: "Índigo", hex: "#6d7cff", darkTextOnAccent: false },
+  { id: "purple", label: "Roxo", hex: "#db34f2", darkTextOnAccent: false },
+  { id: "pink", label: "Rosa", hex: "#ff375f", darkTextOnAccent: false },
+  { id: "orange", label: "Laranja", hex: "#ff9230", darkTextOnAccent: true },
+  { id: "yellow", label: "Amarelo", hex: "#ffd600", darkTextOnAccent: true },
+  { id: "cyan", label: "Ciano", hex: "#3cd3fe", darkTextOnAccent: true },
+];
+
+export function getAccentMeta(id?: ProfileAccentColor): AccentMeta {
+  return PROFILE_ACCENTS.find((a) => a.id === id) ?? PROFILE_ACCENTS[0];
+}
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let idx = 0;
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024;
+    idx += 1;
+  }
+  const formatted = idx >= 2 ? value.toFixed(1).replace(".", ",") : value.toFixed(0);
+  return `${formatted} ${units[idx]}`;
+}
+
+export function formatDurationSecs(secs: number): string {
+  if (!Number.isFinite(secs) || secs < 0) return "0s";
+  const total = Math.round(secs);
+  if (total < 60) return `${total}s`;
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const rem = total % 60;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${mins}m ${String(rem).padStart(2, "0")}s`;
+}
+
+export function formatDatePtBr(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+    .format(d)
+    .replace(" de ", " ")
+    .replace(".", "");
+}
+
+export function formatDateShortDay(iso?: string): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  })
+    .format(d)
+    .replace(/ de /g, " ")
+    .replace(".", "");
+}
+
+export function formatRelativePtBr(iso?: string): string {
+  if (!iso) return "sem registros";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const diffMs = Date.now() - d.getTime();
+  const mins = Math.max(0, Math.floor(diffMs / 60000));
+  if (mins < 1) return "agora";
+  if (mins < 60) return `há ${mins} min`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `há ${hours} ${hours === 1 ? "hora" : "horas"}`;
+  const days = Math.floor(hours / 24);
+  return `há ${days} ${days === 1 ? "dia" : "dias"}`;
+}
+
+export function formatVersionString(profile: BuildProfile): string {
+  const { major, minor, patch, buildNumber, preRelease, versionTemplate } =
+    profile.versionConfig;
+  let base = (versionTemplate || "{major}.{minor}.{patch}")
+    .replace("{major}", String(major))
+    .replace("{minor}", String(minor))
+    .replace("{patch}", String(patch))
+    .replace("{build}", String(buildNumber));
+  if (!base.trim()) {
+    base = `${major}.${minor}.${patch}`;
+  }
+  const pre = preRelease.trim();
+  if (pre && !base.includes(pre)) {
+    return `${base}-${pre}`;
+  }
+  return base;
+}
+
+export function resolveEngineForProfile(
+  profile: BuildProfile,
+  engines: EngineInstallation[],
+  association: string
+): EngineInstallation | null {
+  const override = profile.engineIdOverride?.trim();
+  if (override) {
+    const exact = engines.find(
+      (e) =>
+        e.id.toLowerCase() === override.toLowerCase() ||
+        e.installDir.toLowerCase() === override.toLowerCase() ||
+        e.version.toLowerCase() === override.toLowerCase()
+    );
+    if (exact) return exact;
+  }
+  const assoc = association.trim();
+  if (assoc) {
+    const matched = engines.find(
+      (e) =>
+        e.id.toLowerCase() === assoc.toLowerCase() ||
+        e.version.startsWith(assoc) ||
+        `${e.majorVersion}.${e.minorVersion}` === assoc
+    );
+    if (matched) return matched;
+  }
+  return engines[0] ?? null;
+}
+
+export function stripRemotePrefix(name: string, isRemote: boolean): string {
+  if (!isRemote) return name;
+  const idx = name.indexOf("/");
+  return idx >= 0 ? name.slice(idx + 1) : name;
+}
+
+export function gitBranchExists(
+  gitStatus: GitRepoStatus | null,
+  branchName: string
+): boolean {
+  const clean = branchName.trim().replace(/^origin\//, "");
+  if (!clean || !gitStatus?.isGitRepo) return false;
+  return gitStatus.branches.some(
+    (b) => b.name === clean || stripRemotePrefix(b.name, b.isRemote) === clean
+  );
+}
+
+export function resolveTargetBranchDisplay(
+  profile: BuildProfile,
+  gitStatus: GitRepoStatus | null,
+  ghSummary?: GitHubRepoSummary | null
+): string {
+  const detectedDefault =
+    ghSummary?.defaultBranch?.trim() ||
+    gitStatus?.defaultBranch?.trim() ||
+    gitStatus?.currentBranch?.trim() ||
+    "";
+  if (profile.gitConfig.targetMode === "default_branch") {
+    if (detectedDefault) return detectedDefault;
+    const saved = profile.gitConfig.targetBranch?.trim();
+    if (saved && (!gitStatus?.isGitRepo || gitBranchExists(gitStatus, saved))) {
+      return saved;
+    }
+    return "default";
+  }
+  const chosen = profile.gitConfig.targetBranch?.trim();
+  if (chosen) return chosen;
+  return gitStatus?.currentBranch || detectedDefault || "HEAD";
+}
+
+export function resolveTargetCommitDisplay(
+  profile: BuildProfile,
+  gitStatus: GitRepoStatus | null,
+  ghSummary?: GitHubRepoSummary | null
+): string {
+  if (profile.gitConfig.targetMode === "commit" && profile.gitConfig.targetCommit) {
+    return profile.gitConfig.targetCommit.slice(0, 7);
+  }
+  const targetBranch = resolveTargetBranchDisplay(profile, gitStatus, ghSummary);
+  const branchInfo = gitStatus?.branches.find(
+    (b) => b.name === targetBranch || stripRemotePrefix(b.name, b.isRemote) === targetBranch
+  );
+  return branchInfo?.lastCommitShort || gitStatus?.currentShortCommit || "HEAD";
+}
+
+export function buildSteamRecommendedUnrealConfig(
+  current: BuildProfile["unrealConfig"],
+  options?: { forceShipping?: boolean }
+): BuildProfile["unrealConfig"] {
+  return {
+    ...current,
+    ...(options?.forceShipping ? { configuration: "Shipping" } : {}),
+    distribution: false,
+    stepBuild: true,
+    stepCook: true,
+    stepStage: true,
+    stepPackage: true,
+    stepArchive: true,
+    pak: true,
+    iostore: true,
+    compressed: true,
+    makeBinaryConfig: false,
+    prereqs: true,
+    noBootstrapExe: false,
+    crashReporter: false,
+    clean: false,
+    incrementalCook: false,
+    iterativeDeploy: false,
+    noCleanStage: false,
+    fastCook: false,
+    noDebugInfo: true,
+    separateDebugInfo: false,
+    mapFile: false,
+    skipCookingEditorContent: false,
+    ignoreCookErrors: false,
+    ignoreLightMapErrors: false,
+    cookPartialGc: false,
+    noxge: true,
+    unattended: true,
+    utf8Output: true,
+    zenStore: false,
+    ubtArgs: "",
+    additionalBuildOptions: "",
+    additionalCookerOptions: "",
+    additionalPakOptions: "",
+    cmdline: "",
+  };
+}
+
+export function getPlatformLabel(platform: string): string {
+  switch (platform) {
+    case "Win64":
+      return "Windows (Win64)";
+    case "Linux":
+      return "Linux";
+    case "LinuxArm64":
+      return "Linux ARM64";
+    case "Mac":
+      return "macOS";
+    default:
+      return platform;
+  }
+}

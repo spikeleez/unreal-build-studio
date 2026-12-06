@@ -1,0 +1,1194 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import {
+  AppWindow,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Clock,
+  FileText,
+  Hammer,
+  Layers,
+  LogOut,
+  Play,
+  RefreshCw,
+  Settings,
+  Upload,
+  X,
+} from "lucide-react";
+import { api } from "../api/tauri";
+import type {
+  CloseBehavior,
+  ProfileAccentColor,
+  ThemeMode,
+  TrayNotificationPayload,
+  TrayProfileSummary,
+  TraySnapshot,
+} from "../types/models";
+import { getAccentMeta } from "../utils/format";
+
+function applyRootAppearance(
+  theme: ThemeMode,
+  accent: ProfileAccentColor
+) {
+  document.documentElement.setAttribute("data-theme", theme);
+  document.documentElement.setAttribute("data-accent", accent);
+}
+
+function formatDurationClock(totalSecs: number): string {
+  const s = Math.max(0, Math.floor(totalSecs));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  if (hrs > 0) {
+    return `${String(hrs).padStart(2, "0")}:${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+  }
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function formatCurrentTimeHM(): string {
+  const now = new Date();
+  return now.toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function shortStageLabel(stage: string): string {
+  const low = stage.toLowerCase();
+  if (low.includes("git")) return "Git";
+  if (low.includes("steam") || low.includes("upload")) return "Steam";
+  if (low.includes("unreal") || low.includes("build") || low.includes("cook")) {
+    return "build";
+  }
+  return stage.toLowerCase() || "execução";
+}
+
+export const TrayRadioOption: React.FC<{
+  selected: boolean;
+  label: string;
+  description: string;
+  onSelect: () => void;
+}> = ({ selected, label, description, onSelect }) => (
+  <button
+    type="button"
+    onClick={onSelect}
+    className="w-full text-left flex flex-col gap-[6px] cursor-pointer group focus:outline-none"
+  >
+    <div className="flex items-center gap-[10px]">
+      <span
+        className={`w-[18px] h-[18px] rounded-full shrink-0 flex items-center justify-center transition-all border ${
+          selected
+            ? "bg-[var(--profile-accent)] border-[var(--profile-accent)]"
+            : "bg-[var(--fill-tertiary)] border-[var(--border-control)] group-hover:border-[var(--label-secondary)]"
+        }`}
+      >
+        {selected && (
+          <span className="w-[7px] h-[7px] rounded-full bg-[var(--profile-on-accent)]" />
+        )}
+      </span>
+      <span className="text-[12px] leading-[15px] font-medium text-[var(--label-primary)]">
+        {label}
+      </span>
+    </div>
+    <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0">
+      {description}
+    </p>
+  </button>
+);
+
+export const TrayCheckboxOption: React.FC<{
+  checked: boolean;
+  label: string;
+  onToggle: () => void;
+}> = ({ checked, label, onToggle }) => (
+  <button
+    type="button"
+    onClick={onToggle}
+    className="inline-flex items-center gap-[10px] py-[4px] cursor-pointer group text-left focus:outline-none"
+  >
+    <span
+      className={`w-[16px] h-[16px] rounded-[4px] shrink-0 flex items-center justify-center border transition-all ${
+        checked
+          ? "bg-[var(--profile-accent)] border-[var(--profile-accent)] text-[var(--profile-on-accent)]"
+          : "bg-[var(--fill-tertiary)] border-[var(--border-control)] group-hover:border-[var(--label-secondary)]"
+      }`}
+    >
+      {checked && <Check className="w-[11px] h-[11px] stroke-[2.8]" />}
+    </span>
+    <span className="text-[12px] leading-[15px] text-[var(--label-primary)]">
+      {label}
+    </span>
+  </button>
+);
+
+const DialogWindowHeader: React.FC<{ onClose: () => void }> = ({ onClose }) => (
+  <div className="flex items-center justify-between px-[24px] pt-[20px] pb-[12px] shrink-0">
+    <span className="text-[10px] leading-[13px] tracking-[0.04em] uppercase text-[var(--label-secondary)]">
+      UNREAL BUILD STUDIO
+    </span>
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label="Fechar diálogo"
+      className="w-[24px] h-[24px] -mr-[6px] rounded-[6px] flex items-center justify-center text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors"
+    >
+      <X className="w-[14px] h-[14px]" />
+    </button>
+  </div>
+);
+
+export const CloseAppDialogCard: React.FC<{
+  initialChoice?: Exclude<CloseBehavior, "ask">;
+  onCancel: () => void;
+  onConfirm: (choice: "tray" | "exit", rememberChoice: boolean) => void;
+}> = ({ initialChoice = "tray", onCancel, onConfirm }) => {
+  const [choice, setChoice] = useState<"tray" | "exit">(initialChoice);
+  const [remember, setRemember] = useState(false);
+
+  return (
+    <div className="w-full max-w-[576px] bg-[var(--window-background)] border border-[var(--divider)] rounded-[16px] shadow-[var(--shadow-popover)] overflow-hidden flex flex-col">
+      <DialogWindowHeader onClose={onCancel} />
+      <div className="px-[24px] pb-[20px] flex flex-col gap-[12px]">
+        <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)] m-0">
+          O que fazer ao fechar a janela?
+        </h2>
+        <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0">
+          Você pode manter o Unreal Build Studio disponível na bandeja do Windows ou encerrar o aplicativo.
+        </p>
+
+        <div className="bg-[var(--fill-primary)] rounded-[12px] p-[16px] flex flex-col gap-[12px]">
+          <TrayRadioOption
+            selected={choice === "tray"}
+            label="Minimizar para a bandeja"
+            description="O app continua aberto em segundo plano. Builds e envios em andamento não são interrompidos."
+            onSelect={() => setChoice("tray")}
+          />
+          <div className="h-px bg-[var(--divider)]" />
+          <TrayRadioOption
+            selected={choice === "exit"}
+            label="Encerrar o aplicativo"
+            description="Fecha o app completamente e remove o ícone da bandeja."
+            onSelect={() => setChoice("exit")}
+          />
+        </div>
+
+        <TrayCheckboxOption
+          checked={remember}
+          label="Usar sempre esta escolha"
+          onToggle={() => setRemember((v) => !v)}
+        />
+
+        <p className="text-[10px] leading-[13px] text-[var(--label-secondary)] m-0">
+          Você pode alterar isso em Configurações → Bandeja do Windows. Sem marcar, eu pergunto novamente.
+        </p>
+      </div>
+
+      <div className="px-[24px] pb-[24px] flex items-center gap-[12px]">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="flex-1 h-[36px] rounded-full bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] border border-[var(--border-control)] text-[12px] leading-[15px] font-semibold text-[var(--label-primary)] cursor-pointer transition-all"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          onClick={() => onConfirm(choice, remember)}
+          className="flex-1 h-[36px] rounded-full bg-[var(--profile-accent)] hover:brightness-105 active:brightness-95 text-[12px] leading-[15px] font-semibold text-[var(--profile-on-accent)] cursor-pointer transition-all"
+        >
+          Continuar
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const CloseAppModal: React.FC<{
+  open: boolean;
+  onCancel: () => void;
+  onConfirm: (choice: "tray" | "exit", rememberChoice: boolean) => void;
+}> = ({ open, onCancel, onConfirm }) => {
+  if (!open) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-[24px]"
+      style={{ backdropFilter: "blur(6px)" }}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onCancel();
+      }}
+    >
+      <CloseAppDialogCard onCancel={onCancel} onConfirm={onConfirm} />
+    </div>
+  );
+};
+
+export const ActiveTaskExitCard: React.FC<{
+  mode: "exit" | "cancel";
+  snapshot: TraySnapshot | null;
+  elapsedSecs: number;
+  onKeepRunning: () => void;
+  onInterrupt: () => void;
+}> = ({ mode, snapshot, elapsedSecs, onKeepRunning, onInterrupt }) => {
+  const profileName = snapshot?.activeProfile?.name || "Perfil ativo";
+  const buildNum = snapshot?.activeProfile?.buildNumber ?? 1;
+  const percent = Math.max(0, Math.min(100, Math.round(snapshot?.percent ?? 0)));
+  const stage = snapshot?.stage || "Execução em andamento";
+  const steamDone = snapshot?.steamStageDone;
+  const isCancelOnly = mode === "cancel";
+  const steamNote =
+    snapshot?.activeRunMode === "zip_only"
+      ? "Publicação na Steam em andamento."
+      : steamDone
+      ? "Envio para a Steam em andamento."
+      : "A publicação na Steam ainda não começou.";
+
+  return (
+    <div className="w-full max-w-[576px] bg-[var(--window-background)] border border-[var(--divider)] rounded-[16px] shadow-[var(--shadow-popover)] overflow-hidden flex flex-col">
+      <DialogWindowHeader onClose={onKeepRunning} />
+      <div className="px-[24px] pb-[20px] flex flex-col gap-[12px]">
+        <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)] m-0">
+          {isCancelOnly
+            ? "Cancelar execução em andamento?"
+            : "Há uma build em andamento"}
+        </h2>
+        <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0">
+          {isCancelOnly
+            ? "Cancelar agora interrompe a etapa atual com segurança, mantendo o Unreal Build Studio aberto na bandeja."
+            : "Sair agora interrompe a execução. O resultado parcial não será tratado como uma build concluída."}
+        </p>
+
+        <div className="bg-[var(--fill-primary)] rounded-[12px] p-[16px] flex flex-col gap-[8px]">
+          <div className="bg-[var(--tint-yellow)] text-[var(--yellow)] rounded-[16px] h-[32px] px-[12px] inline-flex items-center w-fit min-w-[240px] text-[12px] font-semibold">
+            {shortStageLabel(stage) === "build"
+              ? `Build em execução · ${percent}%`
+              : `${stage} · ${percent}%`}
+          </div>
+          <p className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
+            {profileName} · #{buildNum}
+          </p>
+          <div className="text-[13px] leading-[16px] text-[var(--label-secondary)] flex flex-col">
+            <span>
+              {stage} · {formatDurationClock(elapsedSecs)} decorridos
+            </span>
+            <span>{steamNote}</span>
+          </div>
+        </div>
+
+        <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0">
+          {isCancelOnly
+            ? "Se preferir aguardar a conclusão, você será notificado ao término."
+            : "Para manter a tarefa rodando, continue na bandeja. Sua preferência de fechamento não ignora esta confirmação."}
+        </p>
+      </div>
+
+      <div className="px-[24px] pb-[24px] flex items-center gap-[12px]">
+        <button
+          type="button"
+          onClick={onInterrupt}
+          className="flex-1 h-[36px] rounded-full bg-[#ff4245] hover:brightness-105 active:brightness-95 text-[12px] leading-[15px] font-semibold text-white cursor-pointer transition-all"
+        >
+          {isCancelOnly ? "Cancelar execução" : "Interromper e sair"}
+        </button>
+        <button
+          type="button"
+          onClick={onKeepRunning}
+          className="flex-1 h-[36px] rounded-full bg-[var(--profile-accent)] hover:brightness-105 active:brightness-95 text-[12px] leading-[15px] font-semibold text-[var(--profile-on-accent)] cursor-pointer transition-all"
+        >
+          Continuar na bandeja
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const ActiveTaskExitModal: React.FC<{
+  open: boolean;
+  snapshot: TraySnapshot | null;
+  elapsedSecs: number;
+  onKeepRunning: () => void;
+  onInterruptAndExit: () => void;
+}> = ({ open, snapshot, elapsedSecs, onKeepRunning, onInterruptAndExit }) => {
+  if (!open) return null;
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-[24px]"
+      style={{ backdropFilter: "blur(6px)" }}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onKeepRunning();
+      }}
+    >
+      <ActiveTaskExitCard
+        mode="exit"
+        snapshot={snapshot}
+        elapsedSecs={elapsedSecs}
+        onKeepRunning={onKeepRunning}
+        onInterrupt={onInterruptAndExit}
+      />
+    </div>
+  );
+};
+
+export const ConfirmSteamUploadCard: React.FC<{
+  mode: "upload" | "full";
+  snapshot: TraySnapshot | null;
+  targetProfile?: TrayProfileSummary | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}> = ({ mode, snapshot, targetProfile, onCancel, onConfirm }) => {
+  const prof = targetProfile ?? snapshot?.activeProfile ?? null;
+  const profileName = prof?.name || "Perfil ativo";
+  const steamBranch = prof?.steamBranchLabel?.trim() || "default";
+  const buildNumber =
+    mode === "upload"
+      ? snapshot?.latestBuildNumber ?? prof?.buildNumber ?? 1
+      : prof?.buildNumber ?? 1;
+  const versionLabel =
+    mode === "upload"
+      ? snapshot?.latestBuildVersion || prof?.versionLabel || "v1.0.0"
+      : prof?.versionLabel || "v1.0.0";
+  const isPublicDefault = steamBranch.toLowerCase() === "default";
+
+  return (
+    <div className="w-full max-w-[576px] bg-[var(--window-background)] border border-[var(--divider)] rounded-[16px] shadow-[var(--shadow-popover)] overflow-hidden flex flex-col">
+      <DialogWindowHeader onClose={onCancel} />
+      <div className="px-[24px] pb-[20px] flex flex-col gap-[12px]">
+        <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)] m-0">
+          {mode === "full"
+            ? "Executar pipeline completa?"
+            : "Enviar esta build para a Steam?"}
+        </h2>
+        <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0">
+          {mode === "full"
+            ? "Confira o perfil e o destino antes de iniciar Git → Build → Steam pela bandeja."
+            : "Confira o artefato e o destino antes de iniciar a publicação pela bandeja."}
+        </p>
+
+        <div className="bg-[var(--fill-primary)] rounded-[12px] p-[16px] flex flex-col gap-[8px] text-[13px] leading-[16px]">
+          <div className="flex items-start justify-between gap-[16px]">
+            <span className="text-[var(--label-secondary)]">Perfil</span>
+            <span className="font-semibold text-[var(--label-primary)] text-right">
+              {profileName}
+            </span>
+          </div>
+          <div className="flex items-start justify-between gap-[16px]">
+            <span className="text-[var(--label-secondary)]">
+              {mode === "full" ? "Versão alvo" : "Artefato"}
+            </span>
+            <span className="font-semibold text-[var(--label-primary)] text-right">
+              Build #{buildNumber} · {versionLabel}
+            </span>
+          </div>
+          <div className="flex items-start justify-between gap-[16px]">
+            <span className="text-[var(--label-secondary)]">Branch Steam</span>
+            <span className="font-semibold text-[var(--label-primary)] text-right">
+              {steamBranch}
+            </span>
+          </div>
+        </div>
+
+        <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0">
+          {mode === "full"
+            ? "Sincroniza o código-fonte no Git, gera uma nova build Unreal e envia o pacote gerado à Steam."
+            : "Usa a configuração Steam e as credenciais salvas no perfil. Envia o artefato existente, sem recompilar."}
+        </p>
+        <p className="text-[10px] leading-[13px] text-[var(--yellow)] m-0">
+          {isPublicDefault
+            ? "Atenção: o destino desta ação é a branch default (pública) na Steam."
+            : `O destino desta ação é ${steamBranch}, não a branch pública.`}
+        </p>
+      </div>
+
+      <div className="px-[24px] pb-[24px] flex items-center gap-[12px]">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="flex-1 h-[36px] rounded-full bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] border border-[var(--border-control)] text-[12px] leading-[15px] font-semibold text-[var(--label-primary)] cursor-pointer transition-all"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          onClick={onConfirm}
+          className="flex-1 h-[36px] rounded-full bg-[var(--profile-accent)] hover:brightness-105 active:brightness-95 text-[12px] leading-[15px] font-semibold text-[var(--profile-on-accent)] cursor-pointer transition-all"
+        >
+          {mode === "full"
+            ? `Executar e enviar (${steamBranch})`
+            : `Enviar para ${steamBranch}`}
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const TrayMenuRow: React.FC<{
+  icon: React.ReactNode;
+  label: string;
+  sublabel?: string | null;
+  rightText?: string | null;
+  rightElement?: React.ReactNode;
+  danger?: boolean;
+  disabled?: boolean;
+  onClick?: () => void;
+}> = ({
+  icon,
+  label,
+  sublabel,
+  rightText,
+  rightElement,
+  danger,
+  disabled,
+  onClick,
+}) => (
+  <button
+    type="button"
+    disabled={disabled}
+    onClick={onClick}
+    className={`w-full flex items-center gap-[12px] px-[8px] py-[7px] rounded-[8px] text-left transition-colors ${
+      disabled
+        ? "opacity-40 cursor-not-allowed"
+        : "cursor-pointer hover:bg-[var(--fill-hover)] active:bg-[var(--fill-primary)]"
+    }`}
+  >
+    <span
+      className={`w-[20px] h-[20px] shrink-0 flex items-center justify-center ${
+        danger ? "text-[var(--red)]" : "text-[var(--label-secondary)]"
+      }`}
+    >
+      {icon}
+    </span>
+    <span className="flex-1 min-w-0 flex flex-col gap-[2px]">
+      <span
+        className={`text-[13px] leading-[16px] truncate ${
+          danger ? "text-[var(--red)]" : "text-[var(--label-primary)]"
+        }`}
+      >
+        {label}
+      </span>
+      {sublabel && (
+        <span className="text-[10px] leading-[13px] text-[var(--label-secondary)] truncate">
+          {sublabel}
+        </span>
+      )}
+    </span>
+    {rightText && (
+      <span className="text-[12px] leading-[15px] text-[var(--label-secondary)] shrink-0">
+        {rightText}
+      </span>
+    )}
+    {rightElement}
+  </button>
+);
+
+export const TrayPopupView: React.FC = () => {
+  const [snapshot, setSnapshot] = useState<TraySnapshot | null>(null);
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [clockHM, setClockHM] = useState<string>(formatCurrentTimeHM);
+  const [liveElapsed, setLiveElapsed] = useState<number>(0);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api.getTraySnapshot().then((snap) => {
+      if (!alive || !snap) return;
+      setSnapshot(snap);
+      setLiveElapsed(snap.elapsedSecs || 0);
+      applyRootAppearance(snap.theme, snap.accentColor);
+    });
+
+    const unsubs: Array<() => void> = [];
+    listen<TraySnapshot>("tray-snapshot-updated", (ev) => {
+      setSnapshot(ev.payload);
+      setLiveElapsed(ev.payload.elapsedSecs || 0);
+      applyRootAppearance(ev.payload.theme, ev.payload.accentColor);
+    }).then((u) => unsubs.push(u));
+
+    listen<void>("tray-opened", () => {
+      setClockHM(formatCurrentTimeHM());
+      setProfileMenuOpen(false);
+      api.getTraySnapshot().then((snap) => {
+        if (snap) {
+          setSnapshot(snap);
+          setLiveElapsed(snap.elapsedSecs || 0);
+          applyRootAppearance(snap.theme, snap.accentColor);
+        }
+      });
+    }).then((u) => unsubs.push(u));
+
+    return () => {
+      alive = false;
+      unsubs.forEach((u) => u());
+    };
+  }, []);
+
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      setClockHM(formatCurrentTimeHM());
+    }, 15000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  useEffect(() => {
+    if (!snapshot?.isRunning) return;
+    const t = window.setInterval(() => {
+      setLiveElapsed((v) => v + 1);
+    }, 1000);
+    return () => window.clearInterval(t);
+  }, [snapshot?.isRunning]);
+
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    const reportHeight = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height + 24);
+      if (h > 180) {
+        void api.resizeTrayPopup(h);
+      }
+    };
+    reportHeight();
+    const ro = new ResizeObserver(() => reportHeight());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [snapshot, profileMenuOpen]);
+
+  const prof = snapshot?.activeProfile ?? null;
+  const isRunning = Boolean(snapshot?.isRunning);
+  const isFailed = Boolean(!isRunning && snapshot?.lastError);
+  const hasProfile = Boolean(prof && snapshot?.canRunActions);
+  const accentMeta = getAccentMeta(prof?.accentColor || snapshot?.accentColor || "mint");
+  const steamBranch = prof?.steamBranchLabel || "default";
+  const latestBuildNum = snapshot?.latestBuildNumber ?? prof?.buildNumber ?? 1;
+  const latestVersion = snapshot?.latestBuildVersion ?? prof?.versionLabel ?? "v1.0.0";
+  const canSteam = Boolean(hasProfile && snapshot?.canUploadSteam);
+
+  const badgeConfig = isRunning
+    ? {
+        bg: "bg-[var(--tint-cyan)]",
+        fg: "text-[var(--cyan)]",
+        label: "Pipeline em execução",
+      }
+    : isFailed
+    ? {
+        bg: "bg-[var(--tint-red)]",
+        fg: "text-[var(--red)]",
+        label: snapshot?.lastErrorStage
+          ? `Falha na etapa de ${shortStageLabel(snapshot.lastErrorStage)}`
+          : "Falha na etapa de build",
+      }
+    : {
+        bg: "bg-[var(--tint-green)]",
+        fg: "text-[var(--green)]",
+        label: "Pronto · nenhuma tarefa ativa",
+      };
+
+  const failStage = (snapshot?.lastErrorStage || "build").toLowerCase();
+  const failTrail = failStage.includes("git")
+    ? "Git falhou → Build não iniciada → Steam não executada"
+    : failStage.includes("steam")
+    ? "Git concluído → Build gerada → Steam falhou"
+    : "Git concluído → Build falhou → Steam não executada";
+
+  return (
+    <div className="p-[12px] w-[380px] select-none bg-transparent">
+      <div
+        ref={cardRef}
+        className="w-[356px] bg-[var(--window-background)] border border-[var(--divider)] rounded-[16px] shadow-[0_12px_30px_rgba(0,0,0,0.34)] overflow-hidden flex flex-col"
+      >
+        {/* Header */}
+        <div className="p-[16px] pb-[8px] flex flex-col gap-[8px]">
+          <p className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
+            Unreal Build Studio
+          </p>
+
+          <div
+            className={`${badgeConfig.bg} ${badgeConfig.fg} h-[32px] px-[12px] rounded-full flex items-center w-fit min-w-[240px] text-[12px] leading-[15px] font-semibold`}
+          >
+            {badgeConfig.label}
+          </div>
+
+          <div className="bg-[var(--fill-primary)] rounded-[12px] p-[12px] flex flex-col gap-[4px]">
+            <div className="flex items-center gap-[8px]">
+              <span
+                className="w-[8px] h-[8px] rounded-full shrink-0"
+                style={{ backgroundColor: accentMeta.hex }}
+              />
+              <span className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] truncate">
+                {prof ? prof.name : "Nenhum perfil selecionado"}
+              </span>
+            </div>
+            <p className="text-[10px] leading-[13px] text-[var(--label-secondary)] m-0 truncate">
+              {prof
+                ? `${prof.configuration} · ${prof.engineLabel || "UE"} · ${
+                    prof.branchLabel || "HEAD"
+                  }`
+                : "Configure um projeto no painel principal"}
+            </p>
+            <p className="text-[10px] leading-[13px] text-[var(--label-secondary)] m-0 truncate">
+              {prof ? `Steam → ${steamBranch}` : "Aguardando perfil"}
+            </p>
+          </div>
+        </div>
+
+        {/* Body */}
+        <div className="px-[16px] py-[8px] flex flex-col gap-[6px]">
+          {isRunning ? (
+            <>
+              <div className="bg-[var(--fill-primary)] rounded-[12px] p-[16px] flex flex-col gap-[10px]">
+                <p className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] m-0 truncate">
+                  Build #{prof?.buildNumber ?? 1} · {snapshot?.stage || "Executando"}
+                </p>
+
+                <div className="flex items-center justify-between gap-[8px] text-[13px] leading-[16px]">
+                  <span className="text-[var(--profile-ink)] truncate">
+                    {Math.round(snapshot?.percent ?? 0)}% da etapa de{" "}
+                    {shortStageLabel(snapshot?.stage || "")}
+                  </span>
+                  <span className="text-[var(--label-secondary)] font-mono-code tabular-nums shrink-0">
+                    {formatDurationClock(liveElapsed)}
+                  </span>
+                </div>
+
+                <div className="h-[4px] w-full rounded-[2px] bg-[var(--fill-tertiary)] overflow-hidden">
+                  <div
+                    className="h-full rounded-[2px] bg-[var(--profile-accent)] transition-all duration-300"
+                    style={{
+                      width: `${Math.max(4, Math.min(100, snapshot?.percent ?? 5))}%`,
+                    }}
+                  />
+                </div>
+
+                <div className="flex flex-col gap-[6px] pt-[2px]">
+                  <div className="flex items-center gap-[8px] text-[13px] leading-[16px]">
+                    {snapshot?.gitSyncDone ? (
+                      <>
+                        <Check className="w-[15px] h-[15px] text-[var(--green)] shrink-0" />
+                        <span className="text-[var(--green)]">Git sincronizado</span>
+                      </>
+                    ) : snapshot?.stage.toLowerCase().includes("git") ? (
+                      <>
+                        <RefreshCw className="w-[15px] h-[15px] text-[var(--profile-ink)] animate-spin shrink-0" />
+                        <span className="text-[var(--profile-ink)]">
+                          Sincronizando Git
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Clock className="w-[15px] h-[15px] text-[var(--label-secondary)] shrink-0" />
+                        <span className="text-[var(--label-secondary)]">
+                          Git aguardando
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-[8px] text-[13px] leading-[16px]">
+                    {snapshot?.buildStageDone ? (
+                      <>
+                        <Check className="w-[15px] h-[15px] text-[var(--green)] shrink-0" />
+                        <span className="text-[var(--green)]">Build concluída</span>
+                      </>
+                    ) : shortStageLabel(snapshot?.stage || "") === "build" ? (
+                      <>
+                        <Hammer className="w-[15px] h-[15px] text-[var(--profile-ink)] shrink-0" />
+                        <span className="text-[var(--profile-ink)]">
+                          Build em execução
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Clock className="w-[15px] h-[15px] text-[var(--label-secondary)] shrink-0" />
+                        <span className="text-[var(--label-secondary)]">
+                          {snapshot?.activeRunMode === "steam_only" ||
+                          snapshot?.activeRunMode === "git_only"
+                            ? "Build não incluída nesta ação"
+                            : "Build aguardando"}
+                        </span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-[8px] text-[13px] leading-[16px]">
+                    {snapshot?.steamStageDone ? (
+                      <>
+                        <Check className="w-[15px] h-[15px] text-[var(--green)] shrink-0" />
+                        <span className="text-[var(--green)]">Steam publicada</span>
+                      </>
+                    ) : shortStageLabel(snapshot?.stage || "") === "Steam" ? (
+                      <>
+                        <Upload className="w-[15px] h-[15px] text-[var(--profile-ink)] shrink-0" />
+                        <span className="text-[var(--profile-ink)]">
+                          Enviando para Steam
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Clock className="w-[15px] h-[15px] text-[var(--label-secondary)] shrink-0" />
+                        <span className="text-[var(--label-secondary)]">
+                          Steam aguardando
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <p className="text-[10px] leading-[13px] text-[var(--label-secondary)] m-0 pt-[2px]">
+                Uma execução por vez. Novas ações ficam indisponíveis até a conclusão.
+              </p>
+
+              <TrayMenuRow
+                icon={<Play className="w-[16px] h-[16px]" />}
+                label="Executar pipeline completa"
+                disabled
+              />
+              <TrayMenuRow
+                icon={<RefreshCw className="w-[16px] h-[16px]" />}
+                label="Sincronizar Git / Build / Steam"
+                disabled
+              />
+              <TrayMenuRow
+                icon={<FileText className="w-[16px] h-[16px]" />}
+                label="Ver log ao vivo"
+                onClick={() => void api.showMainWindow("run")}
+              />
+              <TrayMenuRow
+                icon={<LogOut className="w-[16px] h-[16px]" />}
+                label="Cancelar execução…"
+                danger
+                onClick={() =>
+                  void api.openPromptWindow("confirm-cancel", prof?.id ?? null)
+                }
+              />
+            </>
+          ) : isFailed ? (
+            <>
+              <div className="bg-[var(--fill-primary)] rounded-[12px] p-[16px] flex flex-col gap-[8px]">
+                <p className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] m-0">
+                  Build #{latestBuildNum} não foi concluída
+                </p>
+                <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0 line-clamp-2">
+                  {snapshot?.lastError}
+                </p>
+                <p className="text-[10px] leading-[13px] text-[var(--red)] m-0">
+                  {failTrail}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={!hasProfile}
+                onClick={() =>
+                  void api.triggerTrayCommand("build", prof?.id ?? null)
+                }
+                className="w-full h-[36px] rounded-full bg-[var(--profile-accent)] hover:brightness-105 active:brightness-95 text-[12px] leading-[15px] font-semibold text-[var(--profile-on-accent)] cursor-pointer transition-all disabled:opacity-45 disabled:cursor-not-allowed mt-[2px]"
+              >
+                Tentar build novamente…
+              </button>
+
+              <TrayMenuRow
+                icon={<FileText className="w-[16px] h-[16px]" />}
+                label="Ver log da falha"
+                sublabel="Encontre o erro antes de repetir"
+                onClick={() => void api.showMainWindow("run")}
+              />
+              <TrayMenuRow
+                icon={<FileText className="w-[16px] h-[16px]" />}
+                label="Ver status e histórico"
+                onClick={() => void api.showMainWindow("history")}
+              />
+            </>
+          ) : (
+            <>
+              <span className="text-[10px] leading-[13px] font-medium tracking-[0.04em] uppercase text-[var(--label-secondary)]">
+                AÇÕES RÁPIDAS
+              </span>
+
+              <button
+                type="button"
+                disabled={!hasProfile}
+                onClick={() =>
+                  void api.openPromptWindow("confirm-full", prof?.id ?? null)
+                }
+                className="w-full h-[36px] rounded-full bg-[var(--profile-accent)] hover:brightness-105 active:brightness-95 text-[12px] leading-[15px] font-semibold text-[var(--profile-on-accent)] cursor-pointer transition-all disabled:opacity-45 disabled:cursor-not-allowed"
+              >
+                Executar pipeline completa…
+              </button>
+
+              <p className="text-[10px] leading-[13px] text-[var(--label-secondary)] m-0">
+                Git → Build → Steam · confirmar destino
+              </p>
+
+              <TrayMenuRow
+                icon={<RefreshCw className="w-[16px] h-[16px]" />}
+                label="Sincronizar Git"
+                sublabel={
+                  prof
+                    ? `${prof.branchLabel || "branch padrão"} · pull fast-forward`
+                    : "Selecione um perfil"
+                }
+                disabled={!hasProfile}
+                onClick={() =>
+                  void api.triggerTrayCommand("sync", prof?.id ?? null)
+                }
+              />
+
+              <TrayMenuRow
+                icon={<Hammer className="w-[16px] h-[16px]" />}
+                label="Executar build"
+                sublabel="Gera artefato, sem enviar à Steam"
+                disabled={!hasProfile}
+                onClick={() =>
+                  void api.triggerTrayCommand("build", prof?.id ?? null)
+                }
+              />
+
+              <TrayMenuRow
+                icon={<Upload className="w-[16px] h-[16px]" />}
+                label="Enviar para Steam…"
+                sublabel={
+                  canSteam
+                    ? `Build #${latestBuildNum} · ${latestVersion} · ${steamBranch}`
+                    : "Configure o AppID ou gere uma build primeiro"
+                }
+                disabled={!canSteam}
+                onClick={() =>
+                  void api.openPromptWindow("confirm-steam", prof?.id ?? null)
+                }
+              />
+
+              <div className="h-px bg-[var(--divider)] my-[2px]" />
+
+              <TrayMenuRow
+                icon={<FileText className="w-[16px] h-[16px]" />}
+                label="Ver status e histórico"
+                sublabel={
+                  snapshot?.latestBuildNumber
+                    ? `Última build #${snapshot.latestBuildNumber} ${
+                        snapshot.latestBuildStatus === "success"
+                          ? "concluída"
+                          : snapshot.latestBuildStatus === "failed"
+                          ? "falhou"
+                          : "cancelada"
+                      }`
+                    : "Nenhuma build registrada"
+                }
+                onClick={() => void api.showMainWindow("history")}
+              />
+
+              <TrayMenuRow
+                icon={<Layers className="w-[16px] h-[16px]" />}
+                label="Trocar perfil"
+                rightElement={
+                  profileMenuOpen ? (
+                    <ChevronDown className="w-[14px] h-[14px] text-[var(--label-secondary)] shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-[14px] h-[14px] text-[var(--label-secondary)] shrink-0" />
+                  )
+                }
+                disabled={(snapshot?.profiles?.length || 0) <= 1}
+                onClick={() => setProfileMenuOpen((v) => !v)}
+              />
+
+              {profileMenuOpen && (snapshot?.profiles?.length || 0) > 0 && (
+                <div className="bg-[var(--fill-primary)] rounded-[10px] p-[6px] flex flex-col gap-[2px] max-h-[140px] overflow-y-auto">
+                  {snapshot!.profiles.map((p) => {
+                    const active = p.id === prof?.id;
+                    const pColor = getAccentMeta(p.accentColor).hex;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => {
+                          setProfileMenuOpen(false);
+                          void api.triggerTrayCommand("switch_profile", p.id);
+                        }}
+                        className={`w-full flex items-center gap-[8px] px-[8px] py-[6px] rounded-[7px] text-left cursor-pointer transition-colors ${
+                          active
+                            ? "bg-[var(--profile-tint)]"
+                            : "hover:bg-[var(--fill-hover)]"
+                        }`}
+                      >
+                        <span
+                          className="w-[7px] h-[7px] rounded-full shrink-0"
+                          style={{ backgroundColor: pColor }}
+                        />
+                        <span className="flex-1 min-w-0">
+                          <span className="block text-[12px] leading-[15px] font-medium text-[var(--label-primary)] truncate">
+                            {p.name}
+                          </span>
+                          <span className="block text-[10px] leading-[12px] text-[var(--label-secondary)] truncate">
+                            {p.configuration} · {p.branchLabel}
+                          </span>
+                        </span>
+                        {active && (
+                          <Check className="w-[13px] h-[13px] text-[var(--profile-ink)] shrink-0" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-[16px] pt-[4px] pb-[14px] flex flex-col gap-[4px]">
+          <div className="h-px bg-[var(--divider)] mb-[4px]" />
+
+          <TrayMenuRow
+            icon={<AppWindow className="w-[16px] h-[16px]" />}
+            label="Abrir aplicativo"
+            rightText="Duplo clique"
+            onClick={() => void api.showMainWindow(null)}
+          />
+
+          <TrayMenuRow
+            icon={<Settings className="w-[16px] h-[16px]" />}
+            label="Configurações"
+            onClick={() => void api.showMainWindow("settings")}
+          />
+
+          <TrayMenuRow
+            icon={<LogOut className="w-[16px] h-[16px]" />}
+            label="Sair do aplicativo…"
+            onClick={() => {
+              if (isRunning) {
+                void api.openPromptWindow("confirm-exit-active", prof?.id ?? null);
+              } else {
+                void api.exitApplication(false);
+              }
+            }}
+          />
+
+          <div className="mt-[4px] bg-[var(--fill-primary)] rounded-[12px] px-[10px] py-[8px] flex items-center justify-between text-[10px] leading-[13px] text-[var(--label-secondary)]">
+            <span className="flex items-center gap-[8px]">
+              <ChevronUp className="w-[12px] h-[12px]" />
+              <span>Bandeja do Windows</span>
+            </span>
+            <span className="tabular-nums">{clockHM}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const TrayNotificationView: React.FC = () => {
+  const [payload, setPayload] = useState<TrayNotificationPayload | null>(null);
+  const [hovered, setHovered] = useState(false);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    api.getTrayNotification().then((p) => {
+      if (p) {
+        setPayload(p);
+        applyRootAppearance(p.theme, p.accentColor);
+      }
+    });
+    const unsubPromise = listen<TrayNotificationPayload>(
+      "tray-notification-updated",
+      (ev) => {
+        setPayload(ev.payload);
+        applyRootAppearance(ev.payload.theme, ev.payload.accentColor);
+      }
+    );
+    return () => {
+      void unsubPromise.then((u) => u());
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!payload || hovered) return;
+    const t = window.setTimeout(() => {
+      void api.hideTrayNotification();
+    }, 9000);
+    return () => window.clearTimeout(t);
+  }, [payload, hovered]);
+
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    const reportHeight = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height + 24);
+      if (h > 140) {
+        void api.resizeNotifyWindow(h);
+      }
+    };
+    reportHeight();
+    const ro = new ResizeObserver(() => reportHeight());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [payload]);
+
+  if (!payload) {
+    return <div className="w-[380px] h-[200px] bg-transparent" />;
+  }
+
+  const titleColor =
+    payload.kind === "success"
+      ? "text-[var(--green)]"
+      : payload.kind === "failed"
+      ? "text-[var(--red)]"
+      : "text-[var(--yellow)]";
+
+  return (
+    <div
+      className="p-[12px] w-[380px] select-none bg-transparent"
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+    >
+      <div
+        ref={cardRef}
+        className="w-[356px] bg-[var(--window-background)] border border-[var(--divider)] rounded-[16px] shadow-[0_12px_30px_rgba(0,0,0,0.34)] overflow-hidden flex flex-col"
+      >
+        <div className="flex items-center justify-between px-[24px] pt-[20px] pb-[10px]">
+          <span className="text-[10px] leading-[13px] tracking-[0.04em] uppercase text-[var(--label-secondary)]">
+            UNREAL BUILD STUDIO
+          </span>
+          <button
+            type="button"
+            onClick={() => void api.hideTrayNotification()}
+            aria-label="Fechar notificação"
+            className="w-[24px] h-[24px] -mr-[6px] rounded-[6px] flex items-center justify-center text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors"
+          >
+            <X className="w-[14px] h-[14px]" />
+          </button>
+        </div>
+
+        <div className="px-[24px] pb-[18px] flex flex-col gap-[8px]">
+          <p className={`text-[17px] leading-[22px] font-bold m-0 ${titleColor}`}>
+            {payload.title}
+          </p>
+          <p className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] m-0">
+            {payload.subtitle}
+          </p>
+          <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0">
+            {payload.body}
+          </p>
+        </div>
+
+        <div className="px-[24px] pb-[20px]">
+          <button
+            type="button"
+            onClick={() => {
+              void api.hideTrayNotification();
+              void api.showMainWindow(payload.screenTarget || "history");
+            }}
+            className="w-[240px] h-[36px] rounded-full bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] border border-[var(--border-control)] text-[12px] leading-[15px] font-semibold text-[var(--label-primary)] cursor-pointer transition-all"
+          >
+            Ver resultado
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const TrayPromptView: React.FC = () => {
+  const [prompt, setPrompt] = useState<{
+    kind: string;
+    profileId?: string | null;
+  } | null>(null);
+  const [snapshot, setSnapshot] = useState<TraySnapshot | null>(null);
+  const [liveElapsed, setLiveElapsed] = useState(0);
+  const cardRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    api.getTraySnapshot().then((s) => {
+      if (s) {
+        setSnapshot(s);
+        setLiveElapsed(s.elapsedSecs || 0);
+        applyRootAppearance(s.theme, s.accentColor);
+      }
+    });
+    api.getActivePrompt().then((p) => {
+      if (p) setPrompt(p);
+    });
+
+    const unsubs: Array<() => void> = [];
+    listen<TraySnapshot>("tray-snapshot-updated", (ev) => {
+      setSnapshot(ev.payload);
+      setLiveElapsed(ev.payload.elapsedSecs || 0);
+      applyRootAppearance(ev.payload.theme, ev.payload.accentColor);
+    }).then((u) => unsubs.push(u));
+
+    listen<{ kind: string; profileId?: string | null }>(
+      "tray-prompt-open",
+      (ev) => {
+        setPrompt(ev.payload);
+      }
+    ).then((u) => unsubs.push(u));
+
+    return () => unsubs.forEach((u) => u());
+  }, []);
+
+  useEffect(() => {
+    if (!snapshot?.isRunning) return;
+    const t = window.setInterval(() => setLiveElapsed((v) => v + 1), 1000);
+    return () => window.clearInterval(t);
+  }, [snapshot?.isRunning]);
+
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+    const reportHeight = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height + 28);
+      if (h > 200) {
+        void api.resizePromptWindow(h);
+      }
+    };
+    reportHeight();
+    const ro = new ResizeObserver(() => reportHeight());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [prompt, snapshot]);
+
+  if (!prompt) {
+    return <div className="w-[604px] h-[360px] bg-transparent" />;
+  }
+
+  const targetProfile =
+    snapshot?.profiles.find((p) => p.id === prompt.profileId) ??
+    snapshot?.activeProfile ??
+    null;
+
+  return (
+    <div className="p-[14px] w-[604px] select-none bg-transparent">
+      <div ref={cardRef}>
+        {(prompt.kind === "confirm-steam" || prompt.kind === "confirm-full") && (
+          <ConfirmSteamUploadCard
+            mode={prompt.kind === "confirm-full" ? "full" : "upload"}
+            snapshot={snapshot}
+            targetProfile={targetProfile}
+            onCancel={() => void api.hidePromptWindow()}
+            onConfirm={() => {
+              const action = prompt.kind === "confirm-full" ? "full" : "upload";
+              void api.hidePromptWindow();
+              void api.triggerTrayCommand(action, targetProfile?.id ?? null);
+            }}
+          />
+        )}
+
+        {(prompt.kind === "confirm-exit-active" ||
+          prompt.kind === "confirm-cancel") && (
+          <ActiveTaskExitCard
+            mode={prompt.kind === "confirm-cancel" ? "cancel" : "exit"}
+            snapshot={snapshot}
+            elapsedSecs={liveElapsed}
+            onKeepRunning={() => void api.hidePromptWindow()}
+            onInterrupt={() => {
+              void api.hidePromptWindow();
+              if (prompt.kind === "confirm-cancel") {
+                void api.triggerTrayCommand("cancel", null);
+              } else {
+                void api.exitApplication(true);
+              }
+            }}
+          />
+        )}
+      </div>
+    </div>
+  );
+};

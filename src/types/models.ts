@@ -1,0 +1,483 @@
+export type BuildConfiguration = "Development" | "Shipping" | "DebugGame" | "Test";
+
+export type GitSyncMode = "direct_safe" | "isolated_worktree";
+export type GitTargetMode = "default_branch" | "branch" | "commit";
+export type GitDirtyPolicy = "abort" | "auto_stash";
+export type MapSelectionMode = "selected" | "cook_all" | "maps_only" | "ini_default";
+export type OutputRetentionPolicy = "replace_previous" | "keep_last_n" | "keep_all";
+export type IdeKind = "rider" | "visualstudio" | "vscode" | "custom";
+export type BuildStatus = "success" | "failed" | "cancelled";
+export type ProfileAccentColor =
+  | "mint"
+  | "blue"
+  | "indigo"
+  | "purple"
+  | "pink"
+  | "orange"
+  | "yellow"
+  | "cyan";
+export type ThemeMode = "dark" | "light";
+export type UpdateChannel = "stable" | "beta";
+export type CloseBehavior = "ask" | "tray" | "exit";
+
+export interface EngineInstallation {
+  id: string;
+  name: string;
+  version: string;
+  majorVersion: number;
+  minorVersion: number;
+  patchVersion: number;
+  changelist: number;
+  branchName: string;
+  installDir: string;
+  source: "registry" | "launcher" | "custom";
+  isValid: boolean;
+}
+
+export interface IdeInstallation {
+  id: string;
+  name: string;
+  kind: IdeKind;
+  executablePath: string;
+  argsTemplate: string;
+  detected: boolean;
+}
+
+export interface UnrealTargetInfo {
+  name: string;
+  targetType: string;
+}
+
+export interface DiscoveredMap {
+  name: string;
+  packagePath: string;
+  diskPath: string;
+  pluginName: string | null;
+  isDefaultGameMap: boolean;
+  isEditorStartupMap: boolean;
+}
+
+export interface ProjectInspection {
+  uprojectPath: string;
+  projectDir: string;
+  projectName: string;
+  displayName: string;
+  engineAssociation: string;
+  hasCppSource: boolean;
+  targets: UnrealTargetInfo[];
+  maps: DiscoveredMap[];
+  iniProjectVersion: string;
+  slnPath: string | null;
+  gitRepoRoot: string | null;
+}
+
+export interface GitBranchInfo {
+  name: string;
+  fullName: string;
+  isRemote: boolean;
+  isCurrent: boolean;
+  lastCommitHash: string;
+  lastCommitShort: string;
+  lastCommitSubject: string;
+  lastCommitAuthor: string;
+  lastCommitDate: string;
+}
+
+export interface GitWorktreeInfo {
+  path: string;
+  branch: string;
+  head: string;
+  isMain: boolean;
+}
+
+export interface GitRepoStatus {
+  isGitRepo: boolean;
+  repoRoot: string;
+  remoteUrl: string | null;
+  githubOwnerRepo: string | null;
+  currentBranch: string | null;
+  currentCommit: string | null;
+  currentShortCommit: string | null;
+  defaultBranch: string;
+  isDirty: boolean;
+  dirtyFilesCount: number;
+  dirtySummary: string[];
+  ahead: number;
+  behind: number;
+  branches: GitBranchInfo[];
+  tags: string[];
+  worktrees: GitWorktreeInfo[];
+}
+
+export interface GitCommitInfo {
+  hash: string;
+  shortHash: string;
+  subject: string;
+  authorName: string;
+  authorEmail: string;
+  dateIso: string;
+  refs: string[];
+}
+
+export interface GitHubPrInfo {
+  number: number;
+  title: string;
+  headRef: string;
+  baseRef: string;
+  author: string;
+  updatedAt: string;
+  url: string;
+}
+
+export interface GitHubRepoSummary {
+  fullName: string;
+  defaultBranch: string;
+  htmlUrl: string;
+  isPrivate: boolean;
+  openPrs: GitHubPrInfo[];
+  latestReleaseTag: string | null;
+}
+
+export interface GitProfileConfig {
+  enabledInPipeline: boolean;
+  syncMode: GitSyncMode;
+  worktreePath: string;
+  targetMode: GitTargetMode;
+  targetBranch: string;
+  targetCommit: string | null;
+  autoPull: boolean;
+  dirtyPolicy: GitDirtyPolicy;
+  restoreBranchAfterBuild: boolean;
+}
+
+export interface VersionConfig {
+  major: number;
+  minor: number;
+  patch: number;
+  buildNumber: number;
+  preRelease: string;
+  autoIncrementBuild: boolean;
+  syncToDefaultGameIni: boolean;
+  versionTemplate: string;
+  steamDescTemplate: string;
+  releaseNotes?: string;
+}
+
+export interface UnrealBuildConfig {
+  enabledInPipeline: boolean;
+  platform: string;
+  configuration: BuildConfiguration;
+  targetName: string;
+  distribution: boolean;
+  buildServerAlso: boolean;
+  serverPlatform: string;
+  serverConfiguration: BuildConfiguration;
+  serverTargetName: string;
+  mapSelectionMode: MapSelectionMode;
+  selectedMaps: string[];
+  stepBuild: boolean;
+  stepCook: boolean;
+  stepStage: boolean;
+  stepPackage: boolean;
+  stepArchive: boolean;
+  pak: boolean;
+  iostore: boolean;
+  compressed: boolean;
+  makeBinaryConfig: boolean;
+  prereqs: boolean;
+  noBootstrapExe: boolean;
+  crashReporter: boolean;
+  clean: boolean;
+  incrementalCook: boolean;
+  iterativeDeploy: boolean;
+  noCleanStage: boolean;
+  fastCook: boolean;
+  noDebugInfo: boolean;
+  separateDebugInfo: boolean;
+  mapFile: boolean;
+  skipCookingEditorContent: boolean;
+  ignoreCookErrors: boolean;
+  ignoreLightMapErrors: boolean;
+  cookPartialGc: boolean;
+  noxge: boolean;
+  unattended: boolean;
+  utf8Output: boolean;
+  zenStore: boolean;
+  culturesToCook: string;
+  i18nPreset: string;
+  signPakKeyFile: string;
+  packageEncryptionKeyFile: string;
+  cmdline: string;
+  ubtArgs: string;
+  additionalBuildOptions: string;
+  additionalCookerOptions: string;
+  additionalPakOptions: string;
+}
+
+export interface OutputConfig {
+  outputRootDir: string;
+  folderNamePattern: string;
+  retentionPolicy: OutputRetentionPolicy;
+  keepLastCount: number;
+  createZip: boolean;
+  zipNamePattern: string;
+  zipOutputDir: string;
+}
+
+export interface SteamFileMapping {
+  localPath: string;
+  depotPath: string;
+  recursive: boolean;
+}
+
+export interface SteamFileProperty {
+  localPath: string;
+  attributes: string;
+}
+
+export interface SteamDepotConfig {
+  id: string;
+  enabled: boolean;
+  label: string;
+  depotId: string;
+  sourceTarget: "client" | "server" | "custom";
+  contentRootOverride: string;
+  fileMappings: SteamFileMapping[];
+  fileExclusions: string[];
+  installScript: string;
+  fileProperties: SteamFileProperty[];
+}
+
+export interface SteamConfig {
+  enabledInPipeline: boolean;
+  steamSdkPathOverride: string;
+  appId: string;
+  previewOnly: boolean;
+  setLiveBranch: string;
+  contentRoot: string;
+  buildOutputPath: string;
+  localContentServerPath: string;
+  verbose: boolean;
+  removeSteamAppIdTxt: boolean;
+  depots: SteamDepotConfig[];
+}
+
+export interface BuildProfile {
+  id: string;
+  name: string;
+  description: string;
+  profileRevision?: number;
+  accentColor?: ProfileAccentColor;
+  createdAt: string;
+  updatedAt: string;
+  uprojectPath: string;
+  engineIdOverride: string | null;
+  preferredIdeId: string | null;
+  gitConfig: GitProfileConfig;
+  versionConfig: VersionConfig;
+  unrealConfig: UnrealBuildConfig;
+  outputConfig: OutputConfig;
+  steamConfig: SteamConfig;
+}
+
+export interface ProfileSecretsStatus {
+  hasSteamUsername: boolean;
+  steamUsernameMasked: string;
+  hasSteamPassword: boolean;
+  hasPakSignPassword: boolean;
+}
+
+export interface ProfileSecretsInput {
+  steamUsername?: string | null;
+  steamPassword?: string | null;
+  pakSignPassword?: string | null;
+}
+
+export interface GlobalSecretsStatus {
+  hasGithubPat: boolean;
+}
+
+export interface SteamSdkInfo {
+  valid: boolean;
+  inputPath: string;
+  sdkRoot: string;
+  contentBuilderPath: string;
+  steamCmdPath: string;
+  scriptsPath: string;
+  outputPath: string;
+  sdkVersion: string;
+  hasCachedSession: boolean;
+  cachedAccounts: string[];
+  error: string | null;
+}
+
+export interface TrayProfileSummary {
+  id: string;
+  name: string;
+  accentColor: ProfileAccentColor;
+  configuration: BuildConfiguration;
+  engineLabel: string;
+  branchLabel: string;
+  steamBranchLabel: string;
+  buildNumber: number;
+  versionLabel: string;
+}
+
+export interface TraySnapshot {
+  theme: ThemeMode;
+  accentColor: ProfileAccentColor;
+  isRunning: boolean;
+  canRunActions: boolean;
+  canUploadSteam: boolean;
+  stage: string;
+  stageIndex: number;
+  totalStages: number;
+  percent: number;
+  elapsedSecs: number;
+  message: string;
+  lastError: string | null;
+  lastErrorStage: string | null;
+  activeProfile: TrayProfileSummary | null;
+  profiles: TrayProfileSummary[];
+  latestBuildNumber: number | null;
+  latestBuildVersion: string | null;
+  latestBuildStatus: BuildStatus | null;
+  latestBuildBranch: string | null;
+  latestBuildOutputPath: string | null;
+  gitSyncDone: boolean;
+  buildStageDone: boolean;
+  steamStageDone: boolean;
+  activeRunMode: PipelineActionMode | null;
+}
+
+export interface TrayNotificationPayload {
+  kind: "success" | "failed" | "cancelled";
+  title: string;
+  subtitle: string;
+  body: string;
+  screenTarget: string;
+  theme: ThemeMode;
+  accentColor: ProfileAccentColor;
+}
+
+export interface GlobalSettings {
+  defaultSteamSdkPath: string;
+  customEngines: string[];
+  customIdes: IdeInstallation[];
+  defaultBuildsRoot: string;
+  defaultWorktreeRoot: string;
+  activeProfileId: string | null;
+  authorDisplayName: string;
+  compactLogs: boolean;
+  autoScrollLogs: boolean;
+  maxHistoryEntries: number;
+  theme?: ThemeMode;
+  confirmBeforeExitWhileRunning?: boolean;
+  notifyOnComplete?: boolean;
+  updateChannel?: UpdateChannel;
+  closeBehavior?: CloseBehavior;
+  launchOnStartup?: boolean;
+  startInTray?: boolean;
+}
+
+export interface BuildHistoryEntry {
+  id: string;
+  profileId: string;
+  profileName: string;
+  projectName: string;
+  startedAt: string;
+  finishedAt: string;
+  durationSecs: number;
+  author: string;
+  gitBranch: string;
+  gitCommit: string;
+  gitCommitSubject: string;
+  version: string;
+  buildNumber: number;
+  engineVersion: string;
+  platform: string;
+  configuration: string;
+  outputPath: string;
+  zipPath: string | null;
+  outputSizeBytes: number;
+  steamUploaded: boolean;
+  steamAppId: string | null;
+  steamBuildId: string | null;
+  steamBranch: string | null;
+  steamPreview: boolean;
+  stagesExecuted: string[];
+  status: BuildStatus;
+  errorMessage: string | null;
+  logFilePath: string;
+  pinned?: boolean;
+  mapsUsed?: string[];
+}
+
+export interface StoredBuildFolderInfo {
+  historyId: string;
+  projectName: string;
+  version: string;
+  buildNumber: number;
+  label: string;
+  outputPath: string;
+  zipPath: string | null;
+  sizeBytes: number;
+  pinned: boolean;
+  status: BuildStatus;
+  finishedAt: string;
+}
+
+export interface DiskVolumeInfo {
+  rootPath: string;
+  freeBytes: number;
+  totalBytes: number;
+  trackedBuildsBytes: number;
+  items: StoredBuildFolderInfo[];
+}
+
+export interface ArtifactCleanupResult {
+  deletedCount: number;
+  freedBytes: number;
+  errors: string[];
+}
+
+export interface LogLineEvent {
+  runId: string;
+  timestamp: string;
+  stage: string;
+  level: "info" | "warn" | "error" | "stage" | "cmd" | "success";
+  text: string;
+}
+
+export interface PipelineProgressEvent {
+  runId: string;
+  stage: string;
+  stageIndex: number;
+  totalStages: number;
+  percent: number;
+  message: string;
+  running: boolean;
+  status?: "running" | "success" | "failed" | "cancelled";
+}
+
+export interface SteamGuardPromptEvent {
+  runId: string;
+  promptType: "code" | "mobile_confirm" | "password";
+  message: string;
+}
+
+export type PipelineActionMode =
+  | "full_pipeline"
+  | "git_only"
+  | "unreal_only"
+  | "zip_only"
+  | "steam_only"
+  | "compile_cpp"
+  | "generate_project_files"
+  | "steam_login_test";
+
+export interface VdfPreview {
+  appVdfName: string;
+  appVdfContent: string;
+  depotVdfs: [string, string][];
+}
