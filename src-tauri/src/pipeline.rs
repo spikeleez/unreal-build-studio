@@ -2,9 +2,10 @@ use crate::discovery::{
     discover_unreal_engines, inspect_steam_sdk, inspect_uproject,
 };
 use crate::git_ops::{inspect_git_repo, restore_after_build, sync_repository_for_build};
+use crate::notifications::{BuildNotification, BuildNotifier};
 use crate::models::{
     BuildHistoryEntry, BuildProfile, BuildStatus, BuildTrigger, GlobalSettings,
-    PipelineActionMode, PipelineProgressEvent, PipelineStageCompletedEvent,
+    PipelineActionMode, PipelineProgressEvent, PipelineStageCompletedEvent, WebhookTestResult,
 };
 use crate::output_mgr::{
     compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, resolve_output_dir,
@@ -72,6 +73,23 @@ pub fn execute_pipeline(
     let log_file_path = get_logs_dir(&data_dir).join(format!("{run_id}.log"));
     let sink = LogSink::new(app.clone(), run_id.clone(), &log_file_path);
 
+    let notifier = if is_build_mode(&mode) {
+        BuildNotifier::for_profile(&data_dir, &profile)
+    } else {
+        None
+    };
+    if let Some(n) = &notifier {
+        let started = BuildNotification::started(
+            &run_id,
+            &profile,
+            &format_version(&profile.version_config),
+            &settings.author_display_name,
+            settings.language.clone(),
+        )
+        .with_trigger(&trigger);
+        report_notifications(&sink, &n.notify_blocking(&started));
+    }
+
     let result = execute_inner(
         &app,
         &data_dir,
@@ -96,6 +114,10 @@ pub fn execute_pipeline(
         Ok(Some(entry)) => {
             let max_hist = settings.max_history_entries;
             let _ = append_history_entry(&data_dir, entry.clone(), max_hist);
+            if let Some(n) = &notifier {
+                let finished = BuildNotification::finished(entry, settings.language.clone());
+                report_notifications(&sink, &n.notify_blocking(&finished));
+            }
             emit_progress(
                 &app,
                 &run_id,
@@ -138,12 +160,7 @@ pub fn execute_pipeline(
             );
 
             // Record failed/cancelled build history for build/pipeline runs
-            if matches!(
-                mode,
-                PipelineActionMode::FullPipeline
-                    | PipelineActionMode::UnrealOnly
-                    | PipelineActionMode::SteamOnly
-            ) {
+            if is_build_mode(&mode) {
                 let project_name = Path::new(&profile.uproject_path)
                     .file_stem()
                     .and_then(|s| s.to_str())
@@ -193,12 +210,31 @@ pub fn execute_pipeline(
                     maps_used: profile.unreal_config.selected_maps.clone(),
                     trigger: trigger.clone(),
                 };
+                if let Some(n) = &notifier {
+                    let finished = BuildNotification::finished(&fail_entry, settings.language.clone());
+                    report_notifications(&sink, &n.notify_blocking(&finished));
+                }
                 let _ = append_history_entry(&data_dir, fail_entry, settings.max_history_entries);
             }
         }
     }
 
     result
+}
+
+fn is_build_mode(mode: &PipelineActionMode) -> bool {
+    matches!(
+        mode,
+        PipelineActionMode::FullPipeline
+            | PipelineActionMode::UnrealOnly
+            | PipelineActionMode::SteamOnly
+    )
+}
+
+fn report_notifications(sink: &LogSink, results: &[WebhookTestResult]) {
+    for res in results {
+        sink.emit("notify", if res.ok { "info" } else { "warn" }, &res.message);
+    }
 }
 
 fn emit_stage_completed(

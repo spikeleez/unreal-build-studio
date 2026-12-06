@@ -174,6 +174,27 @@ export const ForgeIconSteam: React.FC<ForgeIconProps> = ({
   </svg>
 );
 
+export const ForgeIconBell: React.FC<ForgeIconProps> = ({
+  className = "w-[20px] h-[20px]",
+}) => (
+  <svg
+    width="20"
+    height="20"
+    viewBox="0 0 20 20"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+  >
+    <path
+      d="M5 7.5C5 4.73858 7.23858 2.5 10 2.5C12.7614 2.5 15 4.73858 15 7.5V10.8333L16.6667 14.1667H3.33333L5 10.8333V7.5ZM8.33333 16.6667C8.67658 17.1726 9.30049 17.5 10 17.5C10.6995 17.5 11.3234 17.1726 11.6667 16.6667"
+      stroke="currentColor"
+      strokeWidth="1.45833"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 export const ForgeIconHistory: React.FC<ForgeIconProps> = ({
   className = "w-[20px] h-[20px]",
 }) => (
