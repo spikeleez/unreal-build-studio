@@ -96,6 +96,8 @@ import {
   ProfilesView,
 } from "./views/ProfilesAndExportView";
 import { SettingsView, type SettingsTab } from "./views/SettingsView";
+import { AutomationView } from "./views/AutomationView";
+import { useAutomationRunEvents } from "./hooks/useAutomationRunEvents";
 import {
   PatchNotesModal,
   WelcomeView,
@@ -129,6 +131,7 @@ const SCREEN_ORDER: ScreenId[] = [
   "cancelled",
   "history",
   "build_details",
+  "automation",
   "profiles",
   "export_profile",
   "user_profile",
@@ -521,6 +524,39 @@ export const App: React.FC = () => {
     };
   }, [refreshProjectAndGit, refreshDiskAndSdk, showToast]);
 
+  useAutomationRunEvents({
+    onAutomatedRunStarted: (ev) => {
+      setLogs([]);
+      setElapsedSecs(0);
+      setSteamGuardPrompt(null);
+      setLastRunError(null);
+      setLastRunErrorStage(null);
+      setLastRunActionMode(ev.mode);
+      setTrayStageTrack({
+        gitSyncDone: false,
+        buildStageDone: false,
+        steamStageDone: false,
+      });
+      setIsRunning(true);
+      showToast(
+        tx(
+          settingsRef.current?.language,
+          `Build automática iniciada: ${ev.profileName}`,
+          `Automated build started: ${ev.profileName}`
+        )
+      );
+    },
+    onDispatchFailed: (ev) => {
+      showToast(
+        tx(
+          settingsRef.current?.language,
+          `Não foi possível iniciar ${ev.profileName} pela fila: ${ev.error}`,
+          `Could not start ${ev.profileName} from the queue: ${ev.error}`
+        )
+      );
+    },
+  });
+
   // Event listeners from Rust backend
   useEffect(() => {
     const unsubs: (() => void)[] = [];
@@ -619,6 +655,7 @@ export const App: React.FC = () => {
       const curLang: AppLanguage = curSettings?.language || "pt-BR";
       const tr = (pt: string, en: string) => tx(curLang, pt, en);
       const profName =
+        ev.payload.historyEntry?.profileName ||
         refreshedActive?.name ||
         profilesRef.current.find((p) => p.id === activeId)?.name ||
         "Unreal Build Studio";
@@ -2107,6 +2144,14 @@ export const App: React.FC = () => {
                 showToast(t("Histórico de builds limpo.", "Build history cleared."));
               }}
               onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "automation" && (
+            <AutomationView
+              profiles={profiles}
+              activeProfile={activeProfile}
+              onNotify={showToast}
             />
           )}
 

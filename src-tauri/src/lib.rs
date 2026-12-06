@@ -1,4 +1,6 @@
 mod app_updater;
+mod build_queue;
+mod build_scheduler;
 mod discovery;
 mod git_ops;
 mod hooks;
@@ -8,6 +10,9 @@ mod output_mgr;
 mod pipeline;
 mod plan;
 mod preflight;
+mod queue_dispatcher;
+mod run_launcher;
+mod schedule_triggers;
 mod runner;
 mod single_instance;
 mod steam;
@@ -28,7 +33,7 @@ use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Manager, State};
 use uuid::Uuid;
 
 pub(crate) struct AppState {
@@ -656,83 +661,25 @@ async fn sync_version_ini_now(
 #[tauri::command]
 async fn start_pipeline(
     app: AppHandle,
-    state: State<'_, AppState>,
     profile: BuildProfile,
     mode: PipelineActionMode,
     existing_output_override: Option<String>,
 ) -> Result<String, String> {
-    let run_id = Uuid::new_v4().to_string();
-    let control = Arc::new(ActiveRunControl::new(run_id.clone()));
-    {
-        let mut guard = state
-            .active_run
-            .lock()
-            .map_err(|_| "Erro de sincronização de estado".to_string())?;
-        if guard.is_some() {
-            return Err(
-                "Já existe uma execução em andamento. Aguarde concluir ou cancele primeiro."
-                    .to_string(),
-            );
-        }
-        *guard = Some(Arc::clone(&control));
-    }
-
-    let data_dir = state.data_dir.clone();
-    let prepared = tauri::async_runtime::spawn_blocking(move || {
-        let saved_profile = storage::save_profile(&data_dir, profile)?;
-        let settings = storage::load_settings(&data_dir)?;
-        Ok::<(BuildProfile, GlobalSettings), String>((saved_profile, settings))
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))
-    .and_then(|inner| inner);
-
-    let (saved_profile, settings) = match prepared {
-        Ok(values) => values,
-        Err(err) => {
-            if let Ok(mut guard) = state.active_run.lock() {
-                *guard = None;
-            }
-            return Err(err);
-        }
-    };
-
-    let data_dir = state.data_dir.clone();
-    let app_clone = app.clone();
-    let run_id_clone = run_id.clone();
-
-    std::thread::spawn(move || {
-        let res = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            pipeline::execute_pipeline(
-                app_clone.clone(),
-                data_dir,
-                saved_profile,
-                settings,
+    tauri::async_runtime::spawn_blocking(move || {
+        run_launcher::launch_pipeline(
+            &app,
+            run_launcher::PipelineLaunchRequest {
+                profile,
                 mode,
                 existing_output_override,
-                control,
-            )
-        })) {
-            Ok(inner) => inner,
-            Err(_) => Err("Erro interno inesperado durante a execução da pipeline.".to_string()),
-        };
-        let state_ref = app_clone.state::<AppState>();
-        if let Ok(mut guard) = state_ref.active_run.lock() {
-            *guard = None;
-        }
-        let _ = app_clone.emit(
-            "pipeline-finished",
-            serde_json::json!({
-                "runId": run_id_clone,
-                "ok": res.is_ok(),
-                "error": res.as_ref().err(),
-                "historyEntry": res.as_ref().ok().and_then(|o| o.as_ref())
-            }),
-        );
-        app_updater::trigger_post_pipeline_download(app_clone);
-    });
-
-    Ok(run_id)
+                trigger: models::BuildTrigger::manual(),
+                persist_profile: true,
+            },
+        )
+        .map_err(run_launcher::LaunchError::into_message)
+    })
+    .await
+    .map_err(|e| format!("Erro interno: {e}"))?
 }
 
 #[tauri::command]
@@ -924,6 +871,10 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             app.manage(app_updater::AppUpdaterState::new(app.handle()));
+            let data_dir = app.state::<AppState>().data_dir.clone();
+            app.manage(queue_dispatcher::BuildQueueState::load(data_dir.clone()));
+            app.manage(build_scheduler::BuildSchedulerState::load(data_dir));
+            build_scheduler::start_scheduler(app.handle().clone());
             tray_manager::setup_tray_and_windows(app)?;
             app.state::<AppState>().start_single_instance_ipc(app.handle());
             app_updater::schedule_startup_and_periodic_checks(app.handle().clone());
@@ -977,6 +928,18 @@ pub fn run() {
             run_preflight_check,
             summarize_build_log,
             get_app_update_status,
+            queue_dispatcher::get_build_queue,
+            queue_dispatcher::enqueue_profile_builds,
+            queue_dispatcher::remove_queued_build,
+            queue_dispatcher::move_queued_build,
+            queue_dispatcher::clear_build_queue,
+            queue_dispatcher::set_build_queue_paused,
+            queue_dispatcher::set_build_queue_stop_on_failure,
+            build_scheduler::list_build_schedules,
+            build_scheduler::save_build_schedule,
+            build_scheduler::delete_build_schedule,
+            build_scheduler::set_build_schedule_enabled,
+            build_scheduler::run_build_schedule_now,
             app_updater::get_app_updater_snapshot,
             app_updater::check_app_updates,
             app_updater::download_app_update,

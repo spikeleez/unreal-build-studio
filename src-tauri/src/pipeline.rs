@@ -9,8 +9,8 @@ use crate::hooks::{HookContext, HookRunner};
 use crate::plan::PipelinePlan;
 use crate::preflight::{format_blocking_errors, run_preflight, PreflightInput};
 use crate::models::{
-    BuildHistoryEntry, BuildProfile, BuildStatus, GlobalSettings, HookStage, PipelineActionMode,
-    PipelineProgressEvent, PipelineStageCompletedEvent, PreflightStatus,
+    BuildHistoryEntry, BuildProfile, BuildStatus, BuildTrigger, GlobalSettings, HookStage,
+    PipelineActionMode, PipelineProgressEvent, PipelineStageCompletedEvent, PreflightStatus,
 };
 use crate::output_mgr::{
     compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, resolve_output_dir,
@@ -70,6 +70,7 @@ pub fn execute_pipeline(
     mode: PipelineActionMode,
     existing_output_override: Option<String>,
     control: Arc<ActiveRunControl>,
+    trigger: BuildTrigger,
 ) -> Result<Option<BuildHistoryEntry>, String> {
     let run_id = control.run_id.clone();
     let started_at = Utc::now();
@@ -91,7 +92,13 @@ pub fn execute_pipeline(
         &timer,
         &log_file_path,
         &mut artifacts,
-    );
+    )
+    .map(|entry| {
+        entry.map(|mut e| {
+            e.trigger = trigger.clone();
+            e
+        })
+    });
 
     match &result {
         Ok(Some(entry)) => {
@@ -204,6 +211,7 @@ pub fn execute_pipeline(
                     log_file_path: log_file_path.to_string_lossy().to_string(),
                     pinned: false,
                     maps_used: profile.unreal_config.selected_maps.clone(),
+                    trigger: trigger.clone(),
                 };
                 let _ = append_history_entry(&data_dir, fail_entry, settings.max_history_entries);
             }
@@ -926,6 +934,7 @@ fn execute_inner(
         log_file_path: log_file_path.to_string_lossy().to_string(),
         pinned: false,
         maps_used: profile.unreal_config.selected_maps.clone(),
+        trigger: BuildTrigger::default(),
     };
 
     Ok(Some(entry))
