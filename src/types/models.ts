@@ -270,6 +270,38 @@ export interface SteamConfig {
   depots: SteamDepotConfig[];
 }
 
+export type WebhookProvider = "discord" | "slack" | "generic_json";
+
+export interface WebhookTarget {
+  id: string;
+  label: string;
+  provider: WebhookProvider;
+  enabled: boolean;
+  notifyOnStart: boolean;
+  notifyOnSuccess: boolean;
+  notifyOnFailure: boolean;
+  notifyOnCancel: boolean;
+  mention: string;
+}
+
+export interface NotificationConfig {
+  enabledInPipeline: boolean;
+  targets: WebhookTarget[];
+}
+
+export interface WebhookSecretStatus {
+  targetId: string;
+  hasUrl: boolean;
+  maskedUrl: string;
+}
+
+export interface WebhookTestResult {
+  targetId: string;
+  ok: boolean;
+  statusCode: number | null;
+  message: string;
+}
+
 export interface BuildProfile {
   id: string;
   name: string;
@@ -288,6 +320,7 @@ export interface BuildProfile {
   unrealConfig: UnrealBuildConfig;
   outputConfig: OutputConfig;
   steamConfig: SteamConfig;
+  notificationConfig: NotificationConfig;
 }
 
 export interface ProfileSecretsStatus {

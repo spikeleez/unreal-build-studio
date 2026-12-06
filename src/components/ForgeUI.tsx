@@ -9,6 +9,7 @@ import {
   TAB_SPRING,
 } from "./MotionPrimitives";
 import {
+  ForgeIconBell,
   ForgeIconCode,
   ForgeIconCollapse,
   ForgeIconEngine,
@@ -47,6 +48,7 @@ export type ScreenId =
   | "steam"
   | "depots"
   | "steam_guard"
+  | "notifications"
   | "review"
   | "run"
   | "failure"
@@ -486,6 +488,7 @@ const PRIMARY_NAV: NavEntry[] = [
   { id: "unreal", pt: "Unreal Engine", en: "Unreal Engine", icon: ForgeIconEngine },
   { id: "output", pt: "Saída e arquivos", en: "Output & files", icon: ForgeIconFolder },
   { id: "steam", pt: "Steam", en: "Steam", icon: ForgeIconSteam },
+  { id: "notifications", pt: "Notificações", en: "Notifications", icon: ForgeIconBell },
   { id: "history", pt: "Histórico", en: "History", icon: ForgeIconHistory },
 ];
 
