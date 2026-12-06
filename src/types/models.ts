@@ -541,6 +541,7 @@ export interface AppUpdaterSnapshot {
   message: string | null;
   lastCheckedAt: string | null;
   isPrerelease: boolean;
+  isHotfix?: boolean;
 }
 
 export interface BuildHistoryEntry {
@@ -654,10 +655,13 @@ export interface PipelineStageCompletedEvent {
   message: string;
 }
 
+export type ReleaseKind = "release" | "hotfix";
+
 export interface ReleasePatchNotes {
   version: string;
   title: string;
   publishedAt: string | null;
   markdown: string;
   source: "github" | "bundled" | string;
+  kind?: ReleaseKind;
 }

@@ -892,6 +892,16 @@ pub struct ReleasePatchNotes {
     pub published_at: Option<String>,
     pub markdown: String,
     pub source: String,
+    #[serde(default)]
+    pub kind: ReleaseKind,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ReleaseKind {
+    #[default]
+    Release,
+    Hotfix,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

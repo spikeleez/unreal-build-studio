@@ -2,6 +2,8 @@
 
 Todas as mudanças notáveis do **Unreal Build Studio** são documentadas neste arquivo em formato Markdown (`.md`) e lidas automaticamente pelo workflow de Release e pela janela de **Novidades da Versão (Patch Notes)** do aplicativo.
 
+Seções marcadas como **Hotfix** são correções pequenas publicadas sem uma release grande (veja "Releases e Hotfixes" no README). Correções que ainda vão entrar no próximo hotfix ficam em `## [Hotfix pendente]`, logo abaixo desta linha, até rodar `npm run hotfix`.
+
 ---
 
 ## [v2.0.0] — Fila e Agendamentos, Webhooks, Hooks de Pipeline e Verificação Pré-voo

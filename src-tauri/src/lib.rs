@@ -1,6 +1,7 @@
 mod app_updater;
 mod build_queue;
 mod build_scheduler;
+mod changelog;
 mod discovery;
 mod git_ops;
 mod hooks;
@@ -1013,6 +1014,7 @@ pub fn run() {
             app_updater::download_app_update,
             app_updater::install_pending_update,
             app_updater::get_release_patch_notes,
+            app_updater::list_hotfix_patch_notes,
             tray_manager::sync_tray_snapshot,
             tray_manager::get_tray_snapshot,
             tray_manager::show_main_window,
