@@ -1,0 +1,350 @@
+use crate::discovery::{discover_unreal_engines, inspect_steam_sdk, inspect_uproject};
+use crate::git_ops::inspect_git_repo;
+use crate::models::{
+    BuildProfile, GitDirtyPolicy, GitSyncMode, GlobalSettings, PipelineActionMode,
+    PreflightCheck, PreflightReport, PreflightStatus, ProfileSecrets,
+};
+use crate::output_mgr::get_volume_space;
+use crate::plan::PipelinePlan;
+use crate::unreal::{check_engine_version_warning, resolve_engine_for_project};
+use std::path::{Path, PathBuf};
+
+const LOW_DISK_WARN_BYTES: u64 = 30 * 1024 * 1024 * 1024;
+const LOW_DISK_ERROR_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+
+pub struct PreflightInput<'a> {
+    pub profile: &'a BuildProfile,
+    pub settings: &'a GlobalSettings,
+    pub mode: &'a PipelineActionMode,
+    pub secrets: &'a ProfileSecrets,
+    pub existing_output_override: Option<&'a str>,
+}
+
+#[derive(Default)]
+struct ReportBuilder {
+    checks: Vec<PreflightCheck>,
+}
+
+impl ReportBuilder {
+    fn push(&mut self, id: &str, category: &str, status: PreflightStatus, title: &str, detail: impl Into<String>) {
+        self.checks.push(PreflightCheck {
+            id: id.to_string(),
+            category: category.to_string(),
+            status,
+            title: title.to_string(),
+            detail: detail.into(),
+        });
+    }
+
+    fn ok(&mut self, id: &str, category: &str, title: &str, detail: impl Into<String>) {
+        self.push(id, category, PreflightStatus::Ok, title, detail);
+    }
+
+    fn warn(&mut self, id: &str, category: &str, title: &str, detail: impl Into<String>) {
+        self.push(id, category, PreflightStatus::Warn, title, detail);
+    }
+
+    fn error(&mut self, id: &str, category: &str, title: &str, detail: impl Into<String>) {
+        self.push(id, category, PreflightStatus::Error, title, detail);
+    }
+
+    fn finish(self) -> PreflightReport {
+        let has_errors = self.checks.iter().any(|c| c.status == PreflightStatus::Error);
+        let warning_count = self
+            .checks
+            .iter()
+            .filter(|c| c.status == PreflightStatus::Warn)
+            .count();
+        PreflightReport {
+            checks: self.checks,
+            has_errors,
+            warning_count,
+        }
+    }
+}
+
+pub fn run_preflight(input: &PreflightInput) -> PreflightReport {
+    let mut report = ReportBuilder::default();
+    let plan = PipelinePlan::for_mode(input.mode, input.profile);
+
+    match input.mode {
+        PipelineActionMode::SteamLoginTest => {
+            check_steam_credentials(input, &mut report);
+            return report.finish();
+        }
+        PipelineActionMode::CompileCpp | PipelineActionMode::GenerateProjectFiles => {
+            if check_project(input.profile, &mut report).is_some() {
+                check_engine(input, &mut report);
+            }
+            return report.finish();
+        }
+        _ => {}
+    }
+
+    let project_dir = if plan.needs_project() {
+        check_project(input.profile, &mut report)
+    } else {
+        None
+    };
+
+    if plan.run_git {
+        if let Some(dir) = project_dir.as_deref() {
+            check_git(input.profile, dir, &mut report);
+        }
+    }
+    if plan.run_unreal && project_dir.is_some() {
+        check_engine(input, &mut report);
+        check_disk_space(input.profile, &mut report);
+    }
+    if plan.run_steam {
+        check_steam(input, plan.run_unreal, &mut report);
+    }
+    check_hooks(input.profile, &mut report);
+
+    report.finish()
+}
+
+fn check_project(profile: &BuildProfile, report: &mut ReportBuilder) -> Option<PathBuf> {
+    let path = profile.uproject_path.trim();
+    if path.is_empty() || !Path::new(path).is_file() {
+        report.error(
+            "project.uproject",
+            "project",
+            "Projeto .uproject",
+            "Arquivo .uproject não selecionado ou não encontrado neste perfil.",
+        );
+        return None;
+    }
+    match inspect_uproject(path) {
+        Ok(insp) => {
+            report.ok(
+                "project.uproject",
+                "project",
+                "Projeto .uproject",
+                format!("{} ({} mapas)", insp.display_name, insp.maps.len()),
+            );
+            Some(PathBuf::from(insp.project_dir))
+        }
+        Err(e) => {
+            report.error("project.uproject", "project", "Projeto .uproject", e);
+            None
+        }
+    }
+}
+
+fn check_engine(input: &PreflightInput, report: &mut ReportBuilder) {
+    let association = inspect_uproject(&input.profile.uproject_path)
+        .map(|i| i.engine_association)
+        .unwrap_or_default();
+    let engines = discover_unreal_engines(&input.settings.custom_engines);
+    match resolve_engine_for_project(&engines, input.profile.engine_id_override.as_deref(), &association) {
+        Some(engine) => {
+            let run_uat = Path::new(&engine.install_dir)
+                .join("Engine")
+                .join("Build")
+                .join("BatchFiles")
+                .join("RunUAT.bat");
+            if !run_uat.is_file() {
+                report.error(
+                    "unreal.engine",
+                    "unreal",
+                    "Unreal Engine",
+                    format!("RunUAT.bat não encontrado em {}", run_uat.display()),
+                );
+                return;
+            }
+            match check_engine_version_warning(engine, &association) {
+                Some(warning) => report.warn("unreal.engine", "unreal", "Unreal Engine", warning),
+                None => report.ok(
+                    "unreal.engine",
+                    "unreal",
+                    "Unreal Engine",
+                    format!("{} ({})", engine.name, engine.install_dir),
+                ),
+            }
+        }
+        None => report.error(
+            "unreal.engine",
+            "unreal",
+            "Unreal Engine",
+            "Nenhuma instalação da Unreal Engine encontrada. Adicione nas Configurações.",
+        ),
+    }
+}
+
+fn check_disk_space(profile: &BuildProfile, report: &mut ReportBuilder) {
+    let root = profile.output_config.output_root_dir.trim();
+    if root.is_empty() {
+        return;
+    }
+    let (free, total) = get_volume_space(Path::new(root));
+    if total == 0 {
+        return;
+    }
+    let free_gb = free as f64 / (1024.0 * 1024.0 * 1024.0);
+    let detail = format!("{free_gb:.1} GB livres no disco de saída ({root})");
+    if free < LOW_DISK_ERROR_BYTES {
+        report.warn("output.disk", "output", "Espaço em disco", format!("{detail}. Muito pouco espaço; a build provavelmente vai falhar."));
+    } else if free < LOW_DISK_WARN_BYTES {
+        report.warn("output.disk", "output", "Espaço em disco", format!("{detail}. Considere liberar espaço."));
+    } else {
+        report.ok("output.disk", "output", "Espaço em disco", detail);
+    }
+}
+
+fn check_git(profile: &BuildProfile, project_dir: &Path, report: &mut ReportBuilder) {
+    let status = match inspect_git_repo(project_dir) {
+        Ok(s) if s.is_git_repo => s,
+        Ok(_) => {
+            report.error("git.repo", "git", "Repositório Git", "O projeto não está dentro de um repositório Git.");
+            return;
+        }
+        Err(e) => {
+            report.error("git.repo", "git", "Repositório Git", e);
+            return;
+        }
+    };
+
+    let cfg = &profile.git_config;
+    let blocks_on_dirty = cfg.sync_mode == GitSyncMode::DirectSafe && cfg.dirty_policy == GitDirtyPolicy::Abort;
+    if status.is_dirty && blocks_on_dirty {
+        report.error(
+            "git.dirty",
+            "git",
+            "Working tree",
+            format!(
+                "{} arquivo(s) modificado(s). Faça commit/stash, ative 'Auto-Stash' ou use 'Git Worktree Isolada'.",
+                status.dirty_files_count
+            ),
+        );
+    } else if status.is_dirty {
+        report.warn(
+            "git.dirty",
+            "git",
+            "Working tree",
+            format!("{} arquivo(s) modificado(s); serão preservados.", status.dirty_files_count),
+        );
+    } else {
+        report.ok(
+            "git.repo",
+            "git",
+            "Repositório Git",
+            status.current_branch.unwrap_or_else(|| status.default_branch.clone()),
+        );
+    }
+
+    if cfg.tag_on_success && cfg.tag_pattern.trim().is_empty() {
+        report.warn("git.tag", "git", "Tag automática", "Padrão de tag vazio; a tag não será criada.");
+    }
+}
+
+fn steam_sdk_path(input: &PreflightInput) -> String {
+    let override_path = input.profile.steam_config.steam_sdk_path_override.trim();
+    if override_path.is_empty() {
+        input.settings.default_steam_sdk_path.clone()
+    } else {
+        override_path.to_string()
+    }
+}
+
+fn check_steam_credentials(input: &PreflightInput, report: &mut ReportBuilder) -> bool {
+    let sdk = inspect_steam_sdk(&steam_sdk_path(input));
+    if !sdk.valid {
+        report.error(
+            "steam.sdk",
+            "steam",
+            "Steamworks SDK",
+            sdk.error.unwrap_or_else(|| "Steamworks SDK inválido.".to_string()),
+        );
+        return false;
+    }
+    report.ok("steam.sdk", "steam", "Steamworks SDK", sdk.sdk_root.clone());
+
+    let username = input.secrets.steam_username.trim();
+    if username.is_empty() {
+        report.error("steam.credentials", "steam", "Credenciais Steam", "Steam Username não configurado no cofre deste perfil.");
+        return false;
+    }
+    if input.secrets.steam_password.is_empty() && !sdk.has_cached_session {
+        report.warn(
+            "steam.credentials",
+            "steam",
+            "Credenciais Steam",
+            "Sem senha salva e sem sessão em cache: o steamcmd vai pedir a senha durante o upload.",
+        );
+    } else {
+        report.ok("steam.credentials", "steam", "Credenciais Steam", format!("Conta {username}"));
+    }
+    true
+}
+
+fn check_steam(input: &PreflightInput, will_build: bool, report: &mut ReportBuilder) {
+    check_steam_credentials(input, report);
+
+    let cfg = &input.profile.steam_config;
+    if cfg.app_id.trim().is_empty() {
+        report.error("steam.app", "steam", "Steam App ID", "Steam App ID não configurado.");
+    } else {
+        report.ok("steam.app", "steam", "Steam App ID", cfg.app_id.trim());
+    }
+
+    let enabled: Vec<_> = cfg.depots.iter().filter(|d| d.enabled).collect();
+    if enabled.is_empty() {
+        report.error("steam.depots", "steam", "Depots", "Nenhum Depot habilitado para upload.");
+        return;
+    }
+    let missing: Vec<&str> = enabled
+        .iter()
+        .filter(|d| d.depot_id.trim().is_empty())
+        .map(|d| d.label.as_str())
+        .collect();
+    if missing.is_empty() {
+        report.ok("steam.depots", "steam", "Depots", format!("{} depot(s) habilitado(s)", enabled.len()));
+    } else {
+        report.error("steam.depots", "steam", "Depots", format!("Sem Depot ID: {}", missing.join(", ")));
+    }
+
+    if !will_build {
+        match input.existing_output_override.map(str::trim).filter(|p| !p.is_empty()) {
+            Some(dir) if Path::new(dir).is_dir() => {
+                report.ok("steam.content", "steam", "Conteúdo para upload", dir)
+            }
+            Some(dir) => report.error(
+                "steam.content",
+                "steam",
+                "Conteúdo para upload",
+                format!("A pasta da build não existe: {dir}"),
+            ),
+            None if cfg.content_root.trim().is_empty() => report.warn(
+                "steam.content",
+                "steam",
+                "Conteúdo para upload",
+                "Nenhuma pasta de build selecionada; será usada a saída calculada do perfil.",
+            ),
+            None => {}
+        }
+    }
+}
+
+fn check_hooks(profile: &BuildProfile, report: &mut ReportBuilder) {
+    let enabled: Vec<_> = profile.automation.hooks.iter().filter(|h| h.enabled).collect();
+    if enabled.is_empty() {
+        return;
+    }
+    let empty = enabled.iter().filter(|h| h.command.trim().is_empty()).count();
+    if empty > 0 {
+        report.warn("hooks", "automation", "Hooks", format!("{empty} hook(s) sem comando serão ignorados."));
+    } else {
+        report.ok("hooks", "automation", "Hooks", format!("{} hook(s) ativo(s)", enabled.len()));
+    }
+}
+
+pub fn format_blocking_errors(report: &PreflightReport) -> String {
+    report
+        .checks
+        .iter()
+        .filter(|c| c.status == PreflightStatus::Error)
+        .map(|c| format!("{}: {}", c.title, c.detail))
+        .collect::<Vec<_>>()
+        .join(" | ")
+}

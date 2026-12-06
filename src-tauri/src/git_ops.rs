@@ -154,6 +154,7 @@ fn base64_encode(bytes: &[u8]) -> String {
 
 fn git_cmd_with_pat(repo_dir: &Path, pat: Option<&str>, remote_url: Option<&str>) -> Command {
     let mut cmd = git_cmd(repo_dir);
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
     if let (Some(token), Some(url)) = (pat, remote_url) {
         let trimmed = token.trim();
         if !trimmed.is_empty() && url.to_lowercase().contains("github.com") && url.starts_with("http")
@@ -1150,6 +1151,92 @@ where
             })
         }
     }
+}
+
+pub fn run_post_sync_steps<F>(
+    checkout_dir: &Path,
+    config: &GitProfileConfig,
+    pat: Option<&str>,
+    mut log: F,
+) -> Result<(), String>
+where
+    F: FnMut(&str, &str),
+{
+    if !config.update_submodules && !config.lfs_pull {
+        return Ok(());
+    }
+    let repo_dir = get_git_repo_root(checkout_dir).unwrap_or_else(|| checkout_dir.to_path_buf());
+    let remote = get_primary_remote(&repo_dir).unwrap_or_else(|| "origin".to_string());
+    let remote_url = run_git_readonly_capture(&repo_dir, &["remote", "get-url", &remote]).ok();
+
+    if config.update_submodules {
+        log("info", "Atualizando submódulos (git submodule update --init --recursive)...");
+        run_git_cmd_capture(
+            git_cmd_with_pat(&repo_dir, pat, remote_url.as_deref()),
+            &["submodule", "update", "--init", "--recursive"],
+        )
+        .map_err(|e| format!("Falha atualizando submódulos: {e}"))?;
+    }
+    if config.lfs_pull {
+        log("info", "Baixando arquivos Git LFS (git lfs pull)...");
+        run_git_cmd_capture(
+            git_cmd_with_pat(&repo_dir, pat, remote_url.as_deref()),
+            &["lfs", "pull"],
+        )
+        .map_err(|e| format!("Falha no git lfs pull (o Git LFS está instalado?): {e}"))?;
+    }
+    Ok(())
+}
+
+pub fn sanitize_tag_name(raw: &str) -> String {
+    let mut tag: String = raw
+        .trim()
+        .chars()
+        .map(|c| match c {
+            ' ' | '~' | '^' | ':' | '?' | '*' | '[' | '\\' => '-',
+            _ => c,
+        })
+        .collect();
+    while tag.contains("..") {
+        tag = tag.replace("..", ".");
+    }
+    tag.trim_matches(|c| c == '.' || c == '/' || c == '-').to_string()
+}
+
+pub fn create_build_tag<F>(
+    checkout_dir: &Path,
+    tag_name: &str,
+    commit: &str,
+    message: &str,
+    push: bool,
+    pat: Option<&str>,
+    mut log: F,
+) -> Result<(), String>
+where
+    F: FnMut(&str, &str),
+{
+    let tag = sanitize_tag_name(tag_name);
+    if tag.is_empty() {
+        return Err("Nome de tag vazio após aplicar o padrão.".to_string());
+    }
+    let repo_dir = get_git_repo_root(checkout_dir).unwrap_or_else(|| checkout_dir.to_path_buf());
+    if ref_exists(&repo_dir, &format!("refs/tags/{tag}")) {
+        log("warn", &format!("A tag '{tag}' já existe; nenhuma tag nova foi criada."));
+        return Ok(());
+    }
+    let target = if commit.trim().is_empty() { "HEAD" } else { commit.trim() };
+    run_git_capture(&repo_dir, &["tag", "-a", &tag, target, "-m", message])
+        .map_err(|e| format!("Falha criando tag '{tag}': {e}"))?;
+    log("success", &format!("Tag '{tag}' criada em {target}."));
+
+    if push {
+        let remote = get_primary_remote(&repo_dir).unwrap_or_else(|| "origin".to_string());
+        let remote_url = run_git_readonly_capture(&repo_dir, &["remote", "get-url", &remote]).ok();
+        run_git_cmd_capture(git_cmd_with_pat(&repo_dir, pat, remote_url.as_deref()), &["push", &remote, &format!("refs/tags/{tag}")])
+            .map_err(|e| format!("Tag criada, mas o push para {remote} falhou: {e}"))?;
+        log("success", &format!("Tag '{tag}' enviada para {remote}."));
+    }
+    Ok(())
 }
 
 impl SyncedWorkspace {

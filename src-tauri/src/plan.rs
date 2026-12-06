@@ -1,0 +1,50 @@
+use crate::models::{BuildProfile, PipelineActionMode};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PipelinePlan {
+    pub run_git: bool,
+    pub run_unreal: bool,
+    pub run_zip: bool,
+    pub run_steam: bool,
+}
+
+impl PipelinePlan {
+    pub fn for_mode(mode: &PipelineActionMode, profile: &BuildProfile) -> Self {
+        let full = *mode == PipelineActionMode::FullPipeline;
+        let run_git = match mode {
+            PipelineActionMode::FullPipeline => profile.git_config.enabled_in_pipeline,
+            PipelineActionMode::GitOnly => true,
+            _ => false,
+        };
+        let run_unreal = match mode {
+            PipelineActionMode::FullPipeline => profile.unreal_config.enabled_in_pipeline,
+            PipelineActionMode::UnrealOnly => true,
+            _ => false,
+        };
+        let run_zip = (full && profile.output_config.create_zip && run_unreal)
+            || *mode == PipelineActionMode::ZipOnly;
+        let run_steam = match mode {
+            PipelineActionMode::FullPipeline => profile.steam_config.enabled_in_pipeline,
+            PipelineActionMode::SteamOnly => true,
+            _ => false,
+        };
+        Self {
+            run_git,
+            run_unreal,
+            run_zip,
+            run_steam,
+        }
+    }
+
+    pub fn total_stages(&self) -> usize {
+        [self.run_git, self.run_unreal, self.run_zip, self.run_steam]
+            .iter()
+            .filter(|&&b| b)
+            .count()
+            .max(1)
+    }
+
+    pub fn needs_project(&self) -> bool {
+        self.run_git || self.run_unreal || self.run_zip || self.run_steam
+    }
+}

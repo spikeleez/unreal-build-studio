@@ -90,6 +90,7 @@ pub struct ActiveRunControl {
     #[cfg(windows)]
     pub active_job: Arc<Mutex<Option<Arc<JobGuard>>>>,
     pub pty_writer: Arc<Mutex<Option<Box<dyn Write + Send>>>>,
+    environment: Mutex<Vec<(String, String)>>,
 }
 
 impl ActiveRunControl {
@@ -101,7 +102,21 @@ impl ActiveRunControl {
             #[cfg(windows)]
             active_job: Arc::new(Mutex::new(None)),
             pty_writer: Arc::new(Mutex::new(None)),
+            environment: Mutex::new(Vec::new()),
         }
+    }
+
+    pub fn set_environment(&self, vars: Vec<(String, String)>) {
+        if let Ok(mut guard) = self.environment.lock() {
+            *guard = vars;
+        }
+    }
+
+    pub fn environment(&self) -> Vec<(String, String)> {
+        self.environment
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default()
     }
 
     pub fn cancel(&self) {
@@ -219,6 +234,17 @@ pub fn run_streaming_cmd_line(
     sink: &LogSink,
     control: &ActiveRunControl,
 ) -> Result<i32, String> {
+    run_streaming_cmd_line_with_env(cmd_line, working_dir, stage, sink, control, &[])
+}
+
+pub fn run_streaming_cmd_line_with_env(
+    cmd_line: &str,
+    working_dir: Option<&Path>,
+    stage: &str,
+    sink: &LogSink,
+    control: &ActiveRunControl,
+    extra_env: &[(String, String)],
+) -> Result<i32, String> {
     if control.cancelled.load(Ordering::SeqCst) {
         return Err("Execução cancelada pelo usuário.".to_string());
     }
@@ -234,6 +260,8 @@ pub fn run_streaming_cmd_line(
     if let Some(dir) = working_dir {
         cmd.current_dir(dir);
     }
+    cmd.envs(control.environment());
+    cmd.envs(extra_env.iter().cloned());
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
 
     let mut child = cmd
@@ -418,6 +446,9 @@ where
 
     let mut cmd = CommandBuilder::new(exe_path);
     cmd.cwd(working_dir);
+    for (key, value) in control.environment() {
+        cmd.env(key, value);
+    }
     for a in args {
         cmd.arg(a);
     }

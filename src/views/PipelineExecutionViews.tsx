@@ -9,6 +9,7 @@ import type {
   EngineInstallation,
   GitRepoStatus,
   LogLineEvent,
+  PipelineActionMode,
   PipelineProgressEvent,
   ProjectInspection,
   SteamSdkInfo,
@@ -36,6 +37,7 @@ import {
   resolveTargetBranchDisplay,
   resolveTargetCommitDisplay,
 } from "../utils/format";
+import { PreflightPanel } from "../components/PreflightPanel";
 
 export type ReviewScope = "full" | "build" | "upload";
 
@@ -72,6 +74,7 @@ export const ReviewView: React.FC<{
 }) => {
   const { t, lang } = useI18n();
   const [confirmUpload, setConfirmUpload] = useState(true);
+  const [preflightBlocked, setPreflightBlocked] = useState(false);
   const activeEngine = resolveEngineForProfile(
     profile,
     engines,
@@ -96,10 +99,12 @@ export const ReviewView: React.FC<{
     (Boolean(sdkInfo?.valid) &&
       Boolean(profile.steamConfig.appId.trim()) &&
       enabledDepots.length > 0);
-  const hasSpace = !diskInfo || diskInfo.freeBytes > 5 * 1024 ** 3;
+  const preflightMode: PipelineActionMode =
+    scope === "build" ? "unreal_only" : scope === "upload" ? "steam_only" : "full_pipeline";
   const canStart =
     (scope === "upload" ? Boolean(effectiveUploadPath) && confirmUpload : hasUproject && hasEngine) &&
-    hasSteamReady;
+    hasSteamReady &&
+    !preflightBlocked;
 
   const heroTitle =
     scope === "build"
@@ -366,46 +371,12 @@ export const ReviewView: React.FC<{
               : t("Verificações antes de executar", "Pre-flight checks")}
           </h3>
 
-          <div className="flex flex-wrap items-center gap-[8px]">
-            {scope !== "upload" && (
-              <>
-                <ForgeStatusBadge tone={hasUproject ? "green" : "red"}>
-                  {hasUproject
-                    ? t("✓ Projeto .uproject válido", "✓ Valid .uproject")
-                    : t("✕ Projeto ausente", "✕ Missing project")}
-                </ForgeStatusBadge>
-                <ForgeStatusBadge tone={hasEngine ? "green" : "red"}>
-                  {hasEngine
-                    ? t(
-                        `✓ UE ${activeEngine?.version} compatível`,
-                        `✓ UE ${activeEngine?.version} ready`
-                      )
-                    : t("✕ Unreal Engine não encontrada", "✕ Unreal Engine not found")}
-                </ForgeStatusBadge>
-                <ForgeStatusBadge tone={gitStatus?.isGitRepo ? "green" : "yellow"}>
-                  {gitStatus?.isGitRepo
-                    ? t("✓ Repositório Git acessível", "✓ Git repository accessible")
-                    : t("! Sem repositório Git (build local)", "! No Git repository (local build)")}
-                </ForgeStatusBadge>
-                <ForgeStatusBadge tone={hasSpace ? "green" : "yellow"}>
-                  {hasSpace
-                    ? t("✓ Espaço disponível", "✓ Disk space available")
-                    : t("! Pouco espaço livre", "! Low free disk space")}
-                </ForgeStatusBadge>
-              </>
-            )}
-
-            {scope !== "build" && profile.steamConfig.enabledInPipeline && (
-              <ForgeStatusBadge tone={hasSteamReady ? "green" : "red"}>
-                {hasSteamReady
-                  ? t("✓ Steam SDK e Depots prontos", "✓ Steam SDK and Depots ready")
-                  : t(
-                      "✕ Configure SDK Steam, AppID e Depots",
-                      "✕ Configure Steam SDK, AppID & Depots"
-                    )}
-              </ForgeStatusBadge>
-            )}
-          </div>
+          <PreflightPanel
+            profile={profile}
+            mode={preflightMode}
+            uploadPath={scope === "upload" ? effectiveUploadPath || null : null}
+            onReport={(report) => setPreflightBlocked(Boolean(report?.hasErrors))}
+          />
 
           {scope === "upload" && (
             <ForgeCheckbox

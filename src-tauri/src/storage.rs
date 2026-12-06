@@ -1,5 +1,5 @@
 use crate::models::{
-    AppLanguage, BuildConfiguration, BuildHistoryEntry, BuildProfile, CloseBehavior,
+    AppLanguage, AutomationConfig, BuildConfiguration, BuildHistoryEntry, BuildProfile, CloseBehavior,
     ExportedProfileEnvelope, GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode,
     GlobalSettings, MapSelectionMode, NotificationMode, NotificationSoundPreset, OutputConfig,
     OutputRetentionPolicy, ProfileAccentColor, SidebarMode, SteamConfig, SteamDepotConfig,
@@ -216,6 +216,11 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             auto_pull: true,
             dirty_policy: GitDirtyPolicy::Abort,
             restore_branch_after_build: false,
+            update_submodules: false,
+            lfs_pull: false,
+            tag_on_success: false,
+            tag_pattern: crate::models::default_tag_pattern(),
+            push_tag: false,
         },
         version_config: VersionConfig {
             major: 0,
@@ -316,6 +321,7 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
                 file_properties: Vec::new(),
             }],
         },
+        automation: AutomationConfig::default(),
     }
 }
 

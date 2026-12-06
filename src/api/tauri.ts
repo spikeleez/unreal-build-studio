@@ -4,6 +4,7 @@ import type {
   AppUpdaterSnapshot,
   ArtifactCleanupResult,
   BuildHistoryEntry,
+  BuildLogSummary,
   BuildProfile,
   DiskVolumeInfo,
   EngineInstallation,
@@ -14,6 +15,7 @@ import type {
   GlobalSettings,
   IdeInstallation,
   PipelineActionMode,
+  PreflightReport,
   ProfileSecretsInput,
   ProfileSecretsStatus,
   ProjectInspection,
@@ -155,6 +157,18 @@ export const api = {
   deleteBuildArtifacts: (ids: string[]) =>
     invoke<ArtifactCleanupResult>("delete_build_artifacts", { ids }),
   readBuildLogFile: (logPath: string) => invoke<string>("read_build_log_file", { logPath }),
+  runPreflightCheck: (
+    profile: BuildProfile,
+    mode: PipelineActionMode,
+    existingOutputOverride: string | null = null
+  ) =>
+    invoke<PreflightReport>("run_preflight_check", {
+      profile,
+      mode,
+      existingOutputOverride,
+    }),
+  summarizeBuildLog: (logPath: string) =>
+    invoke<BuildLogSummary>("summarize_build_log", { logPath }),
   getAppUpdateStatus: () => invoke<AppUpdateStatus>("get_app_update_status"),
   getAppUpdaterSnapshot: () => invoke<AppUpdaterSnapshot>("get_app_updater_snapshot"),
   checkAppUpdates: (manual = true, installIfReady = true) =>
