@@ -1,5 +1,6 @@
 use crate::models::{
-    AppLanguage, BuildConfiguration, BuildHistoryEntry, BuildProfile, CloseBehavior,
+    AppLanguage, BuildConfiguration, BuildHistoryEntry, BuildProfile, BuildQueueSnapshot,
+    BuildSchedule, CloseBehavior,
     ExportedProfileEnvelope, GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode,
     GlobalSettings, MapSelectionMode, NotificationConfig, NotificationMode,
     NotificationSoundPreset, OutputConfig, OutputRetentionPolicy, ProfileAccentColor, SidebarMode,
@@ -495,6 +496,45 @@ pub fn toggle_pin_history_entry(
     }
     save_history(data_dir, &entries)?;
     Ok(entries)
+}
+
+const SCHEDULES_FILE: &str = "build_schedules.json";
+const QUEUE_FILE: &str = "build_queue.json";
+
+pub fn load_schedules(data_dir: &Path) -> Result<Vec<BuildSchedule>, String> {
+    let path = data_dir.join(SCHEDULES_FILE);
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Erro lendo agendamentos: {e}"))?;
+    serde_json::from_str::<Vec<BuildSchedule>>(&raw)
+        .map_err(|e| format!("Erro parseando agendamentos: {e}"))
+}
+
+pub fn save_schedules(data_dir: &Path, schedules: &[BuildSchedule]) -> Result<(), String> {
+    fs::create_dir_all(data_dir).map_err(|e| format!("Erro criando pasta AppData: {e}"))?;
+    let json = serde_json::to_string_pretty(schedules)
+        .map_err(|e| format!("Erro serializando agendamentos: {e}"))?;
+    fs::write(data_dir.join(SCHEDULES_FILE), json)
+        .map_err(|e| format!("Erro salvando agendamentos: {e}"))
+}
+
+pub fn load_queue(data_dir: &Path) -> Result<BuildQueueSnapshot, String> {
+    let path = data_dir.join(QUEUE_FILE);
+    if !path.exists() {
+        return Ok(BuildQueueSnapshot::default());
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Erro lendo fila de builds: {e}"))?;
+    serde_json::from_str::<BuildQueueSnapshot>(&raw)
+        .map_err(|e| format!("Erro parseando fila de builds: {e}"))
+}
+
+pub fn save_queue(data_dir: &Path, snapshot: &BuildQueueSnapshot) -> Result<(), String> {
+    fs::create_dir_all(data_dir).map_err(|e| format!("Erro criando pasta AppData: {e}"))?;
+    let json = serde_json::to_string_pretty(snapshot)
+        .map_err(|e| format!("Erro serializando fila de builds: {e}"))?;
+    fs::write(data_dir.join(QUEUE_FILE), json)
+        .map_err(|e| format!("Erro salvando fila de builds: {e}"))
 }
 
 #[cfg(test)]

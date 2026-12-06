@@ -1,3 +1,5 @@
+import type { BuildTrigger } from "./automation";
+
 export type BuildConfiguration = "Development" | "Shipping" | "DebugGame" | "Test";
 
 export type GitSyncMode = "direct_safe" | "isolated_worktree";
@@ -501,6 +503,7 @@ export interface BuildHistoryEntry {
   logFilePath: string;
   pinned?: boolean;
   mapsUsed?: string[];
+  trigger?: BuildTrigger;
 }
 
 export interface StoredBuildFolderInfo {

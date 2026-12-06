@@ -1,4 +1,6 @@
-use crate::models::{AppLanguage, BuildHistoryEntry, BuildProfile, BuildStatus};
+use crate::models::{
+    AppLanguage, BuildHistoryEntry, BuildProfile, BuildStatus, BuildTrigger, BuildTriggerKind,
+};
 use serde::Serialize;
 use std::path::Path;
 
@@ -73,6 +75,7 @@ pub struct BuildNotification {
     pub steam_build_id: Option<String>,
     pub steam_branch: Option<String>,
     pub error_message: Option<String>,
+    pub trigger: BuildTrigger,
     pub timestamp: String,
 }
 
@@ -127,6 +130,7 @@ impl BuildNotification {
             steam_build_id: None,
             steam_branch: None,
             error_message: None,
+            trigger: BuildTrigger::default(),
             timestamp: chrono::Utc::now().to_rfc3339(),
         }
     }
@@ -150,7 +154,26 @@ impl BuildNotification {
             steam_build_id: entry.steam_build_id.as_deref().and_then(non_empty),
             steam_branch: entry.steam_branch.as_deref().and_then(non_empty),
             error_message: entry.error_message.as_deref().and_then(non_empty),
+            trigger: entry.trigger.clone(),
             timestamp: entry.finished_at.clone(),
+        }
+    }
+
+    pub fn with_trigger(mut self, trigger: &BuildTrigger) -> Self {
+        self.trigger = trigger.clone();
+        self
+    }
+
+    fn trigger_label(&self) -> Option<String> {
+        let kind = match self.trigger.kind {
+            BuildTriggerKind::Manual => return None,
+            BuildTriggerKind::Queue => self.tr("Fila", "Queue"),
+            BuildTriggerKind::Schedule => self.tr("Agendamento", "Schedule"),
+            BuildTriggerKind::GitCommit => self.tr("Novo commit", "New commit"),
+        };
+        match non_empty(&self.trigger.label) {
+            Some(label) => Some(format!("{kind} · {label}")),
+            None => Some(kind.to_string()),
         }
     }
 
@@ -215,6 +238,9 @@ impl BuildNotification {
         }
         if let Some(branch) = &self.steam_branch {
             fields.push((self.tr("Branch Steam", "Steam branch"), branch.clone()));
+        }
+        if let Some(trigger) = self.trigger_label() {
+            fields.push((self.tr("Disparo", "Trigger"), trigger));
         }
         if let Some(author) = &self.author {
             fields.push((self.tr("Autor", "Author"), author.clone()));

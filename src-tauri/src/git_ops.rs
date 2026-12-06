@@ -531,6 +531,69 @@ pub fn sync_remote_head_and_inspect(
     Ok((remote_default, status))
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RemoteBranchHead {
+    pub branch: String,
+    pub commit: String,
+}
+
+/// Resolves the remote tip of the branch a profile builds from, without fetching.
+/// Returns `Ok(None)` when the profile targets a fixed commit or the branch does not exist remotely.
+pub fn query_profile_remote_head(
+    uproject_path: &Path,
+    config: &GitProfileConfig,
+    pat: Option<&str>,
+) -> Result<Option<RemoteBranchHead>, String> {
+    if config.target_mode == GitTargetMode::Commit {
+        return Ok(None);
+    }
+    let project_dir = uproject_path
+        .parent()
+        .ok_or_else(|| "Caminho de projeto inválido".to_string())?;
+    let repo_dir = get_git_repo_root(project_dir)
+        .ok_or_else(|| "O projeto não está em um repositório Git.".to_string())?;
+
+    let branch = match config.target_mode {
+        GitTargetMode::Branch if !config.target_branch.trim().is_empty() => {
+            config.target_branch.trim().to_string()
+        }
+        _ => match sync_remote_head_only(&repo_dir, pat)? {
+            Some(b) => b,
+            None => return Ok(None),
+        },
+    };
+
+    let Some(remote) = get_primary_remote(&repo_dir) else {
+        return Ok(None);
+    };
+    let remote_url = run_git_readonly_capture(&repo_dir, &["remote", "get-url", &remote]).ok();
+    let mut cmd = git_cmd_with_pat(&repo_dir, pat, remote_url.as_deref());
+    cmd.env("GIT_OPTIONAL_LOCKS", "0");
+    let head_ref = format!("refs/heads/{branch}");
+    cmd.args(["ls-remote", &remote, &head_ref]);
+    let out = run_command_with_timeout(cmd, Duration::from_secs(15))?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            format!("Falha consultando a branch remota {branch}")
+        } else {
+            err
+        });
+    }
+
+    Ok(parse_ls_remote_commit(&String::from_utf8_lossy(&out.stdout), &head_ref)
+        .map(|commit| RemoteBranchHead { branch, commit }))
+}
+
+fn parse_ls_remote_commit(stdout: &str, full_ref: &str) -> Option<String> {
+    stdout.lines().find_map(|line| {
+        let mut parts = line.split_whitespace();
+        let sha = parts.next()?;
+        let name = parts.next()?;
+        (name == full_ref && !sha.is_empty()).then(|| sha.to_string())
+    })
+}
+
 pub fn fetch_remote(repo_dir: &Path, pat: Option<&str>) -> Result<String, String> {
     let remote = get_primary_remote(repo_dir).unwrap_or_else(|| "origin".to_string());
     let remote_url = run_git_readonly_capture(repo_dir, &["remote", "get-url", &remote]).ok();
