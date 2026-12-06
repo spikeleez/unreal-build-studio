@@ -2,9 +2,10 @@ use crate::models::{
     AppLanguage, AutomationConfig, BuildConfiguration, BuildHistoryEntry, BuildProfile,
     BuildQueueSnapshot, BuildSchedule, CloseBehavior,
     ExportedProfileEnvelope, GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode,
-    GlobalSettings, MapSelectionMode, NotificationMode, NotificationSoundPreset, OutputConfig,
-    OutputRetentionPolicy, ProfileAccentColor, SidebarMode, SteamConfig, SteamDepotConfig,
-    SteamFileMapping, ThemeMode, UnrealBuildConfig, UpdateChannel, VersionConfig,
+    GlobalSettings, MapSelectionMode, NotificationConfig, NotificationMode,
+    NotificationSoundPreset, OutputConfig, OutputRetentionPolicy, ProfileAccentColor, SidebarMode,
+    SteamConfig, SteamDepotConfig, SteamFileMapping, ThemeMode, UnrealBuildConfig, UpdateChannel,
+    VersionConfig,
 };
 use chrono::Utc;
 use std::fs;
@@ -323,6 +324,7 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             }],
         },
         automation: AutomationConfig::default(),
+        notification_config: NotificationConfig::default(),
     }
 }
 
@@ -419,11 +421,12 @@ pub fn build_export_envelope_signed(
         app: "Unreal Build Studio".to_string(),
         exported_by,
         exported_by_role,
-        note: "Credenciais sigilosas (Steam Username/Password, GitHub PAT e senhas de assinatura) foram omitidas por segurança e devem ser preenchidas localmente em cada máquina.".to_string(),
+        note: "Credenciais sigilosas (Steam Username/Password, GitHub PAT, senhas de assinatura e URLs de webhook) foram omitidas por segurança e devem ser preenchidas localmente em cada máquina.".to_string(),
         required_local_secrets: vec![
             "steamUsername".to_string(),
             "steamPassword".to_string(),
             "pakSignPassword".to_string(),
+            "webhookUrls".to_string(),
         ],
         profile: exported_profile,
     }

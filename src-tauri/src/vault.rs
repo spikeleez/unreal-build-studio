@@ -1,4 +1,7 @@
-use crate::models::{GlobalSecretsStatus, ProfileSecrets, ProfileSecretsInput, ProfileSecretsStatus};
+use crate::models::{
+    GlobalSecretsStatus, ProfileSecrets, ProfileSecretsInput, ProfileSecretsStatus,
+    WebhookSecretStatus,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -186,6 +189,85 @@ pub fn delete_profile_secrets(data_dir: &Path, profile_id: &str) -> Result<(), S
     let mut payload = load_vault(data_dir)?;
     payload.profiles.remove(profile_id);
     save_vault(data_dir, &payload)
+}
+
+pub fn mask_webhook_url(url: &str) -> String {
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    let without_scheme = trimmed
+        .split_once("://")
+        .map(|(_, rest)| rest)
+        .unwrap_or(trimmed);
+    let host = without_scheme.split('/').next().unwrap_or_default();
+    let tail: String = {
+        let chars: Vec<char> = trimmed.chars().collect();
+        chars.iter().skip(chars.len().saturating_sub(4)).collect()
+    };
+    format!("{host}/•••{tail}")
+}
+
+pub fn get_webhook_secrets_status(
+    data_dir: &Path,
+    profile_id: &str,
+    target_ids: &[String],
+) -> Result<Vec<WebhookSecretStatus>, String> {
+    let secrets = get_profile_secrets(data_dir, profile_id)?;
+    Ok(target_ids
+        .iter()
+        .map(|id| {
+            let url = secrets.webhook_urls.get(id).map(String::as_str).unwrap_or_default();
+            WebhookSecretStatus {
+                target_id: id.clone(),
+                has_url: !url.trim().is_empty(),
+                masked_url: mask_webhook_url(url),
+            }
+        })
+        .collect())
+}
+
+pub fn set_webhook_url(
+    data_dir: &Path,
+    profile_id: &str,
+    target_id: &str,
+    url: &str,
+) -> Result<WebhookSecretStatus, String> {
+    let mut payload = load_vault(data_dir)?;
+    let entry = payload.profiles.entry(profile_id.to_string()).or_default();
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        entry.webhook_urls.remove(target_id);
+    } else {
+        entry
+            .webhook_urls
+            .insert(target_id.to_string(), trimmed.to_string());
+    }
+    save_vault(data_dir, &payload)?;
+    Ok(WebhookSecretStatus {
+        target_id: target_id.to_string(),
+        has_url: !trimmed.is_empty(),
+        masked_url: mask_webhook_url(trimmed),
+    })
+}
+
+pub fn prune_webhook_urls(
+    data_dir: &Path,
+    profile_id: &str,
+    valid_target_ids: &[String],
+) -> Result<(), String> {
+    let mut payload = load_vault(data_dir)?;
+    let Some(entry) = payload.profiles.get_mut(profile_id) else {
+        return Ok(());
+    };
+    let before = entry.webhook_urls.len();
+    entry
+        .webhook_urls
+        .retain(|id, _| valid_target_ids.iter().any(|v| v == id));
+    if entry.webhook_urls.len() != before {
+        save_vault(data_dir, &payload)?;
+    }
+    Ok(())
 }
 
 pub fn get_github_pat(data_dir: &Path) -> Result<String, String> {

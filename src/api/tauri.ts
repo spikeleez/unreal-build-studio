@@ -24,6 +24,8 @@ import type {
   TraySnapshot,
   SteamSdkInfo,
   VdfPreview,
+  WebhookSecretStatus,
+  WebhookTestResult,
 } from "../types/models";
 
 export interface AppUpdateStatus {
@@ -49,6 +51,13 @@ export const api = {
     invoke<ProfileSecretsStatus>("get_profile_secrets_status", { profileId }),
   updateProfileSecrets: (profileId: string, input: ProfileSecretsInput) =>
     invoke<ProfileSecretsStatus>("update_profile_secrets", { profileId, input }),
+
+  getWebhookSecretsStatus: (profileId: string, targetIds: string[]) =>
+    invoke<WebhookSecretStatus[]>("get_webhook_secrets_status", { profileId, targetIds }),
+  setWebhookUrl: (profileId: string, targetId: string, url: string) =>
+    invoke<WebhookSecretStatus>("set_webhook_url", { profileId, targetId, url }),
+  testWebhook: (profile: BuildProfile, targetId: string) =>
+    invoke<WebhookTestResult>("test_webhook", { profile, targetId }),
 
   discoverEngines: () => invoke<EngineInstallation[]>("discover_engines"),
   discoverIdes: () => invoke<IdeInstallation[]>("discover_ides"),

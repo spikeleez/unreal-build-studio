@@ -544,6 +544,62 @@ pub struct SteamConfig {
     pub depots: Vec<SteamDepotConfig>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WebhookProvider {
+    #[default]
+    Discord,
+    Slack,
+    GenericJson,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookTarget {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub provider: WebhookProvider,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub notify_on_start: bool,
+    #[serde(default = "default_true")]
+    pub notify_on_success: bool,
+    #[serde(default = "default_true")]
+    pub notify_on_failure: bool,
+    #[serde(default)]
+    pub notify_on_cancel: bool,
+    #[serde(default)]
+    pub mention: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationConfig {
+    #[serde(default)]
+    pub enabled_in_pipeline: bool,
+    #[serde(default)]
+    pub targets: Vec<WebhookTarget>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookSecretStatus {
+    pub target_id: String,
+    pub has_url: bool,
+    pub masked_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookTestResult {
+    pub target_id: String,
+    pub ok: bool,
+    pub status_code: Option<u16>,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildProfile {
@@ -570,6 +626,8 @@ pub struct BuildProfile {
     pub steam_config: SteamConfig,
     #[serde(default)]
     pub automation: AutomationConfig,
+    #[serde(default)]
+    pub notification_config: NotificationConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -578,6 +636,8 @@ pub struct ProfileSecrets {
     pub steam_username: String,
     pub steam_password: String,
     pub pak_sign_password: String,
+    #[serde(default)]
+    pub webhook_urls: std::collections::HashMap<String, String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

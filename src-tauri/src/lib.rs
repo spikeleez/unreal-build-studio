@@ -6,6 +6,7 @@ mod git_ops;
 mod hooks;
 mod log_summary;
 mod models;
+mod notifications;
 mod output_mgr;
 mod pipeline;
 mod plan;
@@ -26,7 +27,8 @@ use models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildProfile, DiskVolumeInfo, EngineInstallation,
     GitCommitInfo, GitHubRepoSummary, GitRepoStatus, GlobalSecretsStatus, GlobalSettings,
     BuildLogSummary, IdeInstallation, PipelineActionMode, PreflightReport, ProfileSecretsInput,
-    ProfileSecretsStatus, ProjectInspection, SteamSdkInfo, VdfPreview,
+    ProfileSecretsStatus, ProjectInspection, SteamSdkInfo, VdfPreview, WebhookSecretStatus,
+    WebhookTestResult,
 };
 use runner::ActiveRunControl;
 use serde::Serialize;
@@ -232,6 +234,59 @@ async fn update_profile_secrets(
 }
 
 #[tauri::command]
+async fn get_webhook_secrets_status(
+    state: State<'_, AppState>,
+    profile_id: String,
+    target_ids: Vec<String>,
+) -> Result<Vec<WebhookSecretStatus>, String> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        vault::get_webhook_secrets_status(&data_dir, &profile_id, &target_ids)
+    })
+    .await
+    .map_err(|e| format!("Erro interno: {e}"))?
+}
+
+#[tauri::command]
+async fn set_webhook_url(
+    state: State<'_, AppState>,
+    profile_id: String,
+    target_id: String,
+    url: String,
+) -> Result<WebhookSecretStatus, String> {
+    if !url.trim().is_empty() {
+        notifications::validate_webhook_url(&url)?;
+    }
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        vault::set_webhook_url(&data_dir, &profile_id, &target_id, &url)
+    })
+    .await
+    .map_err(|e| format!("Erro interno: {e}"))?
+}
+
+#[tauri::command]
+async fn test_webhook(
+    state: State<'_, AppState>,
+    profile: BuildProfile,
+    target_id: String,
+) -> Result<WebhookTestResult, String> {
+    let data_dir = state.data_dir.clone();
+    let settings = {
+        let dir = data_dir.clone();
+        tauri::async_runtime::spawn_blocking(move || storage::load_settings(&dir))
+            .await
+            .map_err(|e| format!("Erro interno: {e}"))??
+    };
+    let notification = notifications::BuildNotification::test(
+        &profile,
+        &settings.author_display_name,
+        settings.language.clone(),
+    );
+    Ok(notifications::send_test_notification(&data_dir, &profile, &target_id, &notification).await)
+}
+
+#[tauri::command]
 async fn discover_engines(state: State<'_, AppState>) -> Result<Vec<EngineInstallation>, String> {
     get_engines_cached(&state).await
 }
@@ -303,9 +358,19 @@ async fn save_profile(
     profile: BuildProfile,
 ) -> Result<BuildProfile, String> {
     let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || storage::save_profile(&data_dir, profile))
-        .await
-        .map_err(|e| format!("Erro interno: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        let saved = storage::save_profile(&data_dir, profile)?;
+        let target_ids: Vec<String> = saved
+            .notification_config
+            .targets
+            .iter()
+            .map(|t| t.id.clone())
+            .collect();
+        let _ = vault::prune_webhook_urls(&data_dir, &saved.id, &target_ids);
+        Ok(saved)
+    })
+    .await
+    .map_err(|e| format!("Erro interno: {e}"))?
 }
 
 #[tauri::command]
@@ -888,6 +953,9 @@ pub fn run() {
             set_github_pat,
             get_profile_secrets_status,
             update_profile_secrets,
+            get_webhook_secrets_status,
+            set_webhook_url,
+            test_webhook,
             discover_engines,
             discover_ides,
             rescan_environment,
@@ -1385,5 +1453,128 @@ mod tests {
             .any(|(lvl, msg)| lvl == "warn" && msg.contains("index.lock")));
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    fn sample_history_entry(status: models::BuildStatus) -> BuildHistoryEntry {
+        BuildHistoryEntry {
+            id: "run-1".to_string(),
+            profile_id: "p1".to_string(),
+            profile_name: "Release".to_string(),
+            project_name: "ShooterGame".to_string(),
+            started_at: "2026-12-06T10:00:00Z".to_string(),
+            finished_at: "2026-12-06T10:42:05Z".to_string(),
+            duration_secs: 2525.0,
+            author: "Spike".to_string(),
+            git_branch: "main".to_string(),
+            git_commit: "abcdef1234567890".to_string(),
+            git_commit_subject: String::new(),
+            version: "1.2.0".to_string(),
+            build_number: 57,
+            engine_version: "5.5".to_string(),
+            platform: "Win64".to_string(),
+            configuration: "Shipping".to_string(),
+            output_path: String::new(),
+            zip_path: None,
+            output_size_bytes: 0,
+            steam_uploaded: true,
+            steam_app_id: Some("480000".to_string()),
+            steam_build_id: Some("17654321".to_string()),
+            steam_branch: Some("beta".to_string()),
+            steam_preview: false,
+            stages_executed: Vec::new(),
+            status,
+            error_message: None,
+            log_file_path: String::new(),
+            pinned: false,
+            maps_used: Vec::new(),
+            trigger: models::BuildTrigger {
+                kind: models::BuildTriggerKind::Schedule,
+                label: "Nightly".to_string(),
+                schedule_id: None,
+                commit: None,
+            },
+        }
+    }
+
+    #[test]
+    fn webhook_formatters_include_version_and_steam_build_id() {
+        let entry = sample_history_entry(models::BuildStatus::Success);
+        let notification =
+            notifications::BuildNotification::finished(&entry, models::AppLanguage::PtBr);
+
+        let discord = notifications::formatter_for(&models::WebhookProvider::Discord)
+            .format(&notification, "<@&123>");
+        assert_eq!(discord["content"], "<@&123>");
+        let embed = &discord["embeds"][0];
+        assert_eq!(embed["color"], 0x22C55E);
+        assert!(embed["title"].as_str().unwrap().contains("ShooterGame v1.2.0 (#57)"));
+        let discord_text = embed["fields"].to_string();
+        assert!(discord_text.contains("17654321"));
+        assert!(discord_text.contains("main @ abcdef1234"));
+        assert!(discord_text.contains("42m 05s"));
+        assert!(discord_text.contains("Agendamento · Nightly"));
+
+        let slack = notifications::formatter_for(&models::WebhookProvider::Slack)
+            .format(&notification, "");
+        assert!(slack["text"].as_str().unwrap().contains("Build concluída"));
+        assert!(slack["blocks"].to_string().contains("Steam BuildID"));
+
+        let generic = notifications::formatter_for(&models::WebhookProvider::GenericJson)
+            .format(&notification, "");
+        assert_eq!(generic["event"], "build.succeeded");
+        assert_eq!(generic["build"]["steamBuildId"], "17654321");
+        assert_eq!(generic["build"]["buildNumber"], 57);
+        assert!(generic["mention"].is_null());
+    }
+
+    #[test]
+    fn webhook_failure_payload_carries_error_and_url_rules() {
+        let mut entry = sample_history_entry(models::BuildStatus::Failed);
+        entry.error_message = Some("Unreal BuildCookRun falhou com código 25.".to_string());
+        entry.steam_build_id = None;
+        let notification =
+            notifications::BuildNotification::finished(&entry, models::AppLanguage::En);
+
+        let discord = notifications::formatter_for(&models::WebhookProvider::Discord)
+            .format(&notification, "");
+        assert!(discord.get("content").is_none());
+        assert_eq!(discord["embeds"][0]["color"], 0xEF4444);
+        assert!(discord["embeds"][0]["description"]
+            .as_str()
+            .unwrap()
+            .contains("código 25"));
+        assert!(discord["embeds"][0]["title"].as_str().unwrap().contains("Build failed"));
+
+        let generic = notifications::formatter_for(&models::WebhookProvider::GenericJson)
+            .format(&notification, "");
+        assert_eq!(generic["event"], "build.failed");
+        assert!(generic["build"]["steamBuildId"].is_null());
+
+        assert!(notifications::validate_webhook_url("https://discord.com/api/webhooks/1/abc").is_ok());
+        assert!(notifications::validate_webhook_url("http://localhost:8080/hook").is_ok());
+        assert!(notifications::validate_webhook_url("http://example.com/hook").is_err());
+        assert!(notifications::validate_webhook_url("not a url").is_err());
+        assert_eq!(
+            vault::mask_webhook_url("https://hooks.slack.com/services/T000/B000/XYZW1234"),
+            "hooks.slack.com/•••1234"
+        );
+    }
+
+    #[test]
+    fn notification_config_defaults_for_legacy_profiles() {
+        let mut profile = storage::create_blank_profile("Legacy", "C:/Builds");
+        let mut raw = serde_json::to_value(&profile).unwrap();
+        raw.as_object_mut().unwrap().remove("notificationConfig");
+        let parsed: BuildProfile = serde_json::from_value(raw).unwrap();
+        assert!(!parsed.notification_config.enabled_in_pipeline);
+        assert!(parsed.notification_config.targets.is_empty());
+
+        profile.notification_config.targets.push(
+            serde_json::from_value(serde_json::json!({ "id": "t1", "label": "Discord" })).unwrap(),
+        );
+        let target = &profile.notification_config.targets[0];
+        assert_eq!(target.provider, models::WebhookProvider::Discord);
+        assert!(target.enabled && target.notify_on_success && target.notify_on_failure);
+        assert!(!target.notify_on_start && !target.notify_on_cancel);
     }
 }
