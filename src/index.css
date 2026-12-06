@@ -40,6 +40,40 @@
   --switch-knob: #ffffff;
 }
 
+[data-theme="onyx"] {
+  color-scheme: dark;
+  --window-background: #000000;
+  --fill-tertiary: rgba(255, 255, 255, 0.025);
+  --fill-primary: rgba(255, 255, 255, 0.048);
+  --fill-hover: rgba(255, 255, 255, 0.085);
+  --surface-control: rgba(255, 255, 255, 0.05);
+  --surface-control-hover: rgba(255, 255, 255, 0.095);
+  --surface-input: rgba(255, 255, 255, 0.035);
+  --surface-code: #050507;
+  --label-primary: rgba(255, 255, 255, 0.90);
+  --label-secondary: rgba(255, 255, 255, 0.54);
+  --divider: rgba(255, 255, 255, 0.085);
+  --border-control: rgba(255, 255, 255, 0.11);
+  --segmented-bg: rgba(255, 255, 255, 0.045);
+  --segmented-active-bg: rgba(255, 255, 255, 0.115);
+  --glass-bg: rgba(10, 10, 12, 0.94);
+  --glass-border: rgba(255, 255, 255, 0.12);
+  --shadow-control: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  --shadow-popover: 0 24px 52px rgba(0, 0, 0, 0.85);
+
+  --green: #30d158;
+  --yellow: #ffd600;
+  --red: #ff4245;
+  --cyan: #3cd3fe;
+  --tint-green: rgba(48, 209, 88, 0.11);
+  --tint-yellow: rgba(255, 214, 0, 0.11);
+  --tint-red: rgba(255, 66, 69, 0.11);
+  --tint-cyan: rgba(60, 211, 254, 0.11);
+
+  --switch-track-off: rgba(255, 255, 255, 0.16);
+  --switch-knob: #ffffff;
+}
+
 [data-theme="light"] {
   color-scheme: light;
   --window-background: #ffffff;
@@ -182,10 +216,15 @@ html[data-window-role] #root {
   overflow: hidden;
 }
 
-/* Native select dark/light popup option consistency on Windows WebView2 */
+/* Native select dark/onyx/light popup option consistency on Windows WebView2 */
 [data-theme="dark"] select option {
   background-color: #262628;
   color: #e6e6e6;
+}
+
+[data-theme="onyx"] select option {
+  background-color: #0c0c0e;
+  color: #ebebeb;
 }
 
 [data-theme="light"] select option {

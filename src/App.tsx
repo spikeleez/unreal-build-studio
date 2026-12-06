@@ -53,6 +53,7 @@ import {
 import {
   buildSteamRecommendedUnrealConfig,
   formatBytes,
+  normalizeThemeMode,
   resolveEngineForProfile,
   resolveTargetBranchDisplay,
   resolveTargetCommitDisplay,
@@ -225,7 +226,7 @@ export const App: React.FC = () => {
 
   // Apply theme & profile accent to root CSS variables
   useEffect(() => {
-    const theme: ThemeMode = settings?.theme === "light" ? "light" : "dark";
+    const theme: ThemeMode = normalizeThemeMode(settings?.theme);
     const accent = activeProfile?.accentColor || "mint";
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.setAttribute("data-accent", accent);
@@ -636,7 +637,7 @@ export const App: React.FC = () => {
               subtitle: `${profName} · Build #${buildNum}`,
               body,
               screenTarget: ev.payload.historyEntry ? "build_details" : "history",
-              theme: curSettings?.theme === "light" ? "light" : "dark",
+              theme: normalizeThemeMode(curSettings?.theme),
               accentColor: refreshedActive?.accentColor || "mint",
               language: curLang,
             });
@@ -679,7 +680,7 @@ export const App: React.FC = () => {
                 subtitle: `${profName} · Build #${buildNum}`,
                 body: err,
                 screenTarget: "failure",
-                theme: curSettings?.theme === "light" ? "light" : "dark",
+                theme: normalizeThemeMode(curSettings?.theme),
                 accentColor: refreshedActive?.accentColor || "mint",
                 language: curLang,
               });
@@ -885,7 +886,7 @@ export const App: React.FC = () => {
     theme: ThemeMode,
     ev?: React.MouseEvent<HTMLButtonElement>
   ) => {
-    if (!settings || settings.theme === theme) return;
+    if (!settings || normalizeThemeMode(settings.theme) === theme) return;
     const next = { ...settings, theme };
     const rect = ev?.currentTarget?.getBoundingClientRect();
     const x = rect ? rect.left + rect.width / 2 : 112;
@@ -1178,7 +1179,7 @@ export const App: React.FC = () => {
     );
 
     return {
-      theme: settings?.theme === "light" ? "light" : "dark",
+      theme: normalizeThemeMode(settings?.theme),
       language: settings?.language || "pt-BR",
       accentColor: activeProfile?.accentColor || "mint",
       isRunning,
@@ -1344,13 +1345,13 @@ export const App: React.FC = () => {
   if (booting || !activeProfile || !settings) {
     return (
       <I18nProvider language={uiLang}>
-        <div className="h-screen w-screen bg-[#1e1e1e] text-white/80 flex flex-col">
+        <div className="h-screen w-screen bg-[var(--window-background)] text-[var(--label-primary)] flex flex-col">
           <ForgeTitleBar
             centerText={t("CARREGANDO WORKSPACE…", "LOADING WORKSPACE…")}
             isRunning={false}
             onRequestClose={() => void handleRequestClose()}
           />
-          <div className="flex-1 flex items-center justify-center text-[13px] text-white/55">
+          <div className="flex-1 flex items-center justify-center text-[13px] text-[var(--label-secondary)]">
             {t("Inicializando Unreal Build Studio…", "Initializing Unreal Build Studio…")}
           </div>
         </div>
@@ -1358,7 +1359,7 @@ export const App: React.FC = () => {
     );
   }
 
-  const themeMode: ThemeMode = settings.theme === "light" ? "light" : "dark";
+  const themeMode: ThemeMode = normalizeThemeMode(settings.theme);
   const titlebarCenter = isRunning
     ? `${t("EM EXECUÇÃO", "RUNNING")}  ·  ${progress?.stage.toUpperCase() || "PIPELINE"} (${
         progress?.percent ?? 0
@@ -1396,7 +1397,7 @@ export const App: React.FC = () => {
               theme={themeMode}
               onChangeTheme={(t, e) => void handleChangeTheme(t, e)}
               diskInfo={diskInfo}
-              appVersion={updateStatus?.currentVersion || "1.0.2"}
+              appVersion={updateStatus?.currentVersion || "1.0.3"}
               dirtyDraft={dirtyDraft}
               updaterSnapshot={updaterSnapshot}
               onOpenUpdates={() => {

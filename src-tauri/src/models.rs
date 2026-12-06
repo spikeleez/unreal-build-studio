@@ -96,6 +96,7 @@ pub enum ProfileAccentColor {
 pub enum ThemeMode {
     #[default]
     Dark,
+    Onyx,
     Light,
 }
 

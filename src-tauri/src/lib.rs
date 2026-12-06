@@ -1217,4 +1217,22 @@ mod tests {
 
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn theme_mode_onyx_roundtrips_in_settings() {
+        use crate::models::ThemeMode;
+
+        let dir = temp_dir("onyx_theme");
+        let mut settings = storage::default_global_settings();
+        settings.theme = ThemeMode::Onyx;
+        storage::save_settings(&dir, &settings).unwrap();
+
+        let loaded = storage::load_settings(&dir).unwrap();
+        assert_eq!(loaded.theme, ThemeMode::Onyx);
+
+        let serialized = serde_json::to_string(&loaded.theme).unwrap();
+        assert_eq!(serialized, "\"onyx\"");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

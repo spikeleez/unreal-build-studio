@@ -827,7 +827,7 @@ export const SettingsView: React.FC<{
                   )}
                 </h3>
                 <ForgeStatusBadge tone={configured ? "green" : "accent"}>
-                  v{snap?.currentVersion || updateStatus?.currentVersion || "1.0.2"}
+                  v{snap?.currentVersion || updateStatus?.currentVersion || "1.0.3"}
                 </ForgeStatusBadge>
               </div>
 

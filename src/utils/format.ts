@@ -5,7 +5,14 @@ import type {
   GitHubRepoSummary,
   GitRepoStatus,
   ProfileAccentColor,
+  ThemeMode,
 } from "../types/models";
+
+export function normalizeThemeMode(val?: string | null): ThemeMode {
+  if (val === "light") return "light";
+  if (val === "onyx") return "onyx";
+  return "dark";
+}
 
 export interface AccentMeta {
   id: ProfileAccentColor;

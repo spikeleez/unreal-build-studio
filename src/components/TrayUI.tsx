@@ -32,13 +32,13 @@ import type {
   TrayProfileSummary,
   TraySnapshot,
 } from "../types/models";
-import { getAccentMeta } from "../utils/format";
+import { getAccentMeta, normalizeThemeMode } from "../utils/format";
 
 function applyRootAppearance(
   theme: ThemeMode,
   accent: ProfileAccentColor
 ) {
-  document.documentElement.setAttribute("data-theme", theme);
+  document.documentElement.setAttribute("data-theme", normalizeThemeMode(theme));
   document.documentElement.setAttribute("data-accent", accent);
 }
 

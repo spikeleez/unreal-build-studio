@@ -406,7 +406,7 @@ export const ForgeTitleBar: React.FC<{
           data-tauri-drag-region
           className="text-[10px] leading-[13px] tracking-[0.04em] uppercase whitespace-nowrap"
         >
-          UNREAL BUILD STUDIO &nbsp;/&nbsp; BUILD WORKSPACE
+          UNREAL BUILD STUDIO
         </span>
       </div>
 
@@ -717,43 +717,37 @@ export const ForgeSidebar: React.FC<{
           <span className="text-[10px] leading-[13px] tracking-[0.04em] text-[var(--label-secondary)] px-[2px]">
             {t("APARÊNCIA", "APPEARANCE")}
           </span>
-          <div className="h-[36px] w-full rounded-[18px] bg-[var(--segmented-bg)] p-[4px] flex items-center gap-[4px]">
-            <button
-              type="button"
-              onClick={(e) => onChangeTheme("light", e)}
-              className={`relative flex-1 h-full rounded-[14px] text-[12px] leading-[15px] cursor-pointer transition-colors ${
-                theme === "light"
-                  ? "text-[var(--label-primary)] font-semibold"
-                  : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
-              }`}
-            >
-              {theme === "light" && (
-                <motion.span
-                  layoutId="sidebar-theme-pill"
-                  transition={TAB_SPRING}
-                  className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
-                />
-              )}
-              <span className="relative z-10">{t("Claro", "Light")}</span>
-            </button>
-            <button
-              type="button"
-              onClick={(e) => onChangeTheme("dark", e)}
-              className={`relative flex-1 h-full rounded-[14px] text-[12px] leading-[15px] cursor-pointer transition-colors ${
-                theme === "dark"
-                  ? "text-[var(--label-primary)] font-semibold"
-                  : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
-              }`}
-            >
-              {theme === "dark" && (
-                <motion.span
-                  layoutId="sidebar-theme-pill"
-                  transition={TAB_SPRING}
-                  className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
-                />
-              )}
-              <span className="relative z-10">{t("Escuro", "Dark")}</span>
-            </button>
+          <div className="h-[34px] w-full rounded-[17px] bg-[var(--segmented-bg)] p-[3px] flex items-center gap-[2px]">
+            {(
+              [
+                { id: "light" as ThemeMode, pt: "Claro", en: "Light" },
+                { id: "dark" as ThemeMode, pt: "Cinza", en: "Gray" },
+                { id: "onyx" as ThemeMode, pt: "Escuro", en: "Dark" },
+              ] as const
+            ).map((opt) => {
+              const active = theme === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={(e) => onChangeTheme(opt.id, e)}
+                  className={`relative flex-1 h-full rounded-[14px] px-[4px] text-[11px] leading-[14px] whitespace-nowrap cursor-pointer transition-colors ${
+                    active
+                      ? "text-[var(--label-primary)] font-semibold"
+                      : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="sidebar-theme-pill"
+                      transition={TAB_SPRING}
+                      className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">{t(opt.pt, opt.en)}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
 

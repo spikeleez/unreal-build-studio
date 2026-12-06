@@ -16,7 +16,7 @@ export type ProfileAccentColor =
   | "orange"
   | "yellow"
   | "cyan";
-export type ThemeMode = "dark" | "light";
+export type ThemeMode = "light" | "dark" | "onyx";
 export type AppLanguage = "pt-BR" | "en";
 export type UpdateChannel = "stable" | "beta";
 export type CloseBehavior = "ask" | "tray" | "exit";
