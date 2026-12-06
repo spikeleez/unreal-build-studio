@@ -3,8 +3,8 @@ use crate::discovery::{
 };
 use crate::git_ops::{inspect_git_repo, restore_after_build, sync_repository_for_build};
 use crate::models::{
-    BuildHistoryEntry, BuildProfile, BuildStatus, GlobalSettings, PipelineActionMode,
-    PipelineProgressEvent, PipelineStageCompletedEvent,
+    BuildHistoryEntry, BuildProfile, BuildStatus, BuildTrigger, GlobalSettings,
+    PipelineActionMode, PipelineProgressEvent, PipelineStageCompletedEvent,
 };
 use crate::output_mgr::{
     compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, resolve_output_dir,
@@ -64,6 +64,7 @@ pub fn execute_pipeline(
     mode: PipelineActionMode,
     existing_output_override: Option<String>,
     control: Arc<ActiveRunControl>,
+    trigger: BuildTrigger,
 ) -> Result<Option<BuildHistoryEntry>, String> {
     let run_id = control.run_id.clone();
     let started_at = Utc::now();
@@ -83,7 +84,13 @@ pub fn execute_pipeline(
         started_at.to_rfc3339(),
         &timer,
         &log_file_path,
-    );
+    )
+    .map(|entry| {
+        entry.map(|mut e| {
+            e.trigger = trigger.clone();
+            e
+        })
+    });
 
     match &result {
         Ok(Some(entry)) => {
@@ -184,6 +191,7 @@ pub fn execute_pipeline(
                     log_file_path: log_file_path.to_string_lossy().to_string(),
                     pinned: false,
                     maps_used: profile.unreal_config.selected_maps.clone(),
+                    trigger: trigger.clone(),
                 };
                 let _ = append_history_entry(&data_dir, fail_entry, settings.max_history_entries);
             }
@@ -733,6 +741,7 @@ fn execute_inner(
         log_file_path: log_file_path.to_string_lossy().to_string(),
         pinned: false,
         maps_used: profile.unreal_config.selected_maps.clone(),
+        trigger: BuildTrigger::default(),
     };
 
     Ok(Some(entry))
