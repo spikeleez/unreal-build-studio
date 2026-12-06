@@ -122,7 +122,8 @@ fn save_vault(data_dir: &Path, payload: &VaultPayload) -> Result<(), String> {
     fs::create_dir_all(data_dir).map_err(|e| format!("Erro criando pasta de dados: {e}"))?;
     let json = serde_json::to_vec(payload).map_err(|e| format!("Erro serializando vault: {e}"))?;
     let encrypted = dpapi_encrypt(&json)?;
-    fs::write(vault_path(data_dir), encrypted).map_err(|e| format!("Erro salvando vault: {e}"))
+    crate::storage::write_atomic(&vault_path(data_dir), &encrypted)
+        .map_err(|e| format!("Erro salvando vault: {e}"))
 }
 
 pub fn mask_username(user: &str) -> String {

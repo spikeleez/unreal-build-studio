@@ -657,8 +657,10 @@ async fn start_pipeline(
     mode: PipelineActionMode,
     existing_output_override: Option<String>,
 ) -> Result<String, String> {
+    let run_id = Uuid::new_v4().to_string();
+    let control = Arc::new(ActiveRunControl::new(run_id.clone()));
     {
-        let guard = state
+        let mut guard = state
             .active_run
             .lock()
             .map_err(|_| "Erro de sincronização de estado".to_string())?;
@@ -668,27 +670,28 @@ async fn start_pipeline(
                     .to_string(),
             );
         }
+        *guard = Some(Arc::clone(&control));
     }
 
     let data_dir = state.data_dir.clone();
-    let (saved_profile, settings) = tauri::async_runtime::spawn_blocking(move || {
+    let prepared = tauri::async_runtime::spawn_blocking(move || {
         let saved_profile = storage::save_profile(&data_dir, profile)?;
         let settings = storage::load_settings(&data_dir)?;
         Ok::<(BuildProfile, GlobalSettings), String>((saved_profile, settings))
     })
     .await
-    .map_err(|e| format!("Erro interno: {e}"))??;
+    .map_err(|e| format!("Erro interno: {e}"))
+    .and_then(|inner| inner);
 
-    let run_id = Uuid::new_v4().to_string();
-    let control = Arc::new(ActiveRunControl::new(run_id.clone()));
-
-    {
-        let mut guard = state
-            .active_run
-            .lock()
-            .map_err(|_| "Erro de sincronização de estado".to_string())?;
-        *guard = Some(Arc::clone(&control));
-    }
+    let (saved_profile, settings) = match prepared {
+        Ok(values) => values,
+        Err(err) => {
+            if let Ok(mut guard) = state.active_run.lock() {
+                *guard = None;
+            }
+            return Err(err);
+        }
+    };
 
     let data_dir = state.data_dir.clone();
     let app_clone = app.clone();
@@ -826,10 +829,9 @@ async fn delete_build_artifacts(
 ) -> Result<ArtifactCleanupResult, String> {
     let data_dir = state.data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut history = storage::load_history(&data_dir)?;
-        let res = output_mgr::delete_artifacts_for_entries(&mut history, &ids);
-        storage::save_history(&data_dir, &history)?;
-        Ok(res)
+        storage::modify_history(&data_dir, |history| {
+            output_mgr::delete_artifacts_for_entries(history, &ids)
+        })
     })
     .await
     .map_err(|e| format!("Erro interno: {e}"))?

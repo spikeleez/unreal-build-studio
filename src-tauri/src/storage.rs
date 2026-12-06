@@ -8,7 +8,31 @@ use crate::models::{
 use chrono::Utc;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use uuid::Uuid;
+
+static HISTORY_LOCK: Mutex<()> = Mutex::new(());
+
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let file_name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("data");
+    let tmp_path = path.with_file_name(format!("{file_name}.tmp"));
+    fs::write(&tmp_path, bytes)?;
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn quarantine_corrupt_file(path: &Path) -> Option<PathBuf> {
+    let file_name = path.file_name()?.to_str()?;
+    let stamp = Utc::now().format("%Y%m%d-%H%M%S");
+    let backup = path.with_file_name(format!("{file_name}.corrupt-{stamp}"));
+    fs::rename(path, &backup).ok().map(|_| backup)
+}
 
 pub fn get_data_dir() -> PathBuf {
     let base = std::env::var("APPDATA")
@@ -123,8 +147,16 @@ pub fn load_settings(data_dir: &Path) -> Result<GlobalSettings, String> {
     }
     let raw = fs::read_to_string(&path).map_err(|e| format!("Erro lendo configurações: {e}"))?;
     let has_explicit_mode = raw.contains("\"notificationMode\"");
-    let mut parsed = serde_json::from_str::<GlobalSettings>(&raw)
-        .map_err(|e| format!("Erro parseando configurações: {e}"))?;
+    let mut parsed = match serde_json::from_str::<GlobalSettings>(&raw) {
+        Ok(parsed) => parsed,
+        Err(_) => {
+            quarantine_corrupt_file(&path);
+            let mut def = default_global_settings();
+            def.has_completed_welcome = true;
+            save_settings(data_dir, &def)?;
+            return Ok(def);
+        }
+    };
     if !has_explicit_mode && !parsed.notify_on_complete {
         parsed.notification_mode = NotificationMode::Off;
     }
@@ -136,7 +168,7 @@ pub fn save_settings(data_dir: &Path, settings: &GlobalSettings) -> Result<(), S
     let path = data_dir.join("app_settings.json");
     let json = serde_json::to_string_pretty(settings)
         .map_err(|e| format!("Erro serializando configurações: {e}"))?;
-    fs::write(path, json).map_err(|e| format!("Erro salvando configurações: {e}"))
+    write_atomic(&path, json.as_bytes()).map_err(|e| format!("Erro salvando configurações: {e}"))
 }
 
 pub const CURRENT_PROFILE_REVISION: u32 = 1;
@@ -299,7 +331,7 @@ pub fn list_profiles(data_dir: &Path) -> Result<Vec<BuildProfile>, String> {
                 if let Ok(mut p) = serde_json::from_str::<BuildProfile>(&raw) {
                     if migrate_legacy_profile_defaults(&mut p) {
                         if let Ok(updated_json) = serde_json::to_string_pretty(&p) {
-                            let _ = fs::write(&path, updated_json);
+                            let _ = write_atomic(&path, updated_json.as_bytes());
                         }
                     }
                     profiles.push(p);
@@ -327,7 +359,7 @@ pub fn save_profile(data_dir: &Path, mut profile: BuildProfile) -> Result<BuildP
     let path = dir.join(format!("{}.json", profile.id));
     let json = serde_json::to_string_pretty(&profile)
         .map_err(|e| format!("Erro serializando perfil: {e}"))?;
-    fs::write(path, json).map_err(|e| format!("Erro salvando perfil: {e}"))?;
+    write_atomic(&path, json.as_bytes()).map_err(|e| format!("Erro salvando perfil: {e}"))?;
     Ok(profile)
 }
 
@@ -338,7 +370,7 @@ pub fn get_profile(data_dir: &Path, profile_id: &str) -> Result<BuildProfile, St
         serde_json::from_str::<BuildProfile>(&raw).map_err(|e| format!("Perfil inválido: {e}"))?;
     if migrate_legacy_profile_defaults(&mut profile) {
         if let Ok(updated_json) = serde_json::to_string_pretty(&profile) {
-            let _ = fs::write(&path, updated_json);
+            let _ = write_atomic(&path, updated_json.as_bytes());
         }
     }
     Ok(profile)
@@ -420,24 +452,75 @@ pub fn parse_imported_profile(raw_json: &str) -> Result<BuildProfile, String> {
     Ok(profile)
 }
 
-pub fn load_history(data_dir: &Path) -> Result<Vec<BuildHistoryEntry>, String> {
-    let path = data_dir.join("build_history.json");
+fn history_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("build_history.json")
+}
+
+fn read_history_unlocked(data_dir: &Path) -> Result<Vec<BuildHistoryEntry>, String> {
+    let path = history_path(data_dir);
     if !path.exists() {
         return Ok(Vec::new());
     }
     let raw = fs::read_to_string(&path).map_err(|e| format!("Erro lendo histórico: {e}"))?;
-    let mut entries = serde_json::from_str::<Vec<BuildHistoryEntry>>(&raw)
-        .map_err(|e| format!("Erro parseando histórico: {e}"))?;
+    let mut entries = match serde_json::from_str::<Vec<BuildHistoryEntry>>(&raw) {
+        Ok(entries) => entries,
+        Err(e) => {
+            if quarantine_corrupt_file(&path).is_some() {
+                Vec::new()
+            } else {
+                return Err(format!("Erro parseando histórico: {e}"));
+            }
+        }
+    };
     entries.sort_by(|a, b| b.started_at.cmp(&a.started_at));
     Ok(entries)
 }
 
-pub fn save_history(data_dir: &Path, entries: &[BuildHistoryEntry]) -> Result<(), String> {
+fn write_history_unlocked(data_dir: &Path, entries: &[BuildHistoryEntry]) -> Result<(), String> {
     fs::create_dir_all(data_dir).map_err(|e| format!("Erro criando pasta AppData: {e}"))?;
-    let path = data_dir.join("build_history.json");
     let json = serde_json::to_string_pretty(entries)
         .map_err(|e| format!("Erro serializando histórico: {e}"))?;
-    fs::write(path, json).map_err(|e| format!("Erro salvando histórico: {e}"))
+    write_atomic(&history_path(data_dir), json.as_bytes())
+        .map_err(|e| format!("Erro salvando histórico: {e}"))
+}
+
+fn remove_entry_log(entry: &BuildHistoryEntry) {
+    if !entry.log_file_path.is_empty() {
+        let _ = fs::remove_file(&entry.log_file_path);
+    }
+}
+
+pub fn load_history(data_dir: &Path) -> Result<Vec<BuildHistoryEntry>, String> {
+    let _guard = HISTORY_LOCK.lock().map_err(|_| "Histórico bloqueado".to_string())?;
+    read_history_unlocked(data_dir)
+}
+
+pub fn modify_history<F, R>(data_dir: &Path, mutate: F) -> Result<R, String>
+where
+    F: FnOnce(&mut Vec<BuildHistoryEntry>) -> R,
+{
+    let _guard = HISTORY_LOCK.lock().map_err(|_| "Histórico bloqueado".to_string())?;
+    let mut entries = read_history_unlocked(data_dir)?;
+    let result = mutate(&mut entries);
+    write_history_unlocked(data_dir, &entries)?;
+    Ok(result)
+}
+
+pub fn trim_history(entries: &mut Vec<BuildHistoryEntry>, max_entries: usize) -> Vec<BuildHistoryEntry> {
+    if max_entries == 0 || entries.len() <= max_entries {
+        return Vec::new();
+    }
+    let mut excess = entries.len() - max_entries;
+    let mut removed = Vec::new();
+    let mut index = entries.len();
+    while excess > 0 && index > 0 {
+        index -= 1;
+        if !entries[index].pinned {
+            removed.push(entries.remove(index));
+            excess -= 1;
+        }
+    }
+    removed
 }
 
 pub fn append_history_entry(
@@ -445,40 +528,31 @@ pub fn append_history_entry(
     entry: BuildHistoryEntry,
     max_entries: usize,
 ) -> Result<Vec<BuildHistoryEntry>, String> {
-    let mut entries = load_history(data_dir).unwrap_or_default();
-    entries.insert(0, entry);
-    if max_entries > 0 && entries.len() > max_entries {
-        let removed = entries.split_off(max_entries);
-        for old in removed {
-            if !old.log_file_path.is_empty() {
-                let _ = fs::remove_file(&old.log_file_path);
-            }
+    modify_history(data_dir, |entries| {
+        entries.retain(|e| e.id != entry.id);
+        entries.insert(0, entry);
+        for old in trim_history(entries, max_entries) {
+            remove_entry_log(&old);
         }
-    }
-    save_history(data_dir, &entries)?;
-    Ok(entries)
+        entries.clone()
+    })
 }
 
 pub fn delete_history_entry(data_dir: &Path, id: &str) -> Result<Vec<BuildHistoryEntry>, String> {
-    let mut entries = load_history(data_dir).unwrap_or_default();
-    if let Some(pos) = entries.iter().position(|e| e.id == id) {
-        let removed = entries.remove(pos);
-        if !removed.log_file_path.is_empty() {
-            let _ = fs::remove_file(&removed.log_file_path);
+    modify_history(data_dir, |entries| {
+        if let Some(pos) = entries.iter().position(|e| e.id == id) {
+            remove_entry_log(&entries.remove(pos));
         }
-    }
-    save_history(data_dir, &entries)?;
-    Ok(entries)
+        entries.clone()
+    })
 }
 
 pub fn clear_history(data_dir: &Path) -> Result<(), String> {
-    let entries = load_history(data_dir).unwrap_or_default();
-    for entry in entries {
-        if !entry.log_file_path.is_empty() {
-            let _ = fs::remove_file(&entry.log_file_path);
+    modify_history(data_dir, |entries| {
+        for entry in entries.drain(..) {
+            remove_entry_log(&entry);
         }
-    }
-    save_history(data_dir, &[])
+    })
 }
 
 pub fn toggle_pin_history_entry(
@@ -486,12 +560,12 @@ pub fn toggle_pin_history_entry(
     id: &str,
     pinned: bool,
 ) -> Result<Vec<BuildHistoryEntry>, String> {
-    let mut entries = load_history(data_dir).unwrap_or_default();
-    if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
-        entry.pinned = pinned;
-    }
-    save_history(data_dir, &entries)?;
-    Ok(entries)
+    modify_history(data_dir, |entries| {
+        if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
+            entry.pinned = pinned;
+        }
+        entries.clone()
+    })
 }
 
 #[cfg(test)]
@@ -540,5 +614,71 @@ mod signing_tests {
         let imported = parse_imported_profile(&raw).expect("import");
         assert_eq!(imported.signed_by.as_deref(), Some("Spike"));
         assert!(imported.name.ends_with("(Importado)"));
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use crate::models::BuildStatus;
+
+    fn entry(id: &str, started_at: &str, pinned: bool) -> BuildHistoryEntry {
+        BuildHistoryEntry {
+            id: id.to_string(),
+            profile_id: "p".to_string(),
+            profile_name: "P".to_string(),
+            project_name: "Game".to_string(),
+            started_at: started_at.to_string(),
+            finished_at: started_at.to_string(),
+            duration_secs: 1.0,
+            author: String::new(),
+            git_branch: String::new(),
+            git_commit: String::new(),
+            git_commit_subject: String::new(),
+            version: "1.0.0".to_string(),
+            build_number: 1,
+            engine_version: String::new(),
+            platform: "Win64".to_string(),
+            configuration: "Shipping".to_string(),
+            output_path: String::new(),
+            zip_path: None,
+            output_size_bytes: 0,
+            steam_uploaded: false,
+            steam_app_id: None,
+            steam_build_id: None,
+            steam_branch: None,
+            steam_preview: false,
+            stages_executed: Vec::new(),
+            status: BuildStatus::Success,
+            error_message: None,
+            log_file_path: String::new(),
+            pinned,
+            maps_used: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn trim_history_keeps_pinned_entries() {
+        let mut entries = vec![
+            entry("new", "2026-01-03", false),
+            entry("mid", "2026-01-02", false),
+            entry("old-pinned", "2026-01-01", true),
+        ];
+        let removed = trim_history(&mut entries, 2);
+        assert_eq!(removed.len(), 1);
+        assert_eq!(removed[0].id, "mid");
+        assert!(entries.iter().any(|e| e.id == "old-pinned"));
+    }
+
+    #[test]
+    fn corrupt_history_is_quarantined_instead_of_failing() {
+        let dir = std::env::temp_dir().join(format!("ubs_hist_{}", Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("build_history.json"), b"{ not json").unwrap();
+        let loaded = load_history(&dir).unwrap();
+        assert!(loaded.is_empty());
+        append_history_entry(&dir, entry("a", "2026-01-01", false), 10).unwrap();
+        assert_eq!(load_history(&dir).unwrap().len(), 1);
+        let _ = fs::remove_dir_all(&dir);
     }
 }

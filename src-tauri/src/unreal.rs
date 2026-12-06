@@ -417,23 +417,49 @@ pub fn launch_ide_for_project(
     Ok(())
 }
 
-pub fn find_archived_target_dir(archive_dir: &Path, platform: &str) -> Option<PathBuf> {
+pub fn archived_dir_candidates(platform: &str, is_server: bool) -> Vec<String> {
+    let names: &[&str] = match (platform, is_server) {
+        ("Win64", false) => &["Windows", "WindowsClient", "WindowsNoEditor"],
+        ("Win64", true) => &["WindowsServer", "Windows"],
+        ("Linux", false) => &["Linux", "LinuxClient"],
+        ("Linux", true) => &["LinuxServer", "Linux"],
+        ("LinuxArm64", false) => &["LinuxArm64", "LinuxArm64Client"],
+        ("LinuxArm64", true) => &["LinuxArm64Server", "LinuxArm64"],
+        ("Mac", false) => &["Mac", "MacClient"],
+        ("Mac", true) => &["MacServer", "Mac"],
+        _ => &[],
+    };
+    if names.is_empty() {
+        return if is_server {
+            vec![format!("{platform}Server"), platform.to_string()]
+        } else {
+            vec![platform.to_string(), format!("{platform}Client")]
+        };
+    }
+    names.iter().map(|n| n.to_string()).collect()
+}
+
+pub fn find_archived_target_dir(archive_dir: &Path, platform: &str, is_server: bool) -> Option<PathBuf> {
     if !archive_dir.exists() {
         return None;
     }
-    // UAT puts Windows builds under <ArchiveDir>/Windows (or WindowsClient / WindowsServer / Linux / LinuxServer)
-    let candidates = match platform {
-        "Win64" => vec!["Windows", "WindowsClient", "WindowsNoEditor", "WindowsServer"],
-        "Linux" => vec!["Linux", "LinuxServer", "LinuxClient"],
-        "LinuxArm64" => vec!["LinuxArm64", "LinuxArm64Server"],
-        "Mac" => vec!["Mac", "MacClient", "MacServer"],
-        _ => vec![platform],
-    };
-    for c in candidates {
-        let p = archive_dir.join(c);
-        if p.exists() && p.is_dir() {
-            return Some(p);
-        }
+    archived_dir_candidates(platform, is_server)
+        .into_iter()
+        .map(|name| archive_dir.join(name))
+        .find(|p| p.is_dir())
+        .or_else(|| Some(archive_dir.to_path_buf()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn server_depot_prefers_server_folder_on_shared_platform() {
+        assert_eq!(archived_dir_candidates("Win64", true)[0], "WindowsServer");
+        assert_eq!(archived_dir_candidates("Win64", false)[0], "Windows");
+        assert!(!archived_dir_candidates("Win64", false).contains(&"WindowsServer".to_string()));
+        assert_eq!(archived_dir_candidates("Linux", true)[0], "LinuxServer");
+        assert_eq!(archived_dir_candidates("Android", true)[0], "AndroidServer");
     }
-    Some(archive_dir.to_path_buf())
 }

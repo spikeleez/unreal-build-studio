@@ -16,6 +16,8 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+const AUTO_STASH_MESSAGE: &str = "UnrealSteamStudio-AutoStash";
+
 fn git_cmd(repo_dir: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(repo_dir);
@@ -783,6 +785,119 @@ pub fn resolve_target_ref(config: &GitProfileConfig, default_branch: &str) -> St
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn checkout_direct_target<F>(
+    repo_root: &Path,
+    config: &GitProfileConfig,
+    target_ref: &str,
+    remote_prefix: &str,
+    primary_remote: &str,
+    remote_url: Option<&str>,
+    pat: Option<&str>,
+    log: &mut F,
+) -> Result<(), String>
+where
+    F: FnMut(&str, &str),
+{
+    if config.target_mode == GitTargetMode::Commit {
+        log("info", &format!("Fazendo checkout do commit {target_ref}..."));
+        run_git_capture(repo_root, &["checkout", "--detach", target_ref])?;
+    } else {
+        let local_branch = target_ref
+            .strip_prefix(remote_prefix)
+            .or_else(|| target_ref.strip_prefix("origin/"))
+            .unwrap_or(target_ref);
+        let has_local = ref_exists(repo_root, &format!("refs/heads/{local_branch}"));
+        let has_remote = ref_exists(
+            repo_root,
+            &format!("refs/remotes/{primary_remote}/{local_branch}"),
+        );
+
+        if has_local {
+            log("info", &format!("Trocando para branch '{local_branch}'..."));
+            run_git_capture(repo_root, &["checkout", local_branch])?;
+            if config.auto_pull && has_remote {
+                log(
+                    "info",
+                    &format!("Sincronizando (git pull --ff-only {primary_remote} {local_branch})..."),
+                );
+                let out = git_cmd_with_pat(repo_root, pat, remote_url)
+                    .env("GIT_TERMINAL_PROMPT", "0")
+                    .args(["pull", "--ff-only", primary_remote, local_branch])
+                    .output()
+                    .map_err(|e| format!("Falha no git pull: {e}"))?;
+                if !out.status.success() {
+                    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    return Err(format!("Falha no pull fast-forward: {err}"));
+                }
+            }
+        } else if has_remote {
+            log(
+                "info",
+                &format!(
+                    "Criando branch local '{local_branch}' a partir de {primary_remote}/{local_branch}..."
+                ),
+            );
+            run_git_capture(
+                repo_root,
+                &[
+                    "checkout",
+                    "-b",
+                    local_branch,
+                    &format!("{primary_remote}/{local_branch}"),
+                ],
+            )?;
+        } else {
+            return Err(format!(
+                "Branch '{target_ref}' não encontrada localmente nem em {primary_remote}."
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn find_auto_stash_ref(repo_root: &Path) -> Option<String> {
+    let listing = run_git_readonly_capture(repo_root, &["stash", "list", "--format=%gd %s"]).ok()?;
+    listing
+        .lines()
+        .find(|line| line.contains(AUTO_STASH_MESSAGE))
+        .and_then(|line| line.split_whitespace().next())
+        .map(|r| r.to_string())
+}
+
+fn pop_auto_stash<F>(repo_root: &Path, log: &mut F)
+where
+    F: FnMut(&str, &str),
+{
+    match find_auto_stash_ref(repo_root) {
+        Some(stash_ref) => {
+            log("info", "Restaurando alterações locais do auto-stash (git stash pop)...");
+            if let Err(e) = run_git_capture(repo_root, &["stash", "pop", &stash_ref]) {
+                log(
+                    "warn",
+                    &format!("Conflito ao restaurar o auto-stash ({stash_ref}). Suas alterações continuam salvas no stash: {e}"),
+                );
+            }
+        }
+        None => log(
+            "warn",
+            "Auto-stash do Unreal Build Studio não encontrado na lista de stashes; nada para restaurar.",
+        ),
+    }
+}
+
+fn rollback_direct_checkout<F>(repo_root: &Path, previous_branch: Option<&str>, log: &mut F)
+where
+    F: FnMut(&str, &str),
+{
+    if let Some(prev) = previous_branch {
+        if let Err(e) = run_git_capture(repo_root, &["checkout", prev]) {
+            log("warn", &format!("Não foi possível voltar para a branch '{prev}': {e}"));
+        }
+    }
+    pop_auto_stash(repo_root, log);
+}
+
 pub fn sync_repository_for_build<F>(
     uproject_path: &Path,
     config: &GitProfileConfig,
@@ -884,68 +999,27 @@ where
                         log("warn", "Alterações locais detectadas. Criando auto-stash temporário...");
                         run_git_capture(
                             &repo_root,
-                            &["stash", "push", "-u", "-m", "UnrealSteamStudio-AutoStash"],
+                            &["stash", "push", "-u", "-m", AUTO_STASH_MESSAGE],
                         )?;
                         did_stash = true;
                     }
                 }
             }
 
-            if config.target_mode == GitTargetMode::Commit {
-                log("info", &format!("Fazendo checkout do commit {target_ref}..."));
-                run_git_capture(&repo_root, &["checkout", "--detach", &target_ref])?;
-            } else {
-                // Handle both local branch names and <remote>/<branch>
-                let local_branch = target_ref
-                    .strip_prefix(&remote_prefix)
-                    .or_else(|| target_ref.strip_prefix("origin/"))
-                    .unwrap_or(target_ref.as_str());
-                let has_local = ref_exists(&repo_root, &format!("refs/heads/{local_branch}"));
-                let has_remote = ref_exists(
-                    &repo_root,
-                    &format!("refs/remotes/{primary_remote}/{local_branch}"),
-                );
-
-                if has_local {
-                    log("info", &format!("Trocando para branch '{local_branch}'..."));
-                    run_git_capture(&repo_root, &["checkout", local_branch])?;
-                    if config.auto_pull && has_remote {
-                        log(
-                            "info",
-                            &format!("Sincronizando (git pull --ff-only {primary_remote} {local_branch})..."),
-                        );
-                        let remote_url = status_after.remote_url.as_deref();
-                        let out = git_cmd_with_pat(&repo_root, pat, remote_url)
-                            .env("GIT_TERMINAL_PROMPT", "0")
-                            .args(["pull", "--ff-only", &primary_remote, local_branch])
-                            .output()
-                            .map_err(|e| format!("Falha no git pull: {e}"))?;
-                        if !out.status.success() {
-                            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                            return Err(format!("Falha no pull fast-forward: {err}"));
-                        }
-                    }
-                } else if has_remote {
-                    log(
-                        "info",
-                        &format!(
-                            "Criando branch local '{local_branch}' a partir de {primary_remote}/{local_branch}..."
-                        ),
-                    );
-                    run_git_capture(
-                        &repo_root,
-                        &[
-                            "checkout",
-                            "-b",
-                            local_branch,
-                            &format!("{primary_remote}/{local_branch}"),
-                        ],
-                    )?;
-                } else {
-                    return Err(format!(
-                        "Branch '{target_ref}' não encontrada localmente nem em {primary_remote}."
-                    ));
+            if let Err(err) = checkout_direct_target(
+                &repo_root,
+                config,
+                &target_ref,
+                &remote_prefix,
+                &primary_remote,
+                status_after.remote_url.as_deref(),
+                pat,
+                &mut log,
+            ) {
+                if did_stash {
+                    rollback_direct_checkout(&repo_root, previous_branch.as_deref(), &mut log);
                 }
+                return Err(err);
             }
 
             let commit_hash = run_git_readonly_capture(&repo_root, &["rev-parse", "HEAD"])?
@@ -1078,6 +1152,12 @@ where
     }
 }
 
+impl SyncedWorkspace {
+    pub fn requires_restore(&self, restore_branch_after_build: bool) -> bool {
+        self.did_stash || (restore_branch_after_build && self.previous_branch.is_some())
+    }
+}
+
 pub fn restore_after_build<F>(ws: &SyncedWorkspace, mut log: F)
 where
     F: FnMut(&str, &str),
@@ -1089,9 +1169,6 @@ where
         }
     }
     if ws.did_stash {
-        log("info", "Restaurando alterações locais do auto-stash (git stash pop)...");
-        if let Err(e) = run_git_capture(&ws.repo_root, &["stash", "pop"]) {
-            log("warn", &format!("Conflito ou aviso no stash pop: {e}"));
-        }
+        pop_auto_stash(&ws.repo_root, &mut log);
     }
 }
