@@ -6,6 +6,15 @@ Seções marcadas como **Hotfix** são correções pequenas publicadas sem uma r
 
 ---
 
+## [v2.0.1] — Hotfix · Patch notes de hotfix
+
+### Correções
+
+- Primeira atualização de teste do canal de hotfix: o app agora reconhece hotfixes, mostra o selo **HOTFIX** nas Configurações e na janela de Patch Notes, e lista os hotfixes da versão instalada.
+- O canal **Estável** passa a receber hotfixes automaticamente; o canal **Beta** fica reservado para pré-lançamentos.
+
+---
+
 ## [v2.0.0] — Fila e Agendamentos, Webhooks, Hooks de Pipeline e Verificação Pré-voo
 
 ### Novidades
