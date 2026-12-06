@@ -22,6 +22,7 @@ const SCREEN_ORDER: ScreenId[] = [
   "cancelled",
   "history",
   "build_details",
+  "automation",
   "profiles",
   "export_profile",
   "user_profile",

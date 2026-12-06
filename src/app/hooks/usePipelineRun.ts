@@ -40,6 +40,7 @@ export interface PipelineRunState {
   lastRunActionMode: PipelineActionMode;
   stageTrack: PipelineStageTrack;
   beginRun: (mode: PipelineActionMode, t: Translate) => void;
+  beginAutomatedRun: (mode: PipelineActionMode) => void;
   markStopped: () => void;
   markSucceeded: (mode: PipelineActionMode) => void;
   markCancelled: () => void;
@@ -110,7 +111,7 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
 
   const clearSteamGuardPrompt = useCallback(() => setSteamGuardPrompt(null), []);
 
-  const beginRun = useCallback((mode: PipelineActionMode, t: Translate) => {
+  const resetForRun = useCallback((mode: PipelineActionMode) => {
     setLogs([]);
     setElapsedSecs(0);
     setSteamGuardPrompt(null);
@@ -118,6 +119,18 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
     setLastRunErrorStage(null);
     setLastRunActionMode(mode);
     setStageTrack(EMPTY_STAGE_TRACK);
+  }, []);
+
+  const beginAutomatedRun = useCallback(
+    (mode: PipelineActionMode) => {
+      resetForRun(mode);
+      setIsRunning(true);
+    },
+    [resetForRun]
+  );
+
+  const beginRun = useCallback((mode: PipelineActionMode, t: Translate) => {
+    resetForRun(mode);
     setProgress({
       runId: "",
       stage: t("Iniciando", "Starting"),
@@ -128,7 +141,7 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
       running: true,
     });
     setIsRunning(true);
-  }, []);
+  }, [resetForRun]);
 
   const markStopped = useCallback(() => {
     setIsRunning(false);
@@ -169,6 +182,7 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
     lastRunActionMode,
     stageTrack,
     beginRun,
+    beginAutomatedRun,
     markStopped,
     markSucceeded,
     markCancelled,

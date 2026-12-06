@@ -1,0 +1,215 @@
+use crate::build_queue::BuildQueue;
+use crate::models::{
+    BuildQueueSnapshot, BuildTrigger, EnqueueBuildRequest, QueueMoveDirection,
+};
+use crate::run_launcher::{launch_pipeline, LaunchError, PipelineLaunchRequest, RunOutcome};
+use crate::storage;
+use serde::Serialize;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager};
+
+pub struct BuildQueueState {
+    data_dir: PathBuf,
+    queue: Mutex<BuildQueue>,
+}
+
+impl BuildQueueState {
+    pub fn load(data_dir: PathBuf) -> Self {
+        let snapshot = storage::load_queue(&data_dir).unwrap_or_default();
+        Self {
+            data_dir,
+            queue: Mutex::new(BuildQueue::from_snapshot(snapshot)),
+        }
+    }
+}
+
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct QueueDispatchFailedEvent {
+    item_id: String,
+    profile_name: String,
+    error: String,
+}
+
+fn with_queue<R>(app: &AppHandle, f: impl FnOnce(&mut BuildQueue) -> R) -> Result<R, String> {
+    let state = app.state::<BuildQueueState>();
+    let (result, snapshot) = {
+        let mut queue = state
+            .queue
+            .lock()
+            .map_err(|_| "Erro de sincronização da fila de builds".to_string())?;
+        let result = f(&mut queue);
+        (result, queue.snapshot())
+    };
+    let _ = storage::save_queue(&state.data_dir, &snapshot);
+    let _ = app.emit("build-queue-changed", &snapshot);
+    Ok(result)
+}
+
+fn current_snapshot(app: &AppHandle) -> Result<BuildQueueSnapshot, String> {
+    let state = app.state::<BuildQueueState>();
+    let queue = state
+        .queue
+        .lock()
+        .map_err(|_| "Erro de sincronização da fila de builds".to_string())?;
+    Ok(queue.snapshot())
+}
+
+/// Appends builds to the queue. With `skip_duplicates`, a profile/mode pair already waiting is not added twice.
+pub fn enqueue_builds(
+    app: &AppHandle,
+    requests: &[EnqueueBuildRequest],
+    trigger: &BuildTrigger,
+    skip_duplicates: bool,
+) -> Result<usize, String> {
+    let data_dir = app.state::<BuildQueueState>().data_dir.clone();
+    let mut resolved = Vec::with_capacity(requests.len());
+    for request in requests {
+        let profile = storage::get_profile(&data_dir, &request.profile_id)?;
+        resolved.push((request, profile.name));
+    }
+
+    let added = with_queue(app, |queue| {
+        let mut added = 0usize;
+        for (request, profile_name) in &resolved {
+            if skip_duplicates && queue.has_pending(&request.profile_id, &request.mode) {
+                continue;
+            }
+            queue.enqueue(
+                &request.profile_id,
+                profile_name,
+                request.mode.clone(),
+                trigger.clone(),
+            );
+            added += 1;
+        }
+        added
+    })?;
+
+    if added > 0 {
+        dispatch_next(app);
+    }
+    Ok(added)
+}
+
+/// Starts the next queued build when no pipeline is running. Blocking: call from a worker thread.
+pub fn dispatch_next(app: &AppHandle) {
+    loop {
+        let Ok(Some(item)) = with_queue(app, |queue| queue.take_next()) else {
+            return;
+        };
+
+        let data_dir = app.state::<BuildQueueState>().data_dir.clone();
+        let launch = storage::get_profile(&data_dir, &item.profile_id)
+            .map_err(LaunchError::Failed)
+            .and_then(|profile| {
+                launch_pipeline(
+                    app,
+                    PipelineLaunchRequest {
+                        profile,
+                        mode: item.mode.clone(),
+                        existing_output_override: None,
+                        trigger: item.trigger.clone(),
+                        persist_profile: false,
+                    },
+                )
+            });
+
+        match launch {
+            Ok(run_id) => {
+                let _ = with_queue(app, |queue| queue.attach_run(&item.id, &run_id));
+                return;
+            }
+            Err(LaunchError::Busy) => {
+                let _ = with_queue(app, |queue| queue.return_to_pending(&item.id));
+                return;
+            }
+            Err(LaunchError::Failed(error)) => {
+                let _ = with_queue(app, |queue| queue.drop_item(&item.id));
+                let _ = app.emit(
+                    "build-queue-dispatch-failed",
+                    QueueDispatchFailedEvent {
+                        item_id: item.id.clone(),
+                        profile_name: item.profile_name.clone(),
+                        error,
+                    },
+                );
+            }
+        }
+    }
+}
+
+pub fn on_run_finished(app: &AppHandle, outcome: &RunOutcome) {
+    let _ = with_queue(app, |queue| {
+        queue.complete(&outcome.run_id, outcome.ok, outcome.cancelled)
+    });
+    dispatch_next(app);
+}
+
+fn spawn_dispatch(app: &AppHandle) {
+    let app = app.clone();
+    std::thread::spawn(move || dispatch_next(&app));
+}
+
+#[tauri::command]
+pub fn get_build_queue(app: AppHandle) -> Result<BuildQueueSnapshot, String> {
+    current_snapshot(&app)
+}
+
+#[tauri::command]
+pub async fn enqueue_profile_builds(
+    app: AppHandle,
+    requests: Vec<EnqueueBuildRequest>,
+) -> Result<BuildQueueSnapshot, String> {
+    let worker_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        enqueue_builds(&worker_app, &requests, &BuildTrigger::queue(), false)
+    })
+    .await
+    .map_err(|e| format!("Erro interno: {e}"))??;
+    current_snapshot(&app)
+}
+
+#[tauri::command]
+pub fn remove_queued_build(app: AppHandle, item_id: String) -> Result<BuildQueueSnapshot, String> {
+    with_queue(&app, |queue| queue.remove_pending(&item_id))?;
+    current_snapshot(&app)
+}
+
+#[tauri::command]
+pub fn move_queued_build(
+    app: AppHandle,
+    item_id: String,
+    direction: QueueMoveDirection,
+) -> Result<BuildQueueSnapshot, String> {
+    with_queue(&app, |queue| queue.move_pending(&item_id, direction))?;
+    current_snapshot(&app)
+}
+
+#[tauri::command]
+pub fn clear_build_queue(app: AppHandle) -> Result<BuildQueueSnapshot, String> {
+    with_queue(&app, |queue| queue.clear_pending())?;
+    current_snapshot(&app)
+}
+
+#[tauri::command]
+pub fn set_build_queue_paused(
+    app: AppHandle,
+    paused: bool,
+) -> Result<BuildQueueSnapshot, String> {
+    with_queue(&app, |queue| queue.set_paused(paused))?;
+    if !paused {
+        spawn_dispatch(&app);
+    }
+    current_snapshot(&app)
+}
+
+#[tauri::command]
+pub fn set_build_queue_stop_on_failure(
+    app: AppHandle,
+    stop_on_failure: bool,
+) -> Result<BuildQueueSnapshot, String> {
+    with_queue(&app, |queue| queue.set_stop_on_failure(stop_on_failure))?;
+    current_snapshot(&app)
+}

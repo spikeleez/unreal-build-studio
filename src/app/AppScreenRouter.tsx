@@ -1,6 +1,7 @@
 import React from "react";
 import type { ScreenId } from "../components/ForgeUI";
 import { useAppControllerContext } from "./AppControllerContext";
+import { AutomationScreen } from "./screens/AutomationScreen";
 import { HistoryScreen, BuildDetailsScreen } from "./screens/HistoryAndDetailsScreens";
 import { OnboardingScreen, OverviewScreen } from "./screens/OnboardingAndOverviewScreens";
 import { OutputScreen } from "./screens/OutputDiskScreen";
@@ -36,6 +37,7 @@ const STATIC_SCREENS: Partial<Record<ScreenId, React.FC>> = {
   cancelled: CancelledScreen,
   failure: FailureScreen,
   history: HistoryScreen,
+  automation: AutomationScreen,
   profiles: ProfilesScreen,
   user_profile: UserProfileScreen,
   settings: SettingsScreen,

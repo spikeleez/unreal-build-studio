@@ -15,6 +15,7 @@ import {
   ForgeIconFolder,
   ForgeIconGit,
   ForgeIconHistory,
+  ForgeIconAutomation,
   ForgeIconOverview,
   ForgeIconProfiles,
   ForgeIconSearch,
@@ -53,6 +54,7 @@ export type ScreenId =
   | "cancelled"
   | "history"
   | "build_details"
+  | "automation"
   | "profiles"
   | "export_profile"
   | "user_profile"
@@ -487,6 +489,7 @@ const PRIMARY_NAV: NavEntry[] = [
   { id: "output", pt: "Saída e arquivos", en: "Output & files", icon: ForgeIconFolder },
   { id: "steam", pt: "Steam", en: "Steam", icon: ForgeIconSteam },
   { id: "history", pt: "Histórico", en: "History", icon: ForgeIconHistory },
+  { id: "automation", pt: "Fila e agendamentos", en: "Queue & schedules", icon: ForgeIconAutomation },
 ];
 
 const SECONDARY_NAV: NavEntry[] = [

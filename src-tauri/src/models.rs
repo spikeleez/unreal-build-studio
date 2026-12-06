@@ -614,6 +614,8 @@ pub struct BuildHistoryEntry {
     pub pinned: bool,
     #[serde(default)]
     pub maps_used: Vec<String>,
+    #[serde(default)]
+    pub trigger: BuildTrigger,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -735,4 +737,127 @@ pub struct VdfPreview {
     pub app_vdf_name: String,
     pub app_vdf_content: String,
     pub depot_vdfs: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildTriggerKind {
+    #[default]
+    Manual,
+    Queue,
+    Schedule,
+    GitCommit,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildTrigger {
+    pub kind: BuildTriggerKind,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default)]
+    pub schedule_id: Option<String>,
+    #[serde(default)]
+    pub commit: Option<String>,
+}
+
+impl BuildTrigger {
+    pub fn manual() -> Self {
+        Self::default()
+    }
+
+    pub fn queue() -> Self {
+        Self {
+            kind: BuildTriggerKind::Queue,
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum QueuedBuildStatus {
+    Pending,
+    Running,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QueuedBuild {
+    pub id: String,
+    pub profile_id: String,
+    pub profile_name: String,
+    pub mode: PipelineActionMode,
+    pub trigger: BuildTrigger,
+    pub enqueued_at: String,
+    pub status: QueuedBuildStatus,
+    #[serde(default)]
+    pub run_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnqueueBuildRequest {
+    pub profile_id: String,
+    pub mode: PipelineActionMode,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueMoveDirection {
+    Up,
+    Down,
+    Top,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildQueueSnapshot {
+    pub items: Vec<QueuedBuild>,
+    pub paused: bool,
+    pub stop_on_failure: bool,
+    #[serde(default)]
+    pub paused_reason: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum ScheduleTrigger {
+    Daily { time: String, weekdays: Vec<u8> },
+    Interval { every_minutes: u32 },
+    GitCommit { poll_minutes: u32 },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleRuntimeState {
+    #[serde(default)]
+    pub last_triggered_at: Option<String>,
+    #[serde(default)]
+    pub last_polled_at: Option<String>,
+    #[serde(default)]
+    pub last_seen_commits: std::collections::HashMap<String, String>,
+    #[serde(default)]
+    pub last_error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildSchedule {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+    pub profile_ids: Vec<String>,
+    pub mode: PipelineActionMode,
+    pub trigger: ScheduleTrigger,
+    #[serde(default)]
+    pub created_at: String,
+    #[serde(default)]
+    pub updated_at: String,
+    #[serde(default)]
+    pub state: ScheduleRuntimeState,
 }

@@ -202,6 +202,41 @@ export const ForgeIconHistory: React.FC<ForgeIconProps> = ({
   </svg>
 );
 
+export const ForgeIconAutomation: React.FC<ForgeIconProps> = ({
+  className = "w-[20px] h-[20px]",
+}) => (
+  <svg
+    width="20"
+    height="20"
+    viewBox="0 0 20 20"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+  >
+    <path
+      d="M3.33333 5H11.6667M3.33333 10H9.16667M3.33333 15H7.5"
+      stroke="currentColor"
+      strokeWidth="1.45833"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M17.5 13.3333C17.5 15.6345 15.6345 17.5 13.3333 17.5C11.0321 17.5 9.16667 15.6345 9.16667 13.3333C9.16667 11.0321 11.0321 9.16667 13.3333 9.16667C15.6345 9.16667 17.5 11.0321 17.5 13.3333Z"
+      stroke="currentColor"
+      strokeWidth="1.45833"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M13.3333 11.6667V13.3333L14.5833 14.1667"
+      stroke="currentColor"
+      strokeWidth="1.45833"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 export const ForgeIconProfiles: React.FC<ForgeIconProps> = ({
   className = "w-[20px] h-[20px]",
 }) => (

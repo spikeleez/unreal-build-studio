@@ -13,6 +13,7 @@ import type {
 } from "../types/models";
 import { normalizeThemeMode } from "../utils/format";
 import { useLatestRef } from "../hooks/useLatestRef";
+import { useAutomationRunEvents } from "../hooks/useAutomationRunEvents";
 import { useTauriEvent } from "../hooks/useTauriEvent";
 import { useToast } from "../hooks/useToast";
 import { useAppCloseFlow } from "./hooks/useAppCloseFlow";
@@ -514,6 +515,7 @@ export function useAppController() {
 
     const mode = pipeline.lastRunActionMode;
     const profName =
+      payload.historyEntry?.profileName ||
       refreshedActive?.name ||
       profiles.find((p) => p.id === activeProfileId)?.name ||
       "Unreal Build Studio";
@@ -618,6 +620,26 @@ export function useAppController() {
     }
     setScreen(target as ScreenId);
   };
+
+  useAutomationRunEvents({
+    onAutomatedRunStarted: (ev) => {
+      pipeline.beginAutomatedRun(ev.mode);
+      showToast(
+        t(
+          `Build automática iniciada: ${ev.profileName}`,
+          `Automated build started: ${ev.profileName}`
+        )
+      );
+    },
+    onDispatchFailed: (ev) => {
+      showToast(
+        t(
+          `Não foi possível iniciar ${ev.profileName} pela fila: ${ev.error}`,
+          `Could not start ${ev.profileName} from the queue: ${ev.error}`
+        )
+      );
+    },
+  });
 
   useTauriEvent<PipelineFinishedEvent>("pipeline-finished", handlePipelineFinished);
   useTauriEvent<PipelineStageCompletedEvent>("pipeline-stage-completed", () =>
