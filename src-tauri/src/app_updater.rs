@@ -371,6 +371,7 @@ fn install_pending_internal(app: &AppHandle, restart_after_install: bool) -> Res
 
     if let Some(app_state) = app.try_state::<AppState>() {
         app_state.allow_exit.store(true, Ordering::SeqCst);
+        app_state.release_single_instance();
     }
 
     let ver_tag = format_ver_tag(&pkg.version);
@@ -394,6 +395,7 @@ fn install_pending_internal(app: &AppHandle, restart_after_install: bool) -> Res
 
     if !restart_after_install {
         hide_all_windows_for_exit(app);
+        let _ = app.remove_tray_by_id(crate::tray_manager::MAIN_TRAY_ID);
     }
 
     let install_res = pkg
@@ -408,6 +410,7 @@ fn install_pending_internal(app: &AppHandle, restart_after_install: bool) -> Res
             if let Some(app_state) = app.try_state::<AppState>() {
                 if restart_after_install {
                     app_state.allow_exit.store(false, Ordering::SeqCst);
+                    app_state.reacquire_single_instance(app);
                 }
             }
             if let Ok(mut guard) = updater_state.pending.lock() {

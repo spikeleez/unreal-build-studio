@@ -1,6 +1,6 @@
 [package]
 name = "unreal-build-studio"
-version = "1.0.4"
+version = "1.0.5"
 description = "Unreal Build Studio — Automação de Builds Unreal Engine, GitHub e SteamPipe"
 authors = ["Spike"]
 edition = "2021"
@@ -34,5 +34,6 @@ windows-sys = { version = "0.59", features = [
     "Win32_System_Memory",
     "Win32_System_Threading",
     "Win32_System_JobObjects",
-    "Win32_Storage_FileSystem"
+    "Win32_Storage_FileSystem",
+    "Win32_UI_WindowsAndMessaging"
 ] }

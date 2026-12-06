@@ -1397,7 +1397,7 @@ export const App: React.FC = () => {
               theme={themeMode}
               onChangeTheme={(t, e) => void handleChangeTheme(t, e)}
               diskInfo={diskInfo}
-              appVersion={updateStatus?.currentVersion || "1.0.4"}
+              appVersion={updateStatus?.currentVersion || "1.0.5"}
               dirtyDraft={dirtyDraft}
               updaterSnapshot={updaterSnapshot}
               onOpenUpdates={() => {

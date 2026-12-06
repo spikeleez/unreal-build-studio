@@ -5,6 +5,7 @@ mod models;
 mod output_mgr;
 mod pipeline;
 mod runner;
+mod single_instance;
 mod steam;
 mod storage;
 mod tray_manager;
@@ -38,6 +39,52 @@ pub(crate) struct AppState {
     pub(crate) last_tray_hide_at: Mutex<Option<std::time::Instant>>,
     pub(crate) last_tray_anchor_x: Mutex<Option<f64>>,
     pub(crate) last_tray_height: Mutex<f64>,
+    pub(crate) instance_guard: Mutex<Option<single_instance::SingleInstanceGuard>>,
+}
+
+impl AppState {
+    pub(crate) fn start_single_instance_ipc(&self, app: &AppHandle) {
+        if let Ok(mut guard) = self.instance_guard.lock() {
+            if let Some(ref mut lock_guard) = *guard {
+                let app_handle = app.clone();
+                single_instance::start_ipc_server(lock_guard, move |show_main| {
+                    if show_main {
+                        let app_main = app_handle.clone();
+                        let _ = app_handle.run_on_main_thread(move || {
+                            tray_manager::show_main_window_inner(&app_main);
+                        });
+                    }
+                });
+            }
+        }
+    }
+
+    pub(crate) fn release_single_instance(&self) {
+        if let Ok(mut guard) = self.instance_guard.lock() {
+            if let Some(mut lock_guard) = guard.take() {
+                lock_guard.release();
+            }
+        }
+    }
+
+    pub(crate) fn reacquire_single_instance(&self, app: &AppHandle) {
+        let should_acquire = self
+            .instance_guard
+            .lock()
+            .map(|g| g.is_none())
+            .unwrap_or(false);
+        if !should_acquire {
+            return;
+        }
+        if let single_instance::InstanceAcquisition::Primary(new_guard) =
+            single_instance::acquire_or_notify(true)
+        {
+            if let Ok(mut guard) = self.instance_guard.lock() {
+                *guard = Some(new_guard);
+            }
+            self.start_single_instance_ipc(app);
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -807,6 +854,12 @@ fn get_app_update_status(app: AppHandle) -> AppUpdateStatus {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let launch_in_tray = std::env::args().any(|a| a == "--tray");
+    let instance_guard = match single_instance::acquire_or_notify(launch_in_tray) {
+        single_instance::InstanceAcquisition::Primary(g) => g,
+        single_instance::InstanceAcquisition::Delegated => return,
+    };
+
     let data_dir = storage::get_data_dir();
     let state = AppState {
         data_dir,
@@ -820,6 +873,7 @@ pub fn run() {
         last_tray_hide_at: Mutex::new(None),
         last_tray_anchor_x: Mutex::new(None),
         last_tray_height: Mutex::new(tray_manager::TRAY_INITIAL_HEIGHT_LOGICAL),
+        instance_guard: Mutex::new(Some(instance_guard)),
     };
 
     let app = tauri::Builder::default()
@@ -830,6 +884,7 @@ pub fn run() {
         .setup(|app| {
             app.manage(app_updater::AppUpdaterState::new(app.handle()));
             tray_manager::setup_tray_and_windows(app)?;
+            app.state::<AppState>().start_single_instance_ipc(app.handle());
             app_updater::schedule_startup_and_periodic_checks(app.handle().clone());
             Ok(())
         })
@@ -904,13 +959,19 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("Erro compilando Unreal Build Studio");
 
-    app.run(|app_handle, event| {
-        if let tauri::RunEvent::ExitRequested { api, .. } = event {
+    app.run(|app_handle, event| match event {
+        tauri::RunEvent::ExitRequested { api, .. } => {
             let state = app_handle.state::<AppState>();
             if !state.allow_exit.load(std::sync::atomic::Ordering::SeqCst) {
                 api.prevent_exit();
             }
         }
+        tauri::RunEvent::Exit => {
+            let _ = app_handle.remove_tray_by_id(tray_manager::MAIN_TRAY_ID);
+            let state = app_handle.state::<AppState>();
+            state.release_single_instance();
+        }
+        _ => {}
     });
 }
 

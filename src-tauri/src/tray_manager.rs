@@ -190,6 +190,30 @@ pub fn hide_main_to_tray_inner(app: &AppHandle) {
     }
 }
 
+fn perform_exit_sequence(app: &AppHandle, apply_pending_update: bool) {
+    let st = app.state::<AppState>();
+    st.allow_exit.store(true, Ordering::SeqCst);
+
+    if apply_pending_update {
+        for label in ["main", "tray", "notify", "prompt"] {
+            if let Some(w) = app.get_webview_window(label) {
+                let _ = w.hide();
+            }
+        }
+        let _ = app.remove_tray_by_id(MAIN_TRAY_ID);
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if !crate::app_updater::try_install_pending_on_exit(&app_clone) {
+                app_clone.exit(0);
+            }
+        });
+    } else {
+        let _ = app.remove_tray_by_id(MAIN_TRAY_ID);
+        st.release_single_instance();
+        app.exit(0);
+    }
+}
+
 fn hide_tray_popup_inner(app: &AppHandle) {
     if let Some(tray_win) = app.get_webview_window("tray") {
         let _ = tray_win.hide();
@@ -300,25 +324,9 @@ pub fn setup_tray_and_windows(app: &App) -> tauri::Result<()> {
                             hide_main_to_tray_inner(&main_app_handle);
                         }
                         CloseBehavior::Exit if !has_active_run => {
-                            st.allow_exit.store(true, Ordering::SeqCst);
-                            if cfg.auto_install_on_exit
-                                && crate::app_updater::has_pending_update(&main_app_handle)
-                            {
-                                for label in ["main", "tray", "notify", "prompt"] {
-                                    if let Some(w) = main_app_handle.get_webview_window(label) {
-                                        let _ = w.hide();
-                                    }
-                                }
-                                let app_clone = main_app_handle.clone();
-                                tauri::async_runtime::spawn_blocking(move || {
-                                    if !crate::app_updater::try_install_pending_on_exit(&app_clone)
-                                    {
-                                        app_clone.exit(0);
-                                    }
-                                });
-                            } else {
-                                main_app_handle.exit(0);
-                            }
+                            let should_apply_update = cfg.auto_install_on_exit
+                                && crate::app_updater::has_pending_update(&main_app_handle);
+                            perform_exit_sequence(&main_app_handle, should_apply_update);
                         }
                         _ => {
                             show_main_window_inner(&main_app_handle);
@@ -391,31 +399,33 @@ pub fn setup_tray_and_windows(app: &App) -> tauri::Result<()> {
         });
     }
 
-    TrayIconBuilder::with_id(MAIN_TRAY_ID)
-        .icon(tauri::include_image!("icons/window-icon.png"))
-        .tooltip("Unreal Build Studio — Pronto")
-        .show_menu_on_left_click(false)
-        .on_tray_icon_event(|tray, event| {
-            let app_h = tray.app_handle();
-            match event {
-                TrayIconEvent::Click {
-                    button: MouseButton::Left | MouseButton::Right,
-                    button_state: MouseButtonState::Up,
-                    position,
-                    ..
-                } => {
-                    toggle_tray_popup(app_h, Some(position));
+    if app.tray_by_id(MAIN_TRAY_ID).is_none() {
+        TrayIconBuilder::with_id(MAIN_TRAY_ID)
+            .icon(tauri::include_image!("icons/window-icon.png"))
+            .tooltip("Unreal Build Studio — Pronto")
+            .show_menu_on_left_click(false)
+            .on_tray_icon_event(|tray, event| {
+                let app_h = tray.app_handle();
+                match event {
+                    TrayIconEvent::Click {
+                        button: MouseButton::Left | MouseButton::Right,
+                        button_state: MouseButtonState::Up,
+                        position,
+                        ..
+                    } => {
+                        toggle_tray_popup(app_h, Some(position));
+                    }
+                    TrayIconEvent::DoubleClick {
+                        button: MouseButton::Left,
+                        ..
+                    } => {
+                        show_main_window_inner(app_h);
+                    }
+                    _ => {}
                 }
-                TrayIconEvent::DoubleClick {
-                    button: MouseButton::Left,
-                    ..
-                } => {
-                    show_main_window_inner(app_h);
-                }
-                _ => {}
-            }
-        })
-        .build(app)?;
+            })
+            .build(app)?;
+    }
 
     Ok(())
 }
@@ -709,22 +719,6 @@ pub fn exit_application(
             .map(|cfg| cfg.auto_install_on_exit)
             .unwrap_or(true);
 
-    state.allow_exit.store(true, Ordering::SeqCst);
-
-    if should_apply_update {
-        for label in ["main", "tray", "notify", "prompt"] {
-            if let Some(w) = app.get_webview_window(label) {
-                let _ = w.hide();
-            }
-        }
-        let app_clone = app.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            if !crate::app_updater::try_install_pending_on_exit(&app_clone) {
-                app_clone.exit(0);
-            }
-        });
-    } else {
-        app.exit(0);
-    }
+    perform_exit_sequence(&app, should_apply_update);
     Ok(())
 }
