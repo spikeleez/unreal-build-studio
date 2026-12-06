@@ -189,6 +189,10 @@ export const api = {
     invoke<ReleasePatchNotes>("get_release_patch_notes", {
       version: version ?? null,
     }),
+  listHotfixPatchNotes: (version?: string | null) =>
+    invoke<ReleasePatchNotes[]>("list_hotfix_patch_notes", {
+      version: version ?? null,
+    }),
 
   pickFolder: async (title: string, defaultPath?: string) => {
     const res = await open({ directory: true, multiple: false, title, defaultPath });

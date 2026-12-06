@@ -49,3 +49,19 @@ npm run tauri dev
 # Gerar executável + instalador Windows NSIS (*-setup.exe)
 npm run tauri build
 ```
+
+## Releases e Hotfixes
+
+O app tem dois tipos de atualização, ambos entregues pelo atualizador automático:
+
+| Tipo | Quando usar | Versão | Como publicar |
+| --- | --- | --- | --- |
+| **Release** | Novidades e mudanças grandes | `MAJOR.MINOR.0` | Push da tag `vX.Y.0` (workflow **Release & Auto-Updater**) |
+| **Hotfix** | Correções pequenas e rápidas | `MAJOR.MINOR.PATCH` | Merge na `master` com a versão de patch (workflow **Hotfix**) |
+
+Fluxo de um hotfix:
+
+1. Ao corrigir algo pequeno, anote a correção na seção `## [Hotfix pendente]` do `CHANGELOG.md` (opcional, pode ser feito no passo 2).
+2. Rode `npm run hotfix -- --title "Resumo" --note "Correção extra"`. O script sobe a versão de patch em `package.json`, `package-lock.json`, `tauri.conf.json`, `Cargo.toml` e `Cargo.lock`, e transforma as notas pendentes na seção `## [vX.Y.Z] — Hotfix`. Use `--dry-run` para conferir antes.
+3. Faça commit e abra o PR para a `master`. No merge, o workflow **Hotfix** detecta a nova versão de hotfix, gera o instalador assinado e o `latest.json`, e publica a release `vX.Y.Z · Hotfix`.
+4. Os apps no canal Estável baixam o hotfix sozinhos. Depois de atualizar, a janela de Patch Notes abre com o selo **HOTFIX**, e todos os hotfixes da versão ficam listados abaixo das notas.

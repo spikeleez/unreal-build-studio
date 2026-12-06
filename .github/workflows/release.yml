@@ -11,7 +11,16 @@ on:
         required: false
         default: ""
       prerelease:
-        description: "Marcar como Pre-release (canal Beta/Hotfix)"
+        description: "Marcar como Pre-release (canal Beta)"
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      tag_name:
+        description: "Tag da release (ex.: v2.0.1)"
+        type: string
+        required: true
+      prerelease:
         type: boolean
         default: false
 
@@ -43,49 +52,13 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Extract Markdown Patch Notes (.md) from CHANGELOG.md
+      - name: Resolve version, kind and patch notes from CHANGELOG.md
         id: notes
         shell: bash
         env:
-          INPUT_TAG: ${{ github.event.inputs.tag_name }}
+          INPUT_TAG: ${{ inputs.tag_name }}
           REF_NAME: ${{ github.ref_name }}
-        run: |
-          node <<'EOF'
-          const fs = require("fs");
-          const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
-          const rawTag = (process.env.INPUT_TAG || (process.env.REF_NAME && process.env.REF_NAME.startsWith("v") ? process.env.REF_NAME : `v${pkg.version}`)).trim();
-          const cleanVer = rawTag.replace(/^[vV]/, "");
-          const resolvedTag = `v${cleanVer}`;
-
-          let section = "";
-          if (fs.existsSync("CHANGELOG.md")) {
-            const md = fs.readFileSync("CHANGELOG.md", "utf8").replace(/\r\n/g, "\n");
-            const lines = md.split("\n");
-            let capturing = false;
-            const collected = [];
-            for (const line of lines) {
-              if (/^##\s+/.test(line)) {
-                if (capturing) break;
-                if (line.includes(cleanVer) || line.includes(resolvedTag)) {
-                  capturing = true;
-                  collected.push(line);
-                }
-              } else if (capturing) {
-                collected.push(line);
-              }
-            }
-            section = collected.join("\n").trim().replace(/\n---\s*$/, "").trim();
-          }
-
-          if (!section) {
-            section = `## Unreal Build Studio ${resolvedTag}\n\n### Destaques desta atualização\n\n- Pacote instalador Windows NSIS (\`*-setup.exe\`) e artefatos de atualização automática (\`latest.json\` + \`.sig\`).\n- Melhorias gerais de estabilidade e desempenho.`;
-          }
-
-          fs.writeFileSync("PATCH_NOTES.md", section + "\n", "utf8");
-          const delimiter = "PATCH_NOTES_EOF_" + Date.now();
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `tag=${resolvedTag}\n`);
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `body<<${delimiter}\n${section}\n${delimiter}\n`);
-          EOF
+        run: node scripts/release-info.mjs
 
       - name: Check Tauri updater signing secret
         id: signing
@@ -120,11 +93,11 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          tagName: ${{ github.event.inputs.tag_name || format('v{0}', '__VERSION__') }}
-          releaseName: "Unreal Build Studio v__VERSION__"
+          tagName: ${{ steps.notes.outputs.tag }}
+          releaseName: ${{ steps.notes.outputs.release_name }}
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
-          prerelease: ${{ github.event.inputs.prerelease || false }}
+          prerelease: ${{ inputs.prerelease || false }}
 
       - name: Build & Publish Tauri NSIS Installer (Standard)
         if: steps.signing.outputs.enabled != 'true'
@@ -132,11 +105,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          tagName: ${{ github.event.inputs.tag_name || format('v{0}', '__VERSION__') }}
-          releaseName: "Unreal Build Studio v__VERSION__"
+          tagName: ${{ steps.notes.outputs.tag }}
+          releaseName: ${{ steps.notes.outputs.release_name }}
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
-          prerelease: ${{ github.event.inputs.prerelease || false }}
+          prerelease: ${{ inputs.prerelease || false }}
 
       - name: Attach PATCH_NOTES.md to GitHub Release
         shell: bash

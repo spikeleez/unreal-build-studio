@@ -218,6 +218,40 @@ export const ForgeMarkdown: React.FC<{
   );
 };
 
+const normalizeVersionTag = (version: string) => `v${version.trim().replace(/^v/i, "")}`;
+
+const HotfixHistory: React.FC<{
+  hotfixes: ReleasePatchNotes[];
+  lineLabel: string;
+}> = ({ hotfixes, lineLabel }) => {
+  const { t } = useI18n();
+  if (hotfixes.length === 0) return null;
+
+  return (
+    <div className="flex flex-col gap-[12px] mt-[22px] pt-[18px] border-t border-[var(--divider)]">
+      <div className="flex items-center gap-[8px]">
+        <ForgeStatusBadge tone="cyan">
+          {t(`HOTFIXES · ${lineLabel}`, `HOTFIXES · ${lineLabel}`)}
+        </ForgeStatusBadge>
+        <span className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
+          {t(
+            "Correções rápidas publicadas para esta versão.",
+            "Quick fixes published for this version."
+          )}
+        </span>
+      </div>
+      {hotfixes.map((hotfix) => (
+        <div
+          key={hotfix.version}
+          className="rounded-[10px] border border-[var(--divider)] p-[16px]"
+        >
+          <ForgeMarkdown markdown={hotfix.markdown} />
+        </div>
+      ))}
+    </div>
+  );
+};
+
 export const PatchNotesModal: React.FC<{
   open: boolean;
   appVersion: string;
@@ -227,6 +261,23 @@ export const PatchNotesModal: React.FC<{
   const { t, lang } = useI18n();
   const [loading, setLoading] = useState(false);
   const [notes, setNotes] = useState<ReleasePatchNotes | null>(null);
+  const [hotfixes, setHotfixes] = useState<ReleasePatchNotes[]>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    api
+      .listHotfixPatchNotes(appVersion)
+      .then((res) => {
+        if (!cancelled) setHotfixes(res);
+      })
+      .catch(() => {
+        if (!cancelled) setHotfixes([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, appVersion]);
 
   useEffect(() => {
     if (!open) return;
@@ -259,6 +310,13 @@ export const PatchNotesModal: React.FC<{
     };
   }, [open, appVersion, t]);
 
+  const isHotfix = notes?.kind === "hotfix";
+  const shownTag = notes ? normalizeVersionTag(notes.version) : "";
+  const otherHotfixes = hotfixes.filter(
+    (hotfix) => normalizeVersionTag(hotfix.version) !== shownTag
+  );
+  const versionLine = appVersion.replace(/^v/i, "").split(".").slice(0, 2).join(".");
+
   const releaseUrl = repoUrl
     ? `${repoUrl.replace(/\/$/, "")}/releases/tag/v${appVersion.replace(/^v/, "")}`
     : `https://github.com/spikeleez/unreal-build-studio/releases/tag/v${appVersion.replace(/^v/, "")}`;
@@ -268,9 +326,11 @@ export const PatchNotesModal: React.FC<{
       <div className="flex flex-col gap-[10px]">
         <div className="flex items-center justify-between gap-[12px] flex-wrap">
           <div className="flex items-center gap-[8px]">
-            <ForgeStatusBadge tone="accent">
+            <ForgeStatusBadge tone={isHotfix ? "cyan" : "accent"}>
               <Sparkles className="w-[13px] h-[13px]" />
-              {t(`NOVIDADES · v${appVersion}`, `WHAT'S NEW · v${appVersion}`)}
+              {isHotfix
+                ? t(`HOTFIX · v${appVersion}`, `HOTFIX · v${appVersion}`)
+                : t(`NOVIDADES · v${appVersion}`, `WHAT'S NEW · v${appVersion}`)}
             </ForgeStatusBadge>
             {notes && (
               <ForgeStatusBadge
@@ -298,10 +358,15 @@ export const PatchNotesModal: React.FC<{
               )}
           </h2>
           <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] mt-[4px] m-0">
-            {t(
-              "Resumo das melhorias e recursos adicionados nesta atualização do Unreal Build Studio.",
-              "Summary of improvements and features added in this Unreal Build Studio update."
-            )}
+            {isHotfix
+              ? t(
+                  "Correção rápida aplicada sobre a versão atual do Unreal Build Studio.",
+                  "Quick fix applied on top of the current Unreal Build Studio version."
+                )
+              : t(
+                  "Resumo das melhorias e recursos adicionados nesta atualização do Unreal Build Studio.",
+                  "Summary of improvements and features added in this Unreal Build Studio update."
+                )}
           </p>
         </div>
       </div>
@@ -315,7 +380,10 @@ export const PatchNotesModal: React.FC<{
             <div className="h-[13px] w-[64%] rounded-[8px] bg-[var(--fill-tertiary)] animate-pulse" />
           </div>
         ) : (
-          <ForgeMarkdown markdown={notes?.markdown || ""} />
+          <>
+            <ForgeMarkdown markdown={notes?.markdown || ""} />
+            <HotfixHistory hotfixes={otherHotfixes} lineLabel={`v${versionLine}`} />
+          </>
         )}
       </div>
 

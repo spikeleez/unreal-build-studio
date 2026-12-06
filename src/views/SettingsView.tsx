@@ -1560,14 +1560,14 @@ export const SettingsView: React.FC<{
                         >
                           <option value="stable">
                             {t(
-                              "Estável (Releases oficiais)",
-                              "Stable (Official releases)"
+                              "Estável (Releases e hotfixes)",
+                              "Stable (Releases and hotfixes)"
                             )}
                           </option>
                           <option value="beta">
                             {t(
-                              "Beta & Hotfixes rápidos",
-                              "Beta & rapid hotfixes"
+                              "Beta (pré-lançamentos)",
+                              "Beta (pre-releases)"
                             )}
                           </option>
                         </ForgeSelect>
@@ -1711,6 +1711,23 @@ export const SettingsView: React.FC<{
                           {t("GitHub Releases ↗", "GitHub Releases ↗")}
                         </ForgeButton>
                       </div>
+
+                      {snap?.isHotfix && snap.availableVersion && (
+                        <div className="flex items-center gap-[8px] flex-wrap">
+                          <ForgeStatusBadge tone="cyan">
+                            {t(
+                              `HOTFIX · ${snap.availableVersion}`,
+                              `HOTFIX · ${snap.availableVersion}`
+                            )}
+                          </ForgeStatusBadge>
+                          <span className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
+                            {t(
+                              "Correção rápida e pequena, aplicada sem mudar a versão principal.",
+                              "Small, quick fix applied without changing the main version."
+                            )}
+                          </span>
+                        </div>
+                      )}
 
                       {statusMessage && (
                         <ForgeCallout tone={calloutTone}>

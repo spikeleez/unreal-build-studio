@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use crate::models::{AppLanguage, ReleasePatchNotes, UpdateChannel};
+use crate::changelog::{self, SemVer};
+use crate::models::{AppLanguage, ReleaseKind, ReleasePatchNotes, UpdateChannel};
 use crate::{storage, AppState};
 
 pub const BUNDLED_CHANGELOG_MD: &str = include_str!("../../CHANGELOG.md");
@@ -48,6 +49,7 @@ pub struct AppUpdaterSnapshot {
     pub message: Option<String>,
     pub last_checked_at: Option<String>,
     pub is_prerelease: bool,
+    pub is_hotfix: bool,
 }
 
 struct PendingUpdatePackage {
@@ -122,6 +124,12 @@ fn l10n(lang: &AppLanguage, pt: String, en: String) -> String {
     }
 }
 
+fn is_hotfix_notes(notes: Option<&str>) -> bool {
+    notes
+        .map(|md| changelog::classify_release_kind(md) == ReleaseKind::Hotfix)
+        .unwrap_or(false)
+}
+
 fn format_ver_tag(v: &str) -> String {
     let trimmed = v.trim().trim_start_matches(['v', 'V']);
     format!("v{trimmed}")
@@ -151,6 +159,7 @@ impl AppUpdaterState {
             message: None,
             last_checked_at: None,
             is_prerelease: false,
+            is_hotfix: false,
         };
         Self {
             snapshot: Mutex::new(snapshot),
@@ -299,6 +308,7 @@ async fn check_unconfigured_github(
                     snap.channel = channel;
                     snap.phase = AppUpdatePhase::Unconfigured;
                     snap.available_version = Some(tag_disp);
+                    snap.is_hotfix = is_hotfix_notes(rel.body.as_deref());
                     snap.release_notes = rel.body;
                     snap.release_date = rel.published_at;
                     snap.is_prerelease = rel.prerelease;
@@ -449,6 +459,7 @@ async fn download_update_to_pending(
     update_snapshot_with(app, |snap| {
         snap.phase = AppUpdatePhase::Downloading;
         snap.available_version = Some(ver_tag.clone());
+        snap.is_hotfix = is_hotfix_notes(release_notes.as_deref());
         snap.release_notes = release_notes.clone();
         snap.release_date = release_date.clone();
         snap.is_prerelease = is_prerelease;
@@ -707,6 +718,7 @@ pub async fn check_and_maybe_download(
                 snap.release_notes = None;
                 snap.release_date = None;
                 snap.is_prerelease = false;
+                snap.is_hotfix = false;
                 snap.progress_percent = 0;
                 snap.downloaded_bytes = 0;
                 snap.total_bytes = None;
@@ -727,6 +739,7 @@ pub async fn check_and_maybe_download(
             let snap = update_snapshot_with(app, |snap| {
                 snap.phase = AppUpdatePhase::Available;
                 snap.available_version = Some(ver_tag.clone());
+                snap.is_hotfix = is_hotfix_notes(release_notes.as_deref());
                 snap.release_notes = release_notes;
                 snap.release_date = release_date;
                 snap.is_prerelease = is_prerelease;
@@ -815,6 +828,7 @@ pub fn on_settings_saved(app: &AppHandle, settings: &crate::models::GlobalSettin
             snap.available_version = None;
             snap.release_notes = None;
             snap.release_date = None;
+            snap.is_hotfix = false;
             snap.progress_percent = 0;
             snap.downloaded_bytes = 0;
             snap.total_bytes = None;
@@ -999,61 +1013,44 @@ pub async fn install_pending_update(
 }
 
 pub fn extract_bundled_changelog_section(target_version: &str) -> Option<(String, String)> {
-    let clean_ver = target_version.trim().trim_start_matches(['v', 'V']);
-    let tag_ver = format!("v{clean_ver}");
-    let normalized = BUNDLED_CHANGELOG_MD.replace("\r\n", "\n");
-    let mut capturing = false;
-    let mut title = String::new();
-    let mut lines_out: Vec<&str> = Vec::new();
+    let sections = changelog::parse_sections(BUNDLED_CHANGELOG_MD);
+    let found = SemVer::parse(target_version)
+        .and_then(|version| changelog::find_section(&sections, &version))
+        .or_else(|| sections.first())?;
+    Some((found.title.clone(), found.markdown.clone()))
+}
 
-    for line in normalized.lines() {
-        if line.starts_with("## ") {
-            if capturing {
-                break;
-            }
-            if line.contains(clean_ver) || line.contains(&tag_ver) {
-                capturing = true;
-                title = line.trim_start_matches('#').trim().to_string();
-                lines_out.push(line);
-            }
-        } else if capturing {
-            lines_out.push(line);
-        }
+fn release_title_kind(title: &str, markdown: &str) -> ReleaseKind {
+    if changelog::classify_release_kind(title) == ReleaseKind::Hotfix {
+        ReleaseKind::Hotfix
+    } else {
+        changelog::classify_release_kind(markdown)
     }
+}
 
-    if !lines_out.is_empty() {
-        let mut md = lines_out.join("\n").trim().to_string();
-        if md.ends_with("---") {
-            md = md.trim_end_matches("---").trim().to_string();
-        }
-        return Some((title, md));
-    }
-
-    // Fallback: return first `## ` section in CHANGELOG.md
-    let mut first_lines: Vec<&str> = Vec::new();
-    let mut first_title = String::new();
-    let mut in_first = false;
-    for line in normalized.lines() {
-        if line.starts_with("## ") {
-            if in_first {
-                break;
-            }
-            in_first = true;
-            first_title = line.trim_start_matches('#').trim().to_string();
-            first_lines.push(line);
-        } else if in_first {
-            first_lines.push(line);
-        }
-    }
-    if !first_lines.is_empty() {
-        let mut md = first_lines.join("\n").trim().to_string();
-        if md.ends_with("---") {
-            md = md.trim_end_matches("---").trim().to_string();
-        }
-        return Some((first_title, md));
-    }
-
-    None
+#[tauri::command]
+pub fn list_hotfix_patch_notes(app: AppHandle, version: Option<String>) -> Vec<ReleasePatchNotes> {
+    let target = version
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| app.package_info().version.to_string());
+    let Some(current) = SemVer::parse(&target) else {
+        return Vec::new();
+    };
+    let sections = changelog::parse_sections(BUNDLED_CHANGELOG_MD);
+    changelog::hotfixes_for_line(&sections, &current)
+        .into_iter()
+        .map(|section| ReleasePatchNotes {
+            version: section
+                .version
+                .map(|v| format_ver_tag(&v.to_string()))
+                .unwrap_or_default(),
+            title: section.title.clone(),
+            published_at: None,
+            markdown: section.markdown.clone(),
+            source: "bundled".to_string(),
+            kind: ReleaseKind::Hotfix,
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -1085,19 +1082,23 @@ pub async fn get_release_patch_notes(
                         let low = a.name.to_ascii_lowercase();
                         low == "patch_notes.md" || low == "changelog.md" || low.ends_with(".md")
                     }) {
-                        if let Ok(asset_res) = client.get(&md_asset.browser_download_url).send().await
+                        if let Ok(asset_res) =
+                            client.get(&md_asset.browser_download_url).send().await
                         {
                             if asset_res.status().is_success() {
                                 if let Ok(md_text) = asset_res.text().await {
                                     if !md_text.trim().is_empty() {
+                                        let title = rel.name.unwrap_or_else(|| {
+                                            format!("Unreal Build Studio {tag}")
+                                        });
+                                        let kind = release_title_kind(&title, &md_text);
                                         return Ok(ReleasePatchNotes {
                                             version: tag.clone(),
-                                            title: rel
-                                                .name
-                                                .unwrap_or_else(|| format!("Unreal Build Studio {tag}")),
+                                            title,
                                             published_at: rel.published_at,
                                             markdown: md_text,
                                             source: "github".to_string(),
+                                            kind,
                                         });
                                     }
                                 }
@@ -1110,14 +1111,17 @@ pub async fn get_release_patch_notes(
                         let is_generic_stub =
                             trimmed.starts_with("Instalador Windows NSIS") && trimmed.len() < 140;
                         if !trimmed.is_empty() && !is_generic_stub {
+                            let title = rel
+                                .name
+                                .unwrap_or_else(|| format!("Unreal Build Studio {tag}"));
+                            let kind = release_title_kind(&title, trimmed);
                             return Ok(ReleasePatchNotes {
                                 version: tag.clone(),
-                                title: rel
-                                    .name
-                                    .unwrap_or_else(|| format!("Unreal Build Studio {tag}")),
+                                title,
                                 published_at: rel.published_at,
                                 markdown: trimmed.to_string(),
                                 source: "github".to_string(),
+                                kind,
                             });
                         }
                     }
@@ -1127,12 +1131,14 @@ pub async fn get_release_patch_notes(
     }
 
     if let Some((sec_title, md)) = extract_bundled_changelog_section(&target_ver) {
+        let kind = changelog::classify_release_kind(&md);
         return Ok(ReleasePatchNotes {
             version: tag.clone(),
             title: sec_title,
             published_at: None,
             markdown: md,
             source: "bundled".to_string(),
+            kind,
         });
     }
 
@@ -1142,6 +1148,7 @@ pub async fn get_release_patch_notes(
         published_at: None,
         markdown: BUNDLED_CHANGELOG_MD.to_string(),
         source: "bundled".to_string(),
+        kind: ReleaseKind::Release,
     })
 }
 
@@ -1223,12 +1230,19 @@ mod tests {
         let (title, md) = extract_bundled_changelog_section("1.1.0").expect("1.1.0 section");
         assert!(title.contains("1.1.0"));
         assert!(md.starts_with("## "));
-        assert!(!md.contains("1.0.5"), "must not leak the previous version section");
+        assert!(
+            !md.contains("1.0.5"),
+            "must not leak the previous version section"
+        );
         assert!(extract_bundled_changelog_section("v1.1.0").is_some());
         // Unknown versions fall back to the newest section instead of failing
         let (fallback_title, _) =
             extract_bundled_changelog_section("99.99.99").expect("fallback to newest section");
-        assert!(fallback_title.contains("1.1.0"));
+        let newest = changelog::parse_sections(BUNDLED_CHANGELOG_MD)
+            .into_iter()
+            .next()
+            .expect("changelog has sections");
+        assert_eq!(fallback_title, newest.title);
     }
 
     #[test]
