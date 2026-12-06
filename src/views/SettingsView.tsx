@@ -1,9 +1,15 @@
-import React, { useEffect, useState } from "react";
-import { check } from "@tauri-apps/plugin-updater";
-import { relaunch } from "@tauri-apps/plugin-process";
+import React, { useEffect, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { AnimatePresence, motion } from "motion/react";
+import {
+  ElasticScrollArea,
+  H_TAB_VARIANTS,
+  PREMIUM_EASE,
+  TAB_SPRING,
+} from "../components/MotionPrimitives";
 import type {
   AppLanguage,
+  AppUpdaterSnapshot,
   BuildProfile,
   CloseBehavior,
   EngineInstallation,
@@ -46,11 +52,14 @@ export const SettingsView: React.FC<{
   ides: IdeInstallation[];
   globalSecretsStatus: GlobalSecretsStatus;
   updateStatus: AppUpdateStatus | null;
+  updaterSnapshot: AppUpdaterSnapshot | null;
+  isRunning: boolean;
   rescanning: boolean;
   onChangeSettings: (s: GlobalSettings) => void;
   onSaveSettingsNow: (s: GlobalSettings) => void;
   onRescanEnvironment: () => void;
   onSaveGithubPat: (pat: string) => void;
+  onUpdaterSnapshot: (snap: AppUpdaterSnapshot) => void;
   onNavigate: (s: ScreenId) => void;
   requestedTab?: SettingsTab | null;
 }> = ({
@@ -60,11 +69,14 @@ export const SettingsView: React.FC<{
   ides,
   globalSecretsStatus,
   updateStatus,
+  updaterSnapshot,
+  isRunning,
   rescanning,
   onChangeSettings,
   onSaveSettingsNow,
   onRescanEnvironment,
   onSaveGithubPat,
+  onUpdaterSnapshot,
   onNavigate,
   requestedTab,
 }) => {
@@ -76,25 +88,29 @@ export const SettingsView: React.FC<{
       setTab(requestedTab);
     }
   }, [requestedTab]);
+
+  const tabOrder: SettingsTab[] = [
+    "env",
+    "integrations",
+    "security",
+    "prefs",
+    "tray",
+    "updates",
+  ];
+  const prevTabRef = useRef<SettingsTab>(tab);
+  const tabDirRef = useRef<number>(1);
+  if (tab !== prevTabRef.current) {
+    tabDirRef.current =
+      tabOrder.indexOf(tab) >= tabOrder.indexOf(prevTabRef.current) ? 1 : -1;
+    prevTabRef.current = tab;
+  }
+  const tabDir = tabDirRef.current;
   const [patInput, setPatInput] = useState("");
   const [customIdeName, setCustomIdeName] = useState("");
   const [customIdeExe, setCustomIdeExe] = useState("");
   const [customIdeArgs, setCustomIdeArgs] = useState("\"{uproject}\"");
-  const [updaterState, setUpdaterState] = useState<{
-    checking: boolean;
-    downloading: boolean;
-    percent: number;
-    message: string | null;
-    availableVersion: string | null;
-    notes: string | null;
-  }>({
-    checking: false,
-    downloading: false,
-    percent: 0,
-    message: null,
-    availableVersion: null,
-    notes: null,
-  });
+  const [manualActionError, setManualActionError] = useState<string | null>(null);
+  const [manualBusy, setManualBusy] = useState(false);
 
   const patchSettings = (partial: Partial<GlobalSettings>) => {
     onChangeSettings({ ...settings, ...partial });
@@ -158,127 +174,21 @@ export const SettingsView: React.FC<{
   };
 
   const handleCheckUpdates = async () => {
-    setUpdaterState({
-      checking: true,
-      downloading: false,
-      percent: 0,
-      message: t("Verificando releases no GitHub…", "Checking GitHub releases…"),
-      availableVersion: null,
-      notes: null,
-    });
-
-    if (!updateStatus?.updaterConfigured) {
-      try {
-        const res = await fetch(
-          "https://api.github.com/repos/spikeleez/unreal-build-studio/releases/latest",
-          { headers: { Accept: "application/vnd.github+json" } }
-        );
-        if (res.ok) {
-          const data = (await res.json()) as { tag_name?: string; body?: string };
-          setUpdaterState({
-            checking: false,
-            downloading: false,
-            percent: 0,
-            availableVersion: data.tag_name || null,
-            notes: data.body || null,
-            message:
-              data.tag_name
-                ? t(
-                    `Última release publicada no GitHub: ${data.tag_name}. Configure TAURI_SIGNING_PRIVATE_KEY e pubkey no tauri.conf.json para habilitar instalação automática assinada.`,
-                    `Latest release published on GitHub: ${data.tag_name}. Configure TAURI_SIGNING_PRIVATE_KEY and pubkey in tauri.conf.json to enable signed auto-updates.`
-                  )
-                : t(
-                    "Conectado ao repositório de releases. Nenhuma release assinada encontrada ainda.",
-                    "Connected to releases repository. No signed release found yet."
-                  ),
-          });
-        } else {
-          setUpdaterState({
-            checking: false,
-            downloading: false,
-            percent: 0,
-            availableVersion: null,
-            notes: null,
-            message: t(
-              "Pipeline de releases pronta em .github/workflows/release.yml. Publique uma tag v* após gerar sua chave em `tauri signer generate` para habilitar auto-update.",
-              "Release workflow ready at .github/workflows/release.yml. Push a v* tag after generating your key via `tauri signer generate` to enable auto-updates."
-            ),
-          });
-        }
-      } catch (e) {
-        setUpdaterState({
-          checking: false,
-          downloading: false,
-          percent: 0,
-          availableVersion: null,
-          notes: null,
-          message: t(`Não foi possível consultar o GitHub agora: ${String(e)}`, `Could not reach GitHub right now: ${String(e)}`),
-        });
-      }
-      return;
-    }
-
+    setManualActionError(null);
+    setManualBusy(true);
     try {
-      const update = await check({ timeout: 10000 });
-      if (!update) {
-        setUpdaterState({
-          checking: false,
-          downloading: false,
-          percent: 0,
-          availableVersion: null,
-          notes: null,
-          message: t(
-            `Você já está na versão mais recente (v${updateStatus.currentVersion}).`,
-            `You are already on the latest version (v${updateStatus.currentVersion}).`
-          ),
-        });
+      if (updaterSnapshot?.phase === "ready") {
+        await api.installPendingUpdate(true);
         return;
       }
-
-      setUpdaterState({
-        checking: false,
-        downloading: true,
-        percent: 0,
-        availableVersion: update.version,
-        notes: update.body ?? null,
-        message: t(
-          `Nova versão ${update.version} encontrada! Baixando instalador NSIS…`,
-          `New version ${update.version} found! Downloading NSIS installer…`
-        ),
-      });
-
-      let downloaded = 0;
-      let total = 0;
-      await update.downloadAndInstall((evt) => {
-        if (evt.event === "Started") {
-          total = evt.data.contentLength ?? 0;
-        } else if (evt.event === "Progress") {
-          downloaded += evt.data.chunkLength;
-          const pct = total > 0 ? Math.round((downloaded / total) * 100) : 50;
-          setUpdaterState((prev) => ({ ...prev, percent: pct }));
-        } else if (evt.event === "Finished") {
-          setUpdaterState((prev) => ({
-            ...prev,
-            percent: 100,
-            downloading: false,
-            message: t(
-              "Download concluído. Reiniciando para aplicar atualização…",
-              "Download complete. Restarting to apply update…"
-            ),
-          }));
-        }
-      });
-
-      await relaunch();
+      const nextSnap = await api.checkAppUpdates(true, !isRunning);
+      onUpdaterSnapshot(nextSnap);
     } catch (e) {
-      setUpdaterState({
-        checking: false,
-        downloading: false,
-        percent: 0,
-        availableVersion: null,
-        notes: null,
-        message: t(`Erro verificando atualizações: ${String(e)}`, `Error checking for updates: ${String(e)}`),
-      });
+      setManualActionError(
+        t(`Erro verificando atualizações: ${String(e)}`, `Error checking for updates: ${String(e)}`)
+      );
+    } finally {
+      setManualBusy(false);
     }
   };
 
@@ -324,7 +234,11 @@ export const SettingsView: React.FC<{
         }
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         {/* Category Pills */}
         <div className="flex flex-wrap items-center gap-[8px]">
           {tabs.map((item) => {
@@ -334,17 +248,35 @@ export const SettingsView: React.FC<{
                 key={item.id}
                 type="button"
                 onClick={() => setTab(item.id)}
-                className={`rounded-[5px] px-[9px] py-[4px] text-[10px] leading-[13px] cursor-pointer transition-colors ${
+                className={`relative rounded-[5px] px-[9px] py-[4px] text-[10px] leading-[13px] cursor-pointer transition-colors ${
                   active
-                    ? "bg-[var(--profile-tint)] text-[var(--profile-ink)] font-semibold"
+                    ? "text-[var(--profile-ink)] font-semibold"
                     : "bg-[var(--window-background)] border border-[var(--divider)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
                 }`}
               >
-                {item.label}
+                {active && (
+                  <motion.span
+                    layoutId="settings-tab-pill"
+                    transition={TAB_SPRING}
+                    className="absolute inset-0 rounded-[5px] bg-[var(--profile-tint)]"
+                  />
+                )}
+                <span className="relative z-10">{item.label}</span>
               </button>
             );
           })}
         </div>
+
+        <AnimatePresence mode="wait" custom={tabDir}>
+          <motion.div
+            key={tab}
+            custom={tabDir}
+            variants={H_TAB_VARIANTS}
+            initial="enter"
+            animate="center"
+            exit="exit"
+            transition={{ duration: 0.17, ease: PREMIUM_EASE }}
+          >
 
         {tab === "env" && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
@@ -580,24 +512,38 @@ export const SettingsView: React.FC<{
                 <button
                   type="button"
                   onClick={() => handleSelectLanguage("pt-BR")}
-                  className={`flex-1 h-full rounded-[14px] text-[12px] cursor-pointer transition-all ${
+                  className={`relative flex-1 h-full rounded-[14px] text-[12px] cursor-pointer transition-colors ${
                     lang === "pt-BR"
-                      ? "bg-[var(--segmented-active-bg)] text-[var(--label-primary)] font-semibold shadow-sm"
+                      ? "text-[var(--label-primary)] font-semibold"
                       : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
                   }`}
                 >
-                  Português
+                  {lang === "pt-BR" && (
+                    <motion.span
+                      layoutId="settings-lang-pill"
+                      transition={TAB_SPRING}
+                      className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">Português</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleSelectLanguage("en")}
-                  className={`flex-1 h-full rounded-[14px] text-[12px] cursor-pointer transition-all ${
+                  className={`relative flex-1 h-full rounded-[14px] text-[12px] cursor-pointer transition-colors ${
                     lang === "en"
-                      ? "bg-[var(--segmented-active-bg)] text-[var(--label-primary)] font-semibold shadow-sm"
+                      ? "text-[var(--label-primary)] font-semibold"
                       : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
                   }`}
                 >
-                  English
+                  {lang === "en" && (
+                    <motion.span
+                      layoutId="settings-lang-pill"
+                      transition={TAB_SPRING}
+                      className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
+                    />
+                  )}
+                  <span className="relative z-10">English</span>
                 </button>
               </div>
             </ForgeCard>
@@ -846,7 +792,31 @@ export const SettingsView: React.FC<{
           </div>
         )}
 
-        {tab === "updates" && (
+        {tab === "updates" && (() => {
+          const snap = updaterSnapshot;
+          const configured = snap?.updaterConfigured ?? Boolean(updateStatus?.updaterConfigured);
+          const phase = snap?.phase ?? (configured ? "idle" : "unconfigured");
+          const isChecking = phase === "checking" || manualBusy;
+          const isDownloading = phase === "downloading";
+          const isInstalling = phase === "installing";
+          const isReady = phase === "ready";
+          const isAvailable = phase === "available";
+          const autoCheckAndDownload =
+            settings.autoCheckUpdates !== false && settings.autoDownloadUpdates !== false;
+          const autoInstallOnExit = settings.autoInstallOnExit !== false;
+          const statusMessage = manualActionError || snap?.message || null;
+          const calloutTone: "accent" | "yellow" | "red" | "green" =
+            manualActionError || phase === "error"
+              ? "red"
+              : isReady || phase === "upToDate"
+              ? "green"
+              : phase === "unconfigured"
+              ? snap?.availableVersion
+                ? "accent"
+                : "yellow"
+              : "accent";
+
+          return (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
             <ForgeCard className="flex flex-col gap-[12px]">
               <div className="flex items-center justify-between">
@@ -856,16 +826,15 @@ export const SettingsView: React.FC<{
                     "Auto-updates & NSIS Installer"
                   )}
                 </h3>
-                <ForgeStatusBadge
-                  tone={updateStatus?.updaterConfigured ? "green" : "accent"}
-                >
-                  v{updateStatus?.currentVersion || "1.0.1"}
+                <ForgeStatusBadge tone={configured ? "green" : "accent"}>
+                  v{snap?.currentVersion || updateStatus?.currentVersion || "1.0.2"}
                 </ForgeStatusBadge>
               </div>
 
               <ForgeKeyValue
                 label={t("Repositório de releases", "Releases repository")}
                 value={
+                  snap?.repoUrl ||
                   updateStatus?.repoUrl ||
                   "https://github.com/spikeleez/unreal-build-studio"
                 }
@@ -873,7 +842,7 @@ export const SettingsView: React.FC<{
               <ForgeKeyValue
                 label={t("Assinatura digital Tauri", "Tauri digital signing")}
                 value={
-                  updateStatus?.updaterConfigured
+                  configured
                     ? t("Chave pública configurada ✓", "Public key configured ✓")
                     : t("Aguardando pubkey de assinatura", "Awaiting signing pubkey")
                 }
@@ -882,11 +851,14 @@ export const SettingsView: React.FC<{
               <ForgeFieldLabel label={t("Canal de releases", "Release channel")}>
                 <ForgeSelect
                   value={settings.updateChannel || "stable"}
-                  onChange={(e) =>
-                    patchSettings({
+                  onChange={(e) => {
+                    const next: GlobalSettings = {
+                      ...settings,
                       updateChannel: e.target.value as UpdateChannel,
-                    })
-                  }
+                    };
+                    onChangeSettings(next);
+                    onSaveSettingsNow(next);
+                  }}
                 >
                   <option value="stable">
                     {t("Estável (Releases oficiais)", "Stable (Official releases)")}
@@ -897,16 +869,114 @@ export const SettingsView: React.FC<{
                 </ForgeSelect>
               </ForgeFieldLabel>
 
+              <div className="flex flex-col gap-[10px] pt-[4px] border-t border-[var(--divider)]">
+                <div className="flex items-center justify-between gap-[12px]">
+                  <div className="flex flex-col gap-[2px] flex-1 min-w-0">
+                    <span className="text-[12px] leading-[15px] font-semibold text-[var(--label-primary)]">
+                      {t("Verificar e baixar automaticamente", "Check and download automatically")}
+                    </span>
+                    <span className="text-[11px] leading-[14px] text-[var(--label-secondary)]">
+                      {t(
+                        "Verifica ao abrir, ao reabrir da bandeja e baixa em segundo plano quando ocioso.",
+                        "Checks on startup, on tray reopen, and downloads in the background when idle."
+                      )}
+                    </span>
+                  </div>
+                  <ForgeSwitch
+                    checked={autoCheckAndDownload}
+                    onChange={(v) => {
+                      const next: GlobalSettings = {
+                        ...settings,
+                        autoCheckUpdates: v,
+                        autoDownloadUpdates: v,
+                      };
+                      onChangeSettings(next);
+                      onSaveSettingsNow(next);
+                    }}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-[12px]">
+                  <div className="flex flex-col gap-[2px] flex-1 min-w-0">
+                    <span className="text-[12px] leading-[15px] font-semibold text-[var(--label-primary)]">
+                      {t("Aplicar atualização ao fechar o app", "Apply update when closing app")}
+                    </span>
+                    <span className="text-[11px] leading-[14px] text-[var(--label-secondary)]">
+                      {t(
+                        "Instala pacotes já baixados ao encerrar para abrir atualizado na próxima vez.",
+                        "Installs pre-downloaded updates on exit so the next launch runs the new version."
+                      )}
+                    </span>
+                  </div>
+                  <ForgeSwitch
+                    checked={autoInstallOnExit}
+                    onChange={(v) => {
+                      const next: GlobalSettings = {
+                        ...settings,
+                        autoInstallOnExit: v,
+                      };
+                      onChangeSettings(next);
+                      onSaveSettingsNow(next);
+                    }}
+                  />
+                </div>
+              </div>
+
+              {isDownloading && (
+                <div className="flex flex-col gap-[6px]">
+                  <div className="flex items-center justify-between text-[11px] leading-[14px] text-[var(--label-secondary)]">
+                    <span>
+                      {t(
+                        `Baixando ${snap?.availableVersion || ""}…`,
+                        `Downloading ${snap?.availableVersion || ""}…`
+                      )}
+                    </span>
+                    <span className="tabular-nums">{snap?.progressPercent ?? 0}%</span>
+                  </div>
+                  <div className="h-[5px] w-full rounded-full bg-[var(--fill-tertiary)] overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[var(--profile-accent)] transition-all duration-200"
+                      style={{ width: `${Math.max(4, snap?.progressPercent ?? 0)}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-[8px]">
                 <ForgeButton
                   variant="primary"
-                  disabled={updaterState.checking || updaterState.downloading}
+                  disabled={
+                    isChecking ||
+                    isDownloading ||
+                    isInstalling ||
+                    (isReady && isRunning)
+                  }
                   onClick={() => void handleCheckUpdates()}
                 >
-                  {updaterState.checking
+                  {isChecking
                     ? t("Verificando…", "Checking…")
-                    : updaterState.downloading
-                    ? t(`Baixando (${updaterState.percent}%)…`, `Downloading (${updaterState.percent}%)…`)
+                    : isDownloading
+                    ? t(
+                        `Baixando (${snap?.progressPercent ?? 0}%)…`,
+                        `Downloading (${snap?.progressPercent ?? 0}%)…`
+                      )
+                    : isInstalling
+                    ? t("Instalando e reiniciando…", "Installing and restarting…")
+                    : isReady
+                    ? isRunning
+                      ? t(
+                          "Atualização pronta (aguardando build)",
+                          "Update ready (waiting for build)"
+                        )
+                      : t(
+                          `Reiniciar e atualizar (${snap?.availableVersion || ""})`,
+                          `Restart & update (${snap?.availableVersion || ""})`
+                        )
+                    : isAvailable
+                    ? t(
+                        `Baixar e atualizar (${snap?.availableVersion || ""})`,
+                        `Download & update (${snap?.availableVersion || ""})`
+                      )
                     : t("Verificar atualizações agora", "Check for updates now")}
                 </ForgeButton>
 
@@ -921,10 +991,22 @@ export const SettingsView: React.FC<{
                 </ForgeButton>
               </div>
 
-              {updaterState.message && (
-                <ForgeCallout tone={updaterState.availableVersion ? "accent" : "yellow"}>
-                  {updaterState.message}
-                </ForgeCallout>
+              {statusMessage && (
+                <ForgeCallout tone={calloutTone}>{statusMessage}</ForgeCallout>
+              )}
+
+              {snap?.releaseNotes && (isReady || isAvailable) && (
+                <div className="rounded-[8px] border border-[var(--divider)] bg-[var(--fill-tertiary)] px-[12px] py-[10px] flex flex-col gap-[4px]">
+                  <span className="text-[10px] leading-[13px] uppercase tracking-[0.04em] text-[var(--label-secondary)]">
+                    {t(
+                      `Notas da versão ${snap.availableVersion || ""}`,
+                      `Release notes ${snap.availableVersion || ""}`
+                    )}
+                  </span>
+                  <p className="text-[11px] leading-[15px] text-[var(--label-secondary)] whitespace-pre-wrap max-h-[120px] overflow-y-auto m-0">
+                    {snap.releaseNotes}
+                  </p>
+                </div>
               )}
             </ForgeCard>
 
@@ -946,6 +1028,14 @@ export const SettingsView: React.FC<{
                 label={t("Empacotamento Windows", "Windows packaging")}
                 value="NSIS (setup .exe)"
               />
+              {snap?.lastCheckedAt && (
+                <ForgeKeyValue
+                  label={t("Última verificação", "Last checked")}
+                  value={new Date(snap.lastCheckedAt).toLocaleString(
+                    lang === "en" ? "en-US" : "pt-BR"
+                  )}
+                />
+              )}
               <div className="flex items-center gap-[8px]">
                 <ForgeButton onClick={() => onNavigate("advanced")}>
                   {t("Abrir parâmetros avançados →", "Open advanced parameters →")}
@@ -953,8 +1043,11 @@ export const SettingsView: React.FC<{
               </div>
             </ForgeCard>
           </div>
-        )}
-      </div>
+          );
+        })()}
+          </motion.div>
+        </AnimatePresence>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t(

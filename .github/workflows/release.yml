@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Tag da release (ex: v1.0.0)"
-        required: true
-        default: "v1.0.0"
+        description: "Tag da release (vazio = v__VERSION__ do package.json)"
+        required: false
+        default: ""
       prerelease:
         description: "Marcar como Pre-release (canal Beta/Hotfix)"
         type: boolean
@@ -53,6 +53,19 @@ jobs:
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Enable createUpdaterArtifacts for signed CI build
+        if: steps.signing.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          node <<'EOF'
+          const fs = require("fs");
+          const p = "src-tauri/tauri.conf.json";
+          const cfg = JSON.parse(fs.readFileSync(p, "utf8"));
+          cfg.bundle = cfg.bundle || {};
+          cfg.bundle.createUpdaterArtifacts = true;
+          fs.writeFileSync(p, JSON.stringify(cfg, null, 2) + "\n");
+          EOF
+
       - name: Build & Publish Tauri NSIS Installer + Updater JSON (Signed)
         if: steps.signing.outputs.enabled == 'true'
         uses: tauri-apps/tauri-action@v0
@@ -66,7 +79,6 @@ jobs:
           releaseBody: "Instalador Windows NSIS e artefatos de atualização automática (`latest.json` + `.sig`)."
           releaseDraft: false
           prerelease: ${{ github.event.inputs.prerelease || false }}
-          args: --config '{"bundle":{"createUpdaterArtifacts":true}}'
 
       - name: Build & Publish Tauri NSIS Installer (Standard)
         if: steps.signing.outputs.enabled != 'true'

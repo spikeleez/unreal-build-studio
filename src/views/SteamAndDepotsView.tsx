@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { useI18n } from "../i18n";
+import { ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   BuildProfile,
   ProfileSecretsStatus,
@@ -89,7 +90,11 @@ export const SteamView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
           {/* Card 1 */}
           <ForgeCard className="flex flex-col gap-[12px]">
@@ -403,7 +408,7 @@ export const SteamView: React.FC<{
             "Uploading never releases the game on the store. The default branch can only be promoted manually in Steamworks Partner."
           )}
         </ForgeCallout>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
@@ -506,7 +511,11 @@ export const DepotsView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-[12px] items-start">
           {/* Left card: Depots list */}
           <ForgeCard className="flex flex-col gap-[10px]">
@@ -821,7 +830,7 @@ export const DepotsView: React.FC<{
             "Mappings are evaluated per depot. Double-check symbol (.pdb) and temp exclusions before uploading."
           )}
         </ForgeCallout>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
@@ -887,7 +896,11 @@ export const SteamGuardView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         <div className="flex items-center gap-[8px]">
           <ForgeStatusBadge tone="yellow">
             {isRunning
@@ -1045,7 +1058,7 @@ export const SteamGuardView: React.FC<{
             "The authenticated session remains strictly in SteamCMD on this PC. Never share config.vdf, passwords, or Steam Guard tokens."
           )}
         </ForgeCallout>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}

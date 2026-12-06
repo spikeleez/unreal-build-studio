@@ -1,5 +1,6 @@
 import React from "react";
 import { useI18n } from "../i18n";
+import { ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -86,7 +87,11 @@ export const OnboardingView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[18px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[18px]"
+      >
         <div className="flex items-center gap-[10px]">
           <ForgeStatusBadge tone="accent">
             {t("01 \u00a0 Projeto", "01 \u00a0 Project")}
@@ -269,7 +274,7 @@ export const OnboardingView: React.FC<{
             "Steam SDK is optional during initial setup. You can configure Steam distribution later."
           )}
         </ForgeCallout>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${(
@@ -356,7 +361,11 @@ export const OverviewView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         {/* Active Project Hero Card */}
         <ForgeCard highlighted className="flex flex-col gap-[12px]">
           <div className="flex items-start justify-between gap-[12px]">
@@ -632,7 +641,7 @@ export const OverviewView: React.FC<{
             </div>
           )}
         </ForgeCard>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}

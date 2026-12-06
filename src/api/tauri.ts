@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
+  AppUpdaterSnapshot,
   ArtifactCleanupResult,
   BuildHistoryEntry,
   BuildProfile,
@@ -154,6 +155,12 @@ export const api = {
     invoke<ArtifactCleanupResult>("delete_build_artifacts", { ids }),
   readBuildLogFile: (logPath: string) => invoke<string>("read_build_log_file", { logPath }),
   getAppUpdateStatus: () => invoke<AppUpdateStatus>("get_app_update_status"),
+  getAppUpdaterSnapshot: () => invoke<AppUpdaterSnapshot>("get_app_updater_snapshot"),
+  checkAppUpdates: (manual = true, installIfReady = true) =>
+    invoke<AppUpdaterSnapshot>("check_app_updates", { manual, installIfReady }),
+  downloadAppUpdate: () => invoke<AppUpdaterSnapshot>("download_app_update"),
+  installPendingUpdate: (restartAfterInstall = true) =>
+    invoke<boolean>("install_pending_update", { restartAfterInstall }),
 
   pickFolder: async (title: string, defaultPath?: string) => {
     const res = await open({ directory: true, multiple: false, title, defaultPath });

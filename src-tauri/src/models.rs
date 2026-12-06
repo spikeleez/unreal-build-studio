@@ -508,6 +508,12 @@ pub struct GlobalSettings {
     pub launch_on_startup: bool,
     #[serde(default)]
     pub start_in_tray: bool,
+    #[serde(default = "default_true")]
+    pub auto_check_updates: bool,
+    #[serde(default = "default_true")]
+    pub auto_download_updates: bool,
+    #[serde(default = "default_true")]
+    pub auto_install_on_exit: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

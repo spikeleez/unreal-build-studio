@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useI18n } from "../i18n";
+import { ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -122,7 +123,11 @@ export const HistoryView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         {/* 4 Filters */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-[12px]">
           <ForgeFieldLabel label={t("Buscar", "Search")}>
@@ -286,7 +291,7 @@ export const HistoryView: React.FC<{
             </div>
           </ForgeCard>
         </div>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
@@ -397,7 +402,11 @@ export const BuildDetailsView: React.FC<{
         }
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         {/* Hero Status Banner */}
         <div
           className={`rounded-[12px] border px-[22px] py-[20px] flex items-start justify-between gap-[12px] ${
@@ -678,7 +687,7 @@ export const BuildDetailsView: React.FC<{
             </pre>
           </ForgeCard>
         )}
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}

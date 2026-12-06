@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useI18n } from "../i18n";
+import { ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   ArtifactCleanupResult,
   BuildHistoryEntry,
@@ -263,7 +264,11 @@ export const OutputDiskView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
           {/* Card 1 */}
           <ForgeCard className="flex flex-col gap-[12px]">
@@ -537,7 +542,7 @@ export const OutputDiskView: React.FC<{
             "The ZIP archive is optional and additive: the original build folder is never deleted after compression."
           )}
         </ForgeCallout>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}

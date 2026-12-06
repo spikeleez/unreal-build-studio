@@ -94,6 +94,9 @@ pub fn default_global_settings() -> GlobalSettings {
         close_behavior: CloseBehavior::Ask,
         launch_on_startup: false,
         start_in_tray: false,
+        auto_check_updates: true,
+        auto_download_updates: true,
+        auto_install_on_exit: true,
     }
 }
 

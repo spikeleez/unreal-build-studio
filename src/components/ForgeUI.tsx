@@ -1,7 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, Check, Plus, Search, X } from "lucide-react";
+import {
+  MODAL_SPRING,
+  POPOVER_SPRING,
+  PREMIUM_EASE,
+  TAB_SPRING,
+} from "./MotionPrimitives";
 import type {
+  AppUpdaterSnapshot,
   BuildProfile,
   DiskVolumeInfo,
   EngineInstallation,
@@ -125,7 +133,7 @@ export const ForgeButton: React.FC<
     <button
       type={type}
       disabled={disabled}
-      className={`inline-flex items-center justify-center gap-[6px] whitespace-nowrap cursor-pointer transition-all disabled:opacity-45 disabled:cursor-not-allowed ${sizeCls} ${variantCls} ${className}`}
+      className={`inline-flex items-center justify-center gap-[6px] whitespace-nowrap cursor-pointer transition-[transform,filter,background-color,border-color,box-shadow] duration-150 ease-out active:scale-[0.975] disabled:active:scale-100 disabled:opacity-45 disabled:cursor-not-allowed ${sizeCls} ${variantCls} ${className}`}
       {...rest}
     >
       {children}
@@ -259,12 +267,12 @@ export const ForgeSwitch: React.FC<{
         aria-checked={checked}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-[24px] w-[46px] shrink-0 items-center rounded-full p-[2px] transition-colors cursor-pointer disabled:opacity-45 ${
+        className={`relative inline-flex h-[24px] w-[46px] shrink-0 items-center rounded-full p-[2px] transition-colors duration-200 cursor-pointer active:scale-[0.96] disabled:opacity-45 ${
           checked ? "bg-[var(--profile-accent)]" : "bg-[var(--switch-track-off)]"
         }`}
       >
         <span
-          className={`inline-block h-[20px] w-[20px] rounded-full bg-[var(--switch-knob)] shadow-sm transition-transform ${
+          className={`inline-block h-[20px] w-[20px] rounded-full bg-[var(--switch-knob)] shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
             checked ? "translate-x-[22px]" : "translate-x-0"
           }`}
         />
@@ -283,16 +291,20 @@ export const ForgeCheckbox: React.FC<{
     type="button"
     disabled={disabled}
     onClick={() => onChange(!checked)}
-    className="inline-flex items-center gap-[10px] text-left cursor-pointer disabled:opacity-45"
+    className="inline-flex items-center gap-[10px] text-left cursor-pointer disabled:opacity-45 group"
   >
     <span
-      className={`inline-flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-[5px] border transition-colors ${
+      className={`inline-flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-[5px] border transition-all duration-150 group-active:scale-90 ${
         checked
           ? "bg-[var(--profile-accent)] border-[var(--profile-accent)] text-[var(--profile-on-accent)]"
-          : "bg-[var(--surface-input)] border-[var(--border-control)]"
+          : "bg-[var(--surface-input)] border-[var(--border-control)] group-hover:border-[var(--label-secondary)]"
       }`}
     >
-      {checked && <Check className="w-[11px] h-[11px] stroke-[2.8]" />}
+      <Check
+        className={`w-[11px] h-[11px] stroke-[2.8] transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+          checked ? "scale-100" : "scale-0"
+        }`}
+      />
     </span>
     {label && (
       <span className="text-[12px] leading-[15px] text-[var(--label-primary)]">{label}</span>
@@ -308,18 +320,20 @@ export const ForgeRadio: React.FC<{
   <button
     type="button"
     onClick={onSelect}
-    className="inline-flex items-center gap-[10px] text-left cursor-pointer"
+    className="inline-flex items-center gap-[10px] text-left cursor-pointer group"
   >
     <span
-      className={`inline-flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-full border transition-colors ${
+      className={`inline-flex h-[16px] w-[16px] shrink-0 items-center justify-center rounded-full border transition-all duration-150 group-active:scale-90 ${
         selected
           ? "border-[var(--profile-accent)] bg-[var(--profile-tint)]"
-          : "border-[var(--border-control)] bg-[var(--surface-input)]"
+          : "border-[var(--border-control)] bg-[var(--surface-input)] group-hover:border-[var(--label-secondary)]"
       }`}
     >
-      {selected && (
-        <span className="h-[8px] w-[8px] rounded-full bg-[var(--profile-accent)]" />
-      )}
+      <span
+        className={`h-[8px] w-[8px] rounded-full bg-[var(--profile-accent)] transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+          selected ? "scale-100" : "scale-0"
+        }`}
+      />
     </span>
     {label && (
       <span className="text-[12px] leading-[15px] text-[var(--label-primary)]">{label}</span>
@@ -466,10 +480,12 @@ export const ForgeSidebar: React.FC<{
   onSelectProfile: (id: string) => void;
   onNewProfile: () => void;
   theme: ThemeMode;
-  onChangeTheme: (t: ThemeMode) => void;
+  onChangeTheme: (t: ThemeMode, ev?: React.MouseEvent<HTMLButtonElement>) => void;
   diskInfo: DiskVolumeInfo | null;
   appVersion: string;
   dirtyDraft: boolean;
+  updaterSnapshot?: AppUpdaterSnapshot | null;
+  onOpenUpdates?: () => void;
 }> = ({
   screen,
   onNavigate,
@@ -484,6 +500,8 @@ export const ForgeSidebar: React.FC<{
   diskInfo,
   appVersion,
   dirtyDraft,
+  updaterSnapshot,
+  onOpenUpdates,
 }) => {
   const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -529,7 +547,7 @@ export const ForgeSidebar: React.FC<{
         <button
           type="button"
           onClick={() => setMenuOpen((o) => !o)}
-          className="w-full rounded-[8px] bg-[var(--profile-tint)] p-[12px] flex flex-col gap-[4px] items-start text-left cursor-pointer hover:brightness-105 transition-all"
+          className="w-full rounded-[8px] bg-[var(--profile-tint)] p-[12px] flex flex-col gap-[4px] items-start text-left cursor-pointer hover:brightness-105 active:scale-[0.985] transition-[transform,filter,background-color] duration-150"
         >
           <span className="h-[8px] w-[8px] rounded-full bg-[var(--profile-accent)] shrink-0" />
           <span className="w-full truncate text-[12px] leading-[15px] font-semibold text-[var(--label-primary)]">
@@ -541,81 +559,91 @@ export const ForgeSidebar: React.FC<{
                 ? `${activeProfile.unrealConfig.configuration} · UE ${activeEngineLabel}`
                 : t("Crie seu primeiro projeto", "Create your first project")}
             </span>
-            <ChevronDown className="w-[12px] h-[12px] shrink-0" />
+            <ChevronDown
+              className={`w-[12px] h-[12px] shrink-0 transition-transform duration-200 ${
+                menuOpen ? "rotate-180" : ""
+              }`}
+            />
           </span>
         </button>
 
-        {menuOpen && (
-          <div
-            className="absolute left-0 top-[calc(100%+8px)] z-50 w-[264px] rounded-[12px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[8px] flex flex-col gap-[4px]"
-            style={{ backdropFilter: "blur(24px)" }}
-          >
-            <p className="px-[8px] py-[4px] text-[10px] leading-[13px] uppercase tracking-[0.04em] text-[var(--label-secondary)]">
-              {t(`PERFIS LOCAIS (${profiles.length})`, `LOCAL PROFILES (${profiles.length})`)}
-            </p>
-            <div className="max-h-[240px] overflow-y-auto flex flex-col gap-[2px]">
-              {profiles.map((p) => {
-                const isCur = activeProfile?.id === p.id;
-                const acc = getAccentMeta(p.accentColor);
-                const eng = resolveEngineForProfile(p, engines, "");
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => {
-                      onSelectProfile(p.id);
-                      setMenuOpen(false);
-                    }}
-                    className={`w-full rounded-[8px] px-[10px] py-[8px] flex items-center gap-[10px] text-left cursor-pointer transition-colors ${
-                      isCur
-                        ? "bg-[var(--fill-primary)]"
-                        : "hover:bg-[var(--fill-tertiary)]"
-                    }`}
-                  >
-                    <span
-                      className="h-[8px] w-[8px] rounded-full shrink-0"
-                      style={{ backgroundColor: acc.hex }}
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="truncate text-[12px] leading-[15px] font-semibold text-[var(--label-primary)]">
-                        {p.name}
-                      </p>
-                      <p className="truncate text-[10px] leading-[13px] text-[var(--label-secondary)]">
-                        {p.unrealConfig.configuration} · {p.unrealConfig.platform} · UE{" "}
-                        {eng?.version || "auto"}
-                      </p>
-                    </div>
-                    {isCur && (
-                      <Check className="w-[13px] h-[13px] text-[var(--profile-ink)] shrink-0" />
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="my-[4px] border-t border-[var(--divider)]" />
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                onNewProfile();
-              }}
-              className="w-full rounded-[8px] px-[10px] py-[7px] flex items-center gap-[8px] text-[12px] font-semibold text-[var(--profile-ink)] hover:bg-[var(--fill-tertiary)] cursor-pointer"
+        <AnimatePresence>
+          {menuOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: -6, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.96 }}
+              transition={POPOVER_SPRING}
+              className="absolute left-0 top-[calc(100%+8px)] z-50 w-[264px] rounded-[12px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[8px] flex flex-col gap-[4px]"
+              style={{ backdropFilter: "blur(24px)", transformOrigin: "top left" }}
             >
-              <Plus className="w-[13px] h-[13px]" />
-              {t("Novo perfil", "New profile")}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                onNavigate("profiles");
-              }}
-              className="w-full rounded-[8px] px-[10px] py-[7px] text-left text-[12px] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-tertiary)] cursor-pointer"
-            >
-              {t("Gerenciar perfis de projeto…", "Manage project profiles…")}
-            </button>
-          </div>
-        )}
+              <p className="px-[8px] py-[4px] text-[10px] leading-[13px] uppercase tracking-[0.04em] text-[var(--label-secondary)]">
+                {t(`PERFIS LOCAIS (${profiles.length})`, `LOCAL PROFILES (${profiles.length})`)}
+              </p>
+              <div className="max-h-[240px] overflow-y-auto flex flex-col gap-[2px]">
+                {profiles.map((p) => {
+                  const isCur = activeProfile?.id === p.id;
+                  const acc = getAccentMeta(p.accentColor);
+                  const eng = resolveEngineForProfile(p, engines, "");
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        onSelectProfile(p.id);
+                        setMenuOpen(false);
+                      }}
+                      className={`w-full rounded-[8px] px-[10px] py-[8px] flex items-center gap-[10px] text-left cursor-pointer transition-colors ${
+                        isCur
+                          ? "bg-[var(--fill-primary)]"
+                          : "hover:bg-[var(--fill-tertiary)]"
+                      }`}
+                    >
+                      <span
+                        className="h-[8px] w-[8px] rounded-full shrink-0"
+                        style={{ backgroundColor: acc.hex }}
+                      />
+                      <div className="flex-1 min-w-0">
+                        <p className="truncate text-[12px] leading-[15px] font-semibold text-[var(--label-primary)]">
+                          {p.name}
+                        </p>
+                        <p className="truncate text-[10px] leading-[13px] text-[var(--label-secondary)]">
+                          {p.unrealConfig.configuration} · {p.unrealConfig.platform} · UE{" "}
+                          {eng?.version || "auto"}
+                        </p>
+                      </div>
+                      {isCur && (
+                        <Check className="w-[13px] h-[13px] text-[var(--profile-ink)] shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="my-[4px] border-t border-[var(--divider)]" />
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onNewProfile();
+                }}
+                className="w-full rounded-[8px] px-[10px] py-[7px] flex items-center gap-[8px] text-[12px] font-semibold text-[var(--profile-ink)] hover:bg-[var(--fill-tertiary)] cursor-pointer transition-colors"
+              >
+                <Plus className="w-[13px] h-[13px]" />
+                {t("Novo perfil", "New profile")}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onNavigate("profiles");
+                }}
+                className="w-full rounded-[8px] px-[10px] py-[7px] text-left text-[12px] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-tertiary)] cursor-pointer transition-colors"
+              >
+                {t("Gerenciar perfis de projeto…", "Manage project profiles…")}
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Primary Section Navigation */}
@@ -627,21 +655,26 @@ export const ForgeSidebar: React.FC<{
               key={item.id}
               type="button"
               onClick={() => onNavigate(item.id)}
-              className={`h-[38px] w-full rounded-[9px] px-[12px] flex items-center gap-[12px] text-left cursor-pointer transition-colors ${
-                active
-                  ? "bg-[var(--fill-primary)]"
-                  : "hover:bg-[var(--fill-tertiary)]"
+              className={`relative h-[38px] w-full rounded-[9px] px-[12px] flex items-center gap-[12px] text-left cursor-pointer transition-colors duration-150 ${
+                active ? "" : "hover:bg-[var(--fill-tertiary)]"
               }`}
             >
+              {active && (
+                <motion.span
+                  layoutId="sidebar-nav-pill"
+                  transition={TAB_SPRING}
+                  className="absolute inset-0 rounded-[9px] bg-[var(--fill-primary)]"
+                />
+              )}
               <span
-                className={`text-[11px] leading-[14px] ${
+                className={`relative z-10 text-[11px] leading-[14px] transition-colors ${
                   active ? "text-[var(--profile-ink)]" : "text-[var(--label-secondary)]"
                 }`}
               >
                 {item.num}
               </span>
               <span
-                className={`text-[12px] leading-[15px] font-semibold ${
+                className={`relative z-10 text-[12px] leading-[15px] font-semibold transition-colors ${
                   active ? "text-[var(--profile-ink)]" : "text-[var(--label-primary)]"
                 }`}
               >
@@ -687,28 +720,71 @@ export const ForgeSidebar: React.FC<{
           <div className="h-[36px] w-full rounded-[18px] bg-[var(--segmented-bg)] p-[4px] flex items-center gap-[4px]">
             <button
               type="button"
-              onClick={() => onChangeTheme("light")}
-              className={`flex-1 h-full rounded-[14px] text-[12px] leading-[15px] cursor-pointer transition-all ${
+              onClick={(e) => onChangeTheme("light", e)}
+              className={`relative flex-1 h-full rounded-[14px] text-[12px] leading-[15px] cursor-pointer transition-colors ${
                 theme === "light"
-                  ? "bg-[var(--segmented-active-bg)] text-[var(--label-primary)] font-semibold shadow-sm"
+                  ? "text-[var(--label-primary)] font-semibold"
                   : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
               }`}
             >
-              {t("Claro", "Light")}
+              {theme === "light" && (
+                <motion.span
+                  layoutId="sidebar-theme-pill"
+                  transition={TAB_SPRING}
+                  className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
+                />
+              )}
+              <span className="relative z-10">{t("Claro", "Light")}</span>
             </button>
             <button
               type="button"
-              onClick={() => onChangeTheme("dark")}
-              className={`flex-1 h-full rounded-[14px] text-[12px] leading-[15px] cursor-pointer transition-all ${
+              onClick={(e) => onChangeTheme("dark", e)}
+              className={`relative flex-1 h-full rounded-[14px] text-[12px] leading-[15px] cursor-pointer transition-colors ${
                 theme === "dark"
-                  ? "bg-[var(--segmented-active-bg)] text-[var(--label-primary)] font-semibold shadow-sm"
+                  ? "text-[var(--label-primary)] font-semibold"
                   : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
               }`}
             >
-              {t("Escuro", "Dark")}
+              {theme === "dark" && (
+                <motion.span
+                  layoutId="sidebar-theme-pill"
+                  transition={TAB_SPRING}
+                  className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
+                />
+              )}
+              <span className="relative z-10">{t("Escuro", "Dark")}</span>
             </button>
           </div>
         </div>
+
+        {updaterSnapshot &&
+          (updaterSnapshot.phase === "ready" ||
+            updaterSnapshot.phase === "downloading" ||
+            updaterSnapshot.phase === "available") && (
+            <button
+              type="button"
+              onClick={() => (onOpenUpdates ? onOpenUpdates() : onNavigate("settings"))}
+              className="mb-[10px] w-full rounded-[8px] px-[10px] py-[7px] bg-[var(--tint-green)] text-[var(--green)] text-left flex items-center justify-between gap-[6px] text-[11px] leading-[14px] font-semibold hover:brightness-105 transition-all cursor-pointer"
+            >
+              <span className="truncate">
+                {updaterSnapshot.phase === "downloading"
+                  ? t(
+                      `Baixando ${updaterSnapshot.availableVersion || ""} (${updaterSnapshot.progressPercent}%)`,
+                      `Downloading ${updaterSnapshot.availableVersion || ""} (${updaterSnapshot.progressPercent}%)`
+                    )
+                  : updaterSnapshot.phase === "ready"
+                  ? t(
+                      `Atualização ${updaterSnapshot.availableVersion || ""} pronta`,
+                      `Update ${updaterSnapshot.availableVersion || ""} ready`
+                    )
+                  : t(
+                      `Versão ${updaterSnapshot.availableVersion || ""} disponível`,
+                      `Version ${updaterSnapshot.availableVersion || ""} available`
+                    )}
+              </span>
+              <span className="text-[10px] shrink-0">●</span>
+            </button>
+          )}
 
         <button
           type="button"
@@ -778,21 +854,30 @@ export const ForgeModal: React.FC<{
   onClose: () => void;
   children: React.ReactNode;
   maxWidth?: string;
-}> = ({ open, onClose, children, maxWidth = "max-w-[540px]" }) => {
-  if (!open) return null;
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-[24px]"
-      style={{ backdropFilter: "blur(6px)" }}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div
-        className={`w-full ${maxWidth} rounded-[16px] border border-[var(--divider)] bg-[var(--window-background)] p-[30px] shadow-[var(--shadow-popover)] flex flex-col gap-[18px]`}
+}> = ({ open, onClose, children, maxWidth = "max-w-[540px]" }) => (
+  <AnimatePresence>
+    {open && (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.18, ease: PREMIUM_EASE }}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-[24px]"
+        style={{ backdropFilter: "blur(6px)" }}
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
       >
-        {children}
-      </div>
-    </div>
-  );
-};
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96, y: 10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.97, y: 6 }}
+          transition={MODAL_SPRING}
+          className={`w-full ${maxWidth} rounded-[16px] border border-[var(--divider)] bg-[var(--window-background)] p-[30px] shadow-[var(--shadow-popover)] flex flex-col gap-[18px]`}
+        >
+          {children}
+        </motion.div>
+      </motion.div>
+    )}
+  </AnimatePresence>
+);

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useI18n } from "../i18n";
+import { ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -93,7 +94,11 @@ export const ProfilesView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         {/* Search + Actions */}
         <div className="flex flex-wrap items-end gap-[12px]">
           <ForgeFieldLabel label={t("Buscar perfis", "Search profiles")} className="flex-1 min-w-[240px]">
@@ -305,7 +310,7 @@ export const ProfilesView: React.FC<{
             "Switching profiles automatically saves your current draft. Avoid editing or deleting the active profile while a pipeline is running."
           )}
         </ForgeCallout>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${activeProfile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
@@ -357,7 +362,11 @@ export const ExportProfileView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
@@ -462,7 +471,7 @@ export const ExportProfileView: React.FC<{
             )}
           </p>
         </ForgeCard>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("EXPORTAÇÃO SEGURA", "SAFE EXPORT")}`}

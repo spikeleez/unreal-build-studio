@@ -1,7 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { AnimatePresence, motion, MotionConfig } from "motion/react";
 import { listen } from "@tauri-apps/api/event";
+import {
+  MODAL_SPRING,
+  PREMIUM_EASE,
+  SCREEN_VARIANTS,
+} from "./components/MotionPrimitives";
 import type {
   AppLanguage,
+  AppUpdaterSnapshot,
   ArtifactCleanupResult,
   BuildHistoryEntry,
   BuildProfile,
@@ -93,9 +101,41 @@ const EMPTY_SECRETS: ProfileSecretsStatus = {
   hasPakSignPassword: false,
 };
 
+const SCREEN_ORDER: ScreenId[] = [
+  "onboarding",
+  "overview",
+  "source",
+  "version",
+  "unreal",
+  "maps",
+  "advanced",
+  "output",
+  "steam",
+  "depots",
+  "steam_guard",
+  "review",
+  "run",
+  "failure",
+  "cancelled",
+  "history",
+  "build_details",
+  "profiles",
+  "export_profile",
+  "settings",
+];
+
 export const App: React.FC = () => {
   const [booting, setBooting] = useState(true);
   const [screen, setScreen] = useState<ScreenId>("overview");
+  const prevScreenRef = useRef<ScreenId>("overview");
+  const navDirRef = useRef<number>(1);
+  if (screen !== prevScreenRef.current) {
+    const prevIdx = SCREEN_ORDER.indexOf(prevScreenRef.current);
+    const nextIdx = SCREEN_ORDER.indexOf(screen);
+    navDirRef.current = nextIdx >= prevIdx ? 1 : -1;
+    prevScreenRef.current = screen;
+  }
+  const navDir = navDirRef.current;
   const [reviewScope, setReviewScope] = useState<ReviewScope>("full");
 
   const [settings, setSettings] = useState<GlobalSettings | null>(null);
@@ -116,6 +156,8 @@ export const App: React.FC = () => {
   const [sdkInfo, setSdkInfo] = useState<SteamSdkInfo | null>(null);
   const [diskInfo, setDiskInfo] = useState<DiskVolumeInfo | null>(null);
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
+  const [updaterSnapshot, setUpdaterSnapshot] = useState<AppUpdaterSnapshot | null>(null);
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
 
   const [history, setHistory] = useState<BuildHistoryEntry[]>([]);
   const [selectedHistoryEntry, setSelectedHistoryEntry] =
@@ -376,13 +418,22 @@ export const App: React.FC = () => {
 
     async function bootstrap() {
       try {
-        const [loadedSettings, loadedProfiles, loadedHist, loadedGlobalSec, appMeta, running] =
+        const [
+          loadedSettings,
+          loadedProfiles,
+          loadedHist,
+          loadedGlobalSec,
+          appMeta,
+          initialUpdaterSnap,
+          running,
+        ] =
           await Promise.all([
             api.getGlobalSettings(),
             api.listProfiles(),
             api.listBuildHistory().catch(() => [] as BuildHistoryEntry[]),
             api.getGlobalSecretsStatus().catch(() => ({ hasGithubPat: false })),
             api.getAppUpdateStatus().catch(() => null),
+            api.getAppUpdaterSnapshot().catch(() => null),
             api.isPipelineRunning().catch(() => false),
           ]);
 
@@ -393,6 +444,7 @@ export const App: React.FC = () => {
         setHistory(loadedHist);
         setGlobalSecrets(loadedGlobalSec);
         if (appMeta) setUpdateStatus(appMeta);
+        if (initialUpdaterSnap) setUpdaterSnapshot(initialUpdaterSnap);
         setIsRunning(running);
 
         const initial =
@@ -641,7 +693,16 @@ export const App: React.FC = () => {
       void handleRequestCloseRef.current();
     }).then((u) => unsubs.push(u));
 
+    listen<AppUpdaterSnapshot>("app-updater-changed", (ev) => {
+      setUpdaterSnapshot(ev.payload);
+    }).then((u) => unsubs.push(u));
+
     listen<string>("tray-navigate", (ev) => {
+      if (ev.payload === "settings:updates") {
+        setSettingsRequestedTab("updates");
+        setScreen("settings");
+        return;
+      }
       const target = ev.payload as ScreenId;
       if (target === "settings") {
         setSettingsRequestedTab("tray");
@@ -820,10 +881,51 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleChangeTheme = async (theme: ThemeMode) => {
-    if (!settings) return;
+  const handleChangeTheme = async (
+    theme: ThemeMode,
+    ev?: React.MouseEvent<HTMLButtonElement>
+  ) => {
+    if (!settings || settings.theme === theme) return;
     const next = { ...settings, theme };
-    setSettings(next);
+    const rect = ev?.currentTarget?.getBoundingClientRect();
+    const x = rect ? rect.left + rect.width / 2 : 112;
+    const y = rect ? rect.top + rect.height / 2 : window.innerHeight - 64;
+    const maxR = Math.hypot(
+      Math.max(x, window.innerWidth - x),
+      Math.max(y, window.innerHeight - y)
+    );
+
+    const root = document.documentElement;
+    root.style.setProperty("--theme-reveal-x", `${Math.round(x)}px`);
+    root.style.setProperty("--theme-reveal-y", `${Math.round(y)}px`);
+    root.style.setProperty("--theme-reveal-r", `${Math.ceil(maxR)}px`);
+
+    const doc = document as Document & {
+      startViewTransition?: (cb: () => void) => { finished: Promise<void> };
+    };
+    const reduced =
+      typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+
+    if (typeof doc.startViewTransition === "function" && !reduced) {
+      root.classList.add("vt-theme-freeze");
+      try {
+        const transition = doc.startViewTransition(() => {
+          root.setAttribute("data-theme", theme);
+          flushSync(() => {
+            setSettings(next);
+          });
+        });
+        await transition.finished.catch(() => {});
+      } finally {
+        root.classList.remove("vt-theme-freeze");
+      }
+    } else {
+      root.classList.add("theme-fade-fallback");
+      setSettings(next);
+      window.setTimeout(() => root.classList.remove("theme-fade-fallback"), 300);
+    }
+
     await api.saveGlobalSettings(next).catch(() => {});
   };
 
@@ -1265,39 +1367,56 @@ export const App: React.FC = () => {
 
   return (
     <I18nProvider language={uiLang}>
-      <div className="h-screen w-screen overflow-hidden flex flex-col bg-[var(--window-background)] text-[var(--label-primary)]">
-      <ForgeTitleBar
-        centerText={titlebarCenter}
-        isRunning={isRunning}
-        onRequestClose={() => void handleRequestClose()}
-      />
+      <MotionConfig reducedMotion="user">
+        <div className="h-screen w-screen overflow-hidden flex flex-col bg-[var(--window-background)] text-[var(--label-primary)]">
+          <ForgeTitleBar
+            centerText={titlebarCenter}
+            isRunning={isRunning}
+            onRequestClose={() => void handleRequestClose()}
+          />
 
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        <ForgeSidebar
-          screen={screen}
-          onNavigate={(nextScreen) => {
-            if (nextScreen === "settings") {
-              setSettingsRequestedTab(null);
-            }
-            setScreen(nextScreen);
-          }}
-          profiles={profiles}
-          activeProfile={activeProfile}
-          engines={engines}
-          projectAssociation={inspection?.engineAssociation || ""}
-          onSelectProfile={(id) => void handleSelectProfile(id)}
-          onNewProfile={() => {
-            setNameModalValue("");
-            setNameModalMode({ kind: "create" });
-          }}
-          theme={themeMode}
-          onChangeTheme={(t) => void handleChangeTheme(t)}
-          diskInfo={diskInfo}
-          appVersion={updateStatus?.currentVersion || "1.0.1"}
-          dirtyDraft={dirtyDraft}
-        />
+          <div className="flex-1 min-h-0 flex overflow-hidden">
+            <ForgeSidebar
+              screen={screen}
+              onNavigate={(nextScreen) => {
+                if (nextScreen === "settings") {
+                  setSettingsRequestedTab(null);
+                }
+                setScreen(nextScreen);
+              }}
+              profiles={profiles}
+              activeProfile={activeProfile}
+              engines={engines}
+              projectAssociation={inspection?.engineAssociation || ""}
+              onSelectProfile={(id) => void handleSelectProfile(id)}
+              onNewProfile={() => {
+                setNameModalValue("");
+                setNameModalMode({ kind: "create" });
+              }}
+              theme={themeMode}
+              onChangeTheme={(t, e) => void handleChangeTheme(t, e)}
+              diskInfo={diskInfo}
+              appVersion={updateStatus?.currentVersion || "1.0.2"}
+              dirtyDraft={dirtyDraft}
+              updaterSnapshot={updaterSnapshot}
+              onOpenUpdates={() => {
+                setSettingsRequestedTab("updates");
+                setScreen("settings");
+              }}
+            />
 
-        <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col relative">
+            <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col relative">
+              <AnimatePresence mode="wait" custom={navDir}>
+                <motion.div
+                  key={screen}
+                  custom={navDir}
+                  variants={SCREEN_VARIANTS}
+                  initial="enter"
+                  animate="center"
+                  exit="exit"
+                  transition={{ duration: 0.19, ease: PREMIUM_EASE }}
+                  className="h-full w-full flex flex-col min-h-0"
+                >
           {screen === "onboarding" && (
             <OnboardingView
               profile={activeProfile}
@@ -1934,6 +2053,8 @@ export const App: React.FC = () => {
               ides={ides}
               globalSecretsStatus={globalSecrets}
               updateStatus={updateStatus}
+              updaterSnapshot={updaterSnapshot}
+              isRunning={isRunning}
               rescanning={rescanningEnv}
               onChangeSettings={(s) => setSettings(s)}
               onSaveSettingsNow={(s) => void handleSaveSettingsNow(s)}
@@ -1947,16 +2068,133 @@ export const App: React.FC = () => {
                     : t("GitHub PAT removido.", "GitHub PAT removed.")
                 );
               }}
+              onUpdaterSnapshot={(snap) => setUpdaterSnapshot(snap)}
               onNavigate={setScreen}
               requestedTab={settingsRequestedTab}
             />
           )}
+              </motion.div>
+            </AnimatePresence>
 
-          {toast && (
-            <div className="fixed bottom-[90px] right-[28px] z-50 rounded-[10px] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-[16px] py-[10px] text-[12px] text-[var(--label-primary)] shadow-[var(--shadow-popover)]">
-              {toast}
-            </div>
-          )}
+          <AnimatePresence>
+            {(toast ||
+              (updaterSnapshot &&
+                (updaterSnapshot.phase === "ready" ||
+                  (updaterSnapshot.phase === "available" &&
+                    settings.autoDownloadUpdates === false)) &&
+                dismissedUpdateVersion !== updaterSnapshot.availableVersion)) && (
+              <motion.div
+                initial={{ opacity: 0, y: 14, scale: 0.97 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 10, scale: 0.97 }}
+                transition={MODAL_SPRING}
+                className="fixed bottom-[88px] right-[28px] z-50 flex flex-col items-end gap-[8px] max-w-[380px]"
+              >
+                {updaterSnapshot &&
+                  (updaterSnapshot.phase === "ready" ||
+                    (updaterSnapshot.phase === "available" &&
+                      settings.autoDownloadUpdates === false)) &&
+                  dismissedUpdateVersion !== updaterSnapshot.availableVersion && (
+                    <div
+                      className="w-full rounded-[12px] border border-[var(--glass-border)] bg-[var(--glass-bg)] p-[14px] shadow-[var(--shadow-popover)] flex flex-col gap-[10px]"
+                      style={{ backdropFilter: "blur(20px)" }}
+                    >
+                      <div className="flex items-start justify-between gap-[10px]">
+                        <div className="flex flex-col gap-[3px] min-w-0">
+                          <span className="text-[12px] leading-[15px] font-semibold text-[var(--label-primary)]">
+                            {updaterSnapshot.phase === "ready"
+                              ? t(
+                                  `Atualização ${updaterSnapshot.availableVersion || ""} pronta`,
+                                  `Update ${updaterSnapshot.availableVersion || ""} ready`
+                                )
+                              : t(
+                                  `Nova versão ${updaterSnapshot.availableVersion || ""} disponível`,
+                                  `New version ${updaterSnapshot.availableVersion || ""} available`
+                                )}
+                          </span>
+                          <span className="text-[11px] leading-[14px] text-[var(--label-secondary)]">
+                            {updaterSnapshot.phase === "ready"
+                              ? isRunning
+                                ? t(
+                                    "Aguardando tarefa ativa concluir para reiniciar.",
+                                    "Waiting for active task to finish before restarting."
+                                  )
+                                : settings.autoInstallOnExit !== false
+                                ? t(
+                                    "Será instalada ao fechar o app, ou reinicie agora.",
+                                    "Will install automatically on exit, or restart now."
+                                  )
+                                : t(
+                                    "Clique para reiniciar e aplicar a atualização.",
+                                    "Click to restart and apply the update."
+                                  )
+                              : t(
+                                  "Clique para baixar e atualizar o aplicativo.",
+                                  "Click to download and update the application."
+                                )}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDismissedUpdateVersion(
+                              updaterSnapshot.availableVersion || "__dismissed__"
+                            )
+                          }
+                          className="text-[12px] text-[var(--label-secondary)] hover:text-[var(--label-primary)] px-[4px] cursor-pointer"
+                          title={t("Ocultar aviso", "Dismiss")}
+                        >
+                          ×
+                        </button>
+                      </div>
+                      <div className="flex items-center justify-end gap-[8px]">
+                        <ForgeButton
+                          size="sm"
+                          onClick={() => {
+                            setSettingsRequestedTab("updates");
+                            setScreen("settings");
+                          }}
+                        >
+                          {t("Detalhes", "Details")}
+                        </ForgeButton>
+                        <ForgeButton
+                          size="sm"
+                          variant="primary"
+                          disabled={updaterSnapshot.phase === "ready" && isRunning}
+                          onClick={() => {
+                            if (updaterSnapshot.phase === "ready") {
+                              void api
+                                .installPendingUpdate(true)
+                                .catch((err) => showToast(String(err)));
+                            } else {
+                              void api
+                                .checkAppUpdates(true, !isRunning)
+                                .catch((err) => showToast(String(err)));
+                            }
+                          }}
+                        >
+                          {updaterSnapshot.phase === "ready"
+                            ? t("Reiniciar e atualizar", "Restart & update")
+                            : t("Baixar agora", "Download now")}
+                        </ForgeButton>
+                      </div>
+                    </div>
+                  )}
+
+                {toast && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 6 }}
+                    transition={{ duration: 0.16, ease: PREMIUM_EASE }}
+                    className="rounded-[10px] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-[16px] py-[10px] text-[12px] text-[var(--label-primary)] shadow-[var(--shadow-popover)]"
+                  >
+                    {toast}
+                  </motion.div>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </main>
       </div>
 
@@ -2087,7 +2325,8 @@ export const App: React.FC = () => {
           </div>
         </form>
       </ForgeModal>
-    </div>
+      </div>
+      </MotionConfig>
     </I18nProvider>
   );
 };

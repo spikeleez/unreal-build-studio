@@ -181,6 +181,7 @@ pub fn show_main_window_inner(app: &AppHandle) {
         let _ = main_win.show();
         let _ = main_win.set_focus();
     }
+    crate::app_updater::trigger_reopen_check_if_stale(app.clone());
 }
 
 pub fn hide_main_to_tray_inner(app: &AppHandle) {
@@ -300,7 +301,24 @@ pub fn setup_tray_and_windows(app: &App) -> tauri::Result<()> {
                         }
                         CloseBehavior::Exit if !has_active_run => {
                             st.allow_exit.store(true, Ordering::SeqCst);
-                            main_app_handle.exit(0);
+                            if cfg.auto_install_on_exit
+                                && crate::app_updater::has_pending_update(&main_app_handle)
+                            {
+                                for label in ["main", "tray", "notify", "prompt"] {
+                                    if let Some(w) = main_app_handle.get_webview_window(label) {
+                                        let _ = w.hide();
+                                    }
+                                }
+                                let app_clone = main_app_handle.clone();
+                                tauri::async_runtime::spawn_blocking(move || {
+                                    if !crate::app_updater::try_install_pending_on_exit(&app_clone)
+                                    {
+                                        app_clone.exit(0);
+                                    }
+                                });
+                            } else {
+                                main_app_handle.exit(0);
+                            }
                         }
                         _ => {
                             show_main_window_inner(&main_app_handle);
@@ -671,14 +689,42 @@ pub fn exit_application(
     state: State<'_, AppState>,
     cancel_active: Option<bool>,
 ) -> Result<(), String> {
-    if cancel_active.unwrap_or(false) {
+    let cancel = cancel_active.unwrap_or(false);
+    if cancel {
         if let Ok(guard) = state.active_run.lock() {
             if let Some(ctrl) = guard.as_ref() {
                 ctrl.cancel();
             }
         }
     }
+    let has_active_run = state
+        .active_run
+        .lock()
+        .map(|g| g.is_some())
+        .unwrap_or(false);
+    let should_apply_update = !cancel
+        && !has_active_run
+        && crate::app_updater::has_pending_update(&app)
+        && storage::load_settings(&state.data_dir)
+            .map(|cfg| cfg.auto_install_on_exit)
+            .unwrap_or(true);
+
     state.allow_exit.store(true, Ordering::SeqCst);
-    app.exit(0);
+
+    if should_apply_update {
+        for label in ["main", "tray", "notify", "prompt"] {
+            if let Some(w) = app.get_webview_window(label) {
+                let _ = w.hide();
+            }
+        }
+        let app_clone = app.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if !crate::app_updater::try_install_pending_on_exit(&app_clone) {
+                app_clone.exit(0);
+            }
+        });
+    } else {
+        app.exit(0);
+    }
     Ok(())
 }

@@ -1,3 +1,4 @@
+mod app_updater;
 mod discovery;
 mod git_ops;
 mod models;
@@ -106,6 +107,7 @@ async fn get_global_settings(state: State<'_, AppState>) -> Result<GlobalSetting
 
 #[tauri::command]
 async fn save_global_settings(
+    app: AppHandle,
     state: State<'_, AppState>,
     settings: GlobalSettings,
 ) -> Result<GlobalSettings, String> {
@@ -121,6 +123,7 @@ async fn save_global_settings(
 
     *state.cached_engines.lock().await = None;
     *state.cached_ides.lock().await = None;
+    app_updater::on_settings_saved(&app, &saved);
     Ok(saved)
 }
 
@@ -671,6 +674,7 @@ async fn start_pipeline(
                 "historyEntry": res.as_ref().ok().and_then(|o| o.as_ref())
             }),
         );
+        app_updater::trigger_post_pipeline_download(app_clone);
     });
 
     Ok(run_id)
@@ -794,23 +798,10 @@ async fn read_build_log_file(log_path: String) -> Result<String, String> {
 
 #[tauri::command]
 fn get_app_update_status(app: AppHandle) -> AppUpdateStatus {
-    let pubkey_ok = app
-        .config()
-        .plugins
-        .0
-        .get("updater")
-        .and_then(|v| v.get("pubkey"))
-        .and_then(|v| v.as_str())
-        .map(|s| {
-            let t = s.trim();
-            !t.is_empty() && !t.contains("REPLACE_WITH")
-        })
-        .unwrap_or(false);
-
     AppUpdateStatus {
         current_version: app.package_info().version.to_string(),
-        updater_configured: pubkey_ok,
-        repo_url: "https://github.com/spikeleez/unreal-build-studio".to_string(),
+        updater_configured: app_updater::is_pubkey_configured(&app),
+        repo_url: app_updater::REPO_URL.to_string(),
     }
 }
 
@@ -837,7 +828,9 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+            app.manage(app_updater::AppUpdaterState::new(app.handle()));
             tray_manager::setup_tray_and_windows(app)?;
+            app_updater::schedule_startup_and_periodic_checks(app.handle().clone());
             Ok(())
         })
         .manage(state)
@@ -886,6 +879,10 @@ pub fn run() {
             delete_build_artifacts,
             read_build_log_file,
             get_app_update_status,
+            app_updater::get_app_updater_snapshot,
+            app_updater::check_app_updates,
+            app_updater::download_app_update,
+            app_updater::install_pending_update,
             tray_manager::sync_tray_snapshot,
             tray_manager::get_tray_snapshot,
             tray_manager::show_main_window,

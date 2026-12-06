@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useI18n } from "../i18n";
+import { ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   BuildConfiguration,
   BuildProfile,
@@ -134,7 +135,11 @@ export const UnrealView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
           {/* Card 1 */}
           <ForgeCard className="flex flex-col gap-[12px]">
@@ -594,7 +599,7 @@ export const UnrealView: React.FC<{
                 "A full clean cook will process assets from scratch whenever intermediate caches are skipped."
               )}
         </ForgeCallout>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
@@ -685,7 +690,11 @@ export const MapsPickerView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         <div className="grid grid-cols-1 md:grid-cols-[1fr_280px] gap-[12px]">
           <ForgeFieldLabel label={t("Buscar mapas no projeto", "Search maps in project")}>
             <ForgeSearchField
@@ -831,7 +840,7 @@ export const MapsPickerView: React.FC<{
             </p>
           </ForgeCard>
         </div>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
@@ -957,7 +966,11 @@ export const AdvancedUnrealView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         <div className="grid grid-cols-1 md:grid-cols-[1fr_280px] gap-[12px]">
           <ForgeFieldLabel label={t("Consultar opções da engine", "Filter engine flags")}>
             <ForgeSearchField
@@ -1139,7 +1152,7 @@ export const AdvancedUnrealView: React.FC<{
             "Advanced tweaks apply only to this profile. Resetting defaults never touches your project source or deletes artifacts."
           )}
         </ForgeCallout>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}

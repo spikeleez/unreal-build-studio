@@ -1,5 +1,7 @@
 import React from "react";
+import { motion } from "motion/react";
 import { useI18n } from "../i18n";
+import { ElasticScrollArea, TAB_SPRING } from "../components/MotionPrimitives";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -54,13 +56,22 @@ const PipelineStepTabs: React.FC<{
             key={st.num}
             type="button"
             onClick={() => onNavigate(st.target)}
-            className={`rounded-[5px] px-[9px] py-[4px] text-[10px] leading-[13px] cursor-pointer transition-colors whitespace-nowrap ${
+            className={`relative rounded-[5px] px-[9px] py-[4px] text-[10px] leading-[13px] cursor-pointer transition-colors whitespace-nowrap ${
               isCurrent
-                ? "bg-[var(--profile-tint)] text-[var(--profile-ink)] font-semibold"
+                ? "text-[var(--profile-ink)] font-semibold"
                 : "bg-[var(--window-background)] border border-[var(--divider)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
             }`}
           >
-            {st.num} &nbsp;{st.label}
+            {isCurrent && (
+              <motion.span
+                layoutId="pipeline-step-pill"
+                transition={TAB_SPRING}
+                className="absolute inset-0 rounded-[5px] bg-[var(--profile-tint)]"
+              />
+            )}
+            <span className="relative z-10">
+              {st.num} &nbsp;{st.label}
+            </span>
           </button>
         );
       })}
@@ -154,7 +165,11 @@ export const SourceView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[18px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[18px]"
+      >
         <PipelineStepTabs activeStep={1} onNavigate={onNavigate} />
 
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-[12px] items-start">
@@ -649,7 +664,7 @@ export const SourceView: React.FC<{
             `Selected: ${activeBranch} @ ${shortSha}. The exact commit SHA will be recorded in history even if the branch advances.`
           )}
         </ForgeCallout>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
@@ -735,7 +750,11 @@ export const VersionView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[18px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[18px]"
+      >
         <PipelineStepTabs activeStep={2} onNavigate={onNavigate} />
 
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-[12px] items-start">
@@ -935,7 +954,7 @@ export const VersionView: React.FC<{
             </div>
           </div>
         </ForgeCard>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}

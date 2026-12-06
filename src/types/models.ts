@@ -382,6 +382,37 @@ export interface GlobalSettings {
   closeBehavior?: CloseBehavior;
   launchOnStartup?: boolean;
   startInTray?: boolean;
+  autoCheckUpdates?: boolean;
+  autoDownloadUpdates?: boolean;
+  autoInstallOnExit?: boolean;
+}
+
+export type AppUpdatePhase =
+  | "idle"
+  | "checking"
+  | "available"
+  | "downloading"
+  | "ready"
+  | "installing"
+  | "upToDate"
+  | "unconfigured"
+  | "error";
+
+export interface AppUpdaterSnapshot {
+  currentVersion: string;
+  updaterConfigured: boolean;
+  repoUrl: string;
+  channel: UpdateChannel;
+  phase: AppUpdatePhase;
+  availableVersion: string | null;
+  releaseNotes: string | null;
+  releaseDate: string | null;
+  progressPercent: number;
+  downloadedBytes: number;
+  totalBytes: number | null;
+  message: string | null;
+  lastCheckedAt: string | null;
+  isPrerelease: boolean;
 }
 
 export interface BuildHistoryEntry {

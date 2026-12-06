@@ -1,5 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { AnimatePresence, motion, MotionConfig } from "motion/react";
+import { MODAL_SPRING, PREMIUM_EASE } from "./MotionPrimitives";
 import {
   AppWindow,
   Check,
@@ -7,6 +9,7 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  Download,
   FileText,
   Hammer,
   Layers,
@@ -21,6 +24,7 @@ import { api } from "../api/tauri";
 import { I18nProvider, tx, useI18n } from "../i18n";
 import type {
   AppLanguage,
+  AppUpdaterSnapshot,
   CloseBehavior,
   ProfileAccentColor,
   ThemeMode,
@@ -227,20 +231,33 @@ export const CloseAppModal: React.FC<{
   open: boolean;
   onCancel: () => void;
   onConfirm: (choice: "tray" | "exit", rememberChoice: boolean) => void;
-}> = ({ open, onCancel, onConfirm }) => {
-  if (!open) return null;
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-[24px]"
-      style={{ backdropFilter: "blur(6px)" }}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onCancel();
-      }}
-    >
-      <CloseAppDialogCard onCancel={onCancel} onConfirm={onConfirm} />
-    </div>
-  );
-};
+}> = ({ open, onCancel, onConfirm }) => (
+  <AnimatePresence>
+    {open && (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.18, ease: PREMIUM_EASE }}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-[24px]"
+        style={{ backdropFilter: "blur(6px)" }}
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) onCancel();
+        }}
+      >
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96, y: 10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.97, y: 6 }}
+          transition={MODAL_SPRING}
+          className="w-full max-w-[576px]"
+        >
+          <CloseAppDialogCard onCancel={onCancel} onConfirm={onConfirm} />
+        </motion.div>
+      </motion.div>
+    )}
+  </AnimatePresence>
+);
 
 export const ActiveTaskExitCard: React.FC<{
   mode: "exit" | "cancel";
@@ -351,26 +368,39 @@ export const ActiveTaskExitModal: React.FC<{
   elapsedSecs: number;
   onKeepRunning: () => void;
   onInterruptAndExit: () => void;
-}> = ({ open, snapshot, elapsedSecs, onKeepRunning, onInterruptAndExit }) => {
-  if (!open) return null;
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-[24px]"
-      style={{ backdropFilter: "blur(6px)" }}
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onKeepRunning();
-      }}
-    >
-      <ActiveTaskExitCard
-        mode="exit"
-        snapshot={snapshot}
-        elapsedSecs={elapsedSecs}
-        onKeepRunning={onKeepRunning}
-        onInterrupt={onInterruptAndExit}
-      />
-    </div>
-  );
-};
+}> = ({ open, snapshot, elapsedSecs, onKeepRunning, onInterruptAndExit }) => (
+  <AnimatePresence>
+    {open && (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.18, ease: PREMIUM_EASE }}
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-[24px]"
+        style={{ backdropFilter: "blur(6px)" }}
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) onKeepRunning();
+        }}
+      >
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96, y: 10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.97, y: 6 }}
+          transition={MODAL_SPRING}
+          className="w-full max-w-[576px]"
+        >
+          <ActiveTaskExitCard
+            mode="exit"
+            snapshot={snapshot}
+            elapsedSecs={elapsedSecs}
+            onKeepRunning={onKeepRunning}
+            onInterrupt={onInterruptAndExit}
+          />
+        </motion.div>
+      </motion.div>
+    )}
+  </AnimatePresence>
+);
 
 export const ConfirmSteamUploadCard: React.FC<{
   mode: "upload" | "full";
@@ -553,6 +583,7 @@ export const TrayMenuRow: React.FC<{
 
 export const TrayPopupView: React.FC = () => {
   const [snapshot, setSnapshot] = useState<TraySnapshot | null>(null);
+  const [updaterSnap, setUpdaterSnap] = useState<AppUpdaterSnapshot | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [clockHM, setClockHM] = useState<string>(() => formatCurrentTimeHM("pt-BR"));
   const [liveElapsed, setLiveElapsed] = useState<number>(0);
@@ -570,8 +601,17 @@ export const TrayPopupView: React.FC = () => {
       setClockHM(formatCurrentTimeHM(snap.language || "pt-BR"));
       applyRootAppearance(snap.theme, snap.accentColor);
     });
+    api
+      .getAppUpdaterSnapshot()
+      .then((u) => {
+        if (alive) setUpdaterSnap(u);
+      })
+      .catch(() => {});
 
     const unsubs: Array<() => void> = [];
+    listen<AppUpdaterSnapshot>("app-updater-changed", (ev) => {
+      setUpdaterSnap(ev.payload);
+    }).then((u) => unsubs.push(u));
     listen<TraySnapshot>("tray-snapshot-updated", (ev) => {
       setSnapshot(ev.payload);
       setLiveElapsed(ev.payload.elapsedSecs || 0);
@@ -581,6 +621,10 @@ export const TrayPopupView: React.FC = () => {
 
     listen<void>("tray-opened", () => {
       setProfileMenuOpen(false);
+      api
+        .getAppUpdaterSnapshot()
+        .then((u) => setUpdaterSnap(u))
+        .catch(() => {});
       api.getTraySnapshot().then((snap) => {
         if (snap) {
           setSnapshot(snap);
@@ -628,7 +672,7 @@ export const TrayPopupView: React.FC = () => {
     const ro = new ResizeObserver(() => reportHeight());
     ro.observe(el);
     return () => ro.disconnect();
-  }, [snapshot, profileMenuOpen]);
+  }, [snapshot, updaterSnap, profileMenuOpen]);
 
   const prof = snapshot?.activeProfile ?? null;
   const isRunning = Boolean(snapshot?.isRunning);
@@ -681,11 +725,15 @@ export const TrayPopupView: React.FC = () => {
 
   return (
     <I18nProvider language={lang}>
-      <div className="p-[12px] w-[380px] select-none bg-transparent">
-        <div
-          ref={cardRef}
-          className="w-[356px] bg-[var(--window-background)] border border-[var(--divider)] rounded-[16px] shadow-[0_12px_30px_rgba(0,0,0,0.34)] overflow-hidden flex flex-col"
-        >
+      <MotionConfig reducedMotion="user">
+        <div className="p-[12px] w-[380px] select-none bg-transparent">
+          <motion.div
+            ref={cardRef}
+            initial={{ opacity: 0, y: 8, scale: 0.985 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.2, ease: PREMIUM_EASE }}
+            className="w-[356px] bg-[var(--window-background)] border border-[var(--divider)] rounded-[16px] shadow-[0_12px_30px_rgba(0,0,0,0.34)] overflow-hidden flex flex-col"
+          >
           {/* Header */}
           <div className="p-[16px] pb-[8px] flex flex-col gap-[8px]">
             <p className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
@@ -1036,45 +1084,55 @@ export const TrayPopupView: React.FC = () => {
                   onClick={() => setProfileMenuOpen((v) => !v)}
                 />
 
-                {profileMenuOpen && (snapshot?.profiles?.length || 0) > 0 && (
-                  <div className="bg-[var(--fill-primary)] rounded-[10px] p-[6px] flex flex-col gap-[2px] max-h-[140px] overflow-y-auto">
-                    {snapshot!.profiles.map((p) => {
-                      const active = p.id === prof?.id;
-                      const pColor = getAccentMeta(p.accentColor).hex;
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => {
-                            setProfileMenuOpen(false);
-                            void api.triggerTrayCommand("switch_profile", p.id);
-                          }}
-                          className={`w-full flex items-center gap-[8px] px-[8px] py-[6px] rounded-[7px] text-left cursor-pointer transition-colors ${
-                            active
-                              ? "bg-[var(--profile-tint)]"
-                              : "hover:bg-[var(--fill-hover)]"
-                          }`}
-                        >
-                          <span
-                            className="w-[7px] h-[7px] rounded-full shrink-0"
-                            style={{ backgroundColor: pColor }}
-                          />
-                          <span className="flex-1 min-w-0">
-                            <span className="block text-[12px] leading-[15px] font-medium text-[var(--label-primary)] truncate">
-                              {p.name}
-                            </span>
-                            <span className="block text-[10px] leading-[12px] text-[var(--label-secondary)] truncate">
-                              {p.configuration} · {p.branchLabel}
-                            </span>
-                          </span>
-                          {active && (
-                            <Check className="w-[13px] h-[13px] text-[var(--profile-ink)] shrink-0" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                <AnimatePresence initial={false}>
+                  {profileMenuOpen && (snapshot?.profiles?.length || 0) > 0 && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      transition={{ duration: 0.19, ease: PREMIUM_EASE }}
+                      className="overflow-hidden"
+                    >
+                      <div className="bg-[var(--fill-primary)] rounded-[10px] p-[6px] flex flex-col gap-[2px] max-h-[140px] overflow-y-auto">
+                        {snapshot!.profiles.map((p) => {
+                          const active = p.id === prof?.id;
+                          const pColor = getAccentMeta(p.accentColor).hex;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => {
+                                setProfileMenuOpen(false);
+                                void api.triggerTrayCommand("switch_profile", p.id);
+                              }}
+                              className={`w-full flex items-center gap-[8px] px-[8px] py-[6px] rounded-[7px] text-left cursor-pointer transition-colors ${
+                                active
+                                  ? "bg-[var(--profile-tint)]"
+                                  : "hover:bg-[var(--fill-hover)]"
+                              }`}
+                            >
+                              <span
+                                className="w-[7px] h-[7px] rounded-full shrink-0"
+                                style={{ backgroundColor: pColor }}
+                              />
+                              <span className="flex-1 min-w-0">
+                                <span className="block text-[12px] leading-[15px] font-medium text-[var(--label-primary)] truncate">
+                                  {p.name}
+                                </span>
+                                <span className="block text-[10px] leading-[12px] text-[var(--label-secondary)] truncate">
+                                  {p.configuration} · {p.branchLabel}
+                                </span>
+                              </span>
+                              {active && (
+                                <Check className="w-[13px] h-[13px] text-[var(--profile-ink)] shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </>
             )}
           </div>
@@ -1096,6 +1154,51 @@ export const TrayPopupView: React.FC = () => {
               onClick={() => void api.showMainWindow("settings")}
             />
 
+            {updaterSnap &&
+              (updaterSnap.phase === "ready" ||
+                updaterSnap.phase === "available" ||
+                updaterSnap.phase === "downloading") && (
+                <TrayMenuRow
+                  icon={<Download className="w-[16px] h-[16px] text-[var(--green)]" />}
+                  label={
+                    updaterSnap.phase === "ready"
+                      ? t(
+                          `Atualizar para ${updaterSnap.availableVersion || ""}`,
+                          `Update to ${updaterSnap.availableVersion || ""}`
+                        )
+                      : updaterSnap.phase === "downloading"
+                      ? t(
+                          `Baixando ${updaterSnap.availableVersion || ""} (${updaterSnap.progressPercent}%)`,
+                          `Downloading ${updaterSnap.availableVersion || ""} (${updaterSnap.progressPercent}%)`
+                        )
+                      : t(
+                          `Nova versão ${updaterSnap.availableVersion || ""}`,
+                          `New version ${updaterSnap.availableVersion || ""}`
+                        )
+                  }
+                  sublabel={
+                    updaterSnap.phase === "ready"
+                      ? isRunning
+                        ? t(
+                            "Aguardando tarefa ativa concluir",
+                            "Waiting for active task to finish"
+                          )
+                        : t(
+                            "Pronta · Clique para reiniciar e aplicar",
+                            "Ready · Click to restart & apply"
+                          )
+                      : t("Abrir detalhes da atualização", "Open update details")
+                  }
+                  onClick={() => {
+                    if (updaterSnap.phase === "ready" && !isRunning) {
+                      void api.installPendingUpdate(true);
+                    } else {
+                      void api.showMainWindow("settings:updates");
+                    }
+                  }}
+                />
+              )}
+
             <TrayMenuRow
               icon={<LogOut className="w-[16px] h-[16px]" />}
               label={t("Sair do aplicativo…", "Quit application…")}
@@ -1116,8 +1219,9 @@ export const TrayPopupView: React.FC = () => {
               <span className="tabular-nums">{clockHM}</span>
             </div>
           </div>
-        </div>
+        </motion.div>
       </div>
+      </MotionConfig>
     </I18nProvider>
   );
 };
@@ -1185,15 +1289,19 @@ export const TrayNotificationView: React.FC = () => {
 
   return (
     <I18nProvider language={lang}>
-      <div
-        className="p-[12px] w-[380px] select-none bg-transparent"
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => setHovered(false)}
-      >
+      <MotionConfig reducedMotion="user">
         <div
-          ref={cardRef}
-          className="w-[356px] bg-[var(--window-background)] border border-[var(--divider)] rounded-[16px] shadow-[0_12px_30px_rgba(0,0,0,0.34)] overflow-hidden flex flex-col"
+          className="p-[12px] w-[380px] select-none bg-transparent"
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
         >
+          <motion.div
+            ref={cardRef}
+            initial={{ opacity: 0, y: 10, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={MODAL_SPRING}
+            className="w-[356px] bg-[var(--window-background)] border border-[var(--divider)] rounded-[16px] shadow-[0_12px_30px_rgba(0,0,0,0.34)] overflow-hidden flex flex-col"
+          >
           <div className="flex items-center justify-between px-[24px] pt-[20px] pb-[10px]">
             <span className="text-[10px] leading-[13px] tracking-[0.04em] uppercase text-[var(--label-secondary)]">
               UNREAL BUILD STUDIO
@@ -1232,8 +1340,9 @@ export const TrayNotificationView: React.FC = () => {
               {t("Ver resultado", "View result")}
             </button>
           </div>
+          </motion.div>
         </div>
-      </div>
+      </MotionConfig>
     </I18nProvider>
   );
 };
@@ -1308,8 +1417,14 @@ export const TrayPromptView: React.FC = () => {
 
   return (
     <I18nProvider language={snapshot?.language || "pt-BR"}>
-      <div className="p-[14px] w-[604px] select-none bg-transparent">
-        <div ref={cardRef}>
+      <MotionConfig reducedMotion="user">
+        <div className="p-[14px] w-[604px] select-none bg-transparent">
+          <motion.div
+            ref={cardRef}
+            initial={{ opacity: 0, scale: 0.96, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={MODAL_SPRING}
+          >
           {(prompt.kind === "confirm-steam" || prompt.kind === "confirm-full") && (
             <ConfirmSteamUploadCard
               mode={prompt.kind === "confirm-full" ? "full" : "upload"}
@@ -1341,8 +1456,9 @@ export const TrayPromptView: React.FC = () => {
               }}
             />
           )}
+          </motion.div>
         </div>
-      </div>
+      </MotionConfig>
     </I18nProvider>
   );
 };

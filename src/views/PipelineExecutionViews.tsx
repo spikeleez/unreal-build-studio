@@ -1,5 +1,7 @@
 import React, { useMemo, useRef, useState } from "react";
+import { motion } from "motion/react";
 import { useI18n } from "../i18n";
+import { ElasticScrollArea, TAB_SPRING } from "../components/MotionPrimitives";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -148,59 +150,60 @@ export const ReviewView: React.FC<{
         subtitle={heroSubtitle}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         {/* Scope Switcher Cards */}
         <div className="grid grid-cols-3 gap-[12px]">
-          <button
-            type="button"
-            onClick={() => onChangeScope("full")}
-            className={`text-left rounded-[12px] border px-[20px] py-[16px] cursor-pointer transition-all flex flex-col gap-[6px] ${
-              scope === "full"
-                ? "bg-[var(--profile-tint)] border-[var(--profile-accent)]/50"
-                : "bg-[var(--fill-primary)] border-[var(--divider)] hover:bg-[var(--fill-hover)]"
-            }`}
-          >
-            <span className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              {scope === "full" ? "◉" : "○"} &nbsp;{t("Pipeline completa", "Full pipeline")}
-            </span>
-            <span className="text-[12px] text-[var(--label-secondary)]">
-              {t("Sincronizar → Build → ZIP → Steam", "Sync → Build → ZIP → Steam")}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChangeScope("build")}
-            className={`text-left rounded-[12px] border px-[20px] py-[16px] cursor-pointer transition-all flex flex-col gap-[6px] ${
-              scope === "build"
-                ? "bg-[var(--profile-tint)] border-[var(--profile-accent)]/50"
-                : "bg-[var(--fill-primary)] border-[var(--divider)] hover:bg-[var(--fill-hover)]"
-            }`}
-          >
-            <span className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              {scope === "build" ? "◉" : "○"} &nbsp;{t("Somente build", "Build only")}
-            </span>
-            <span className="text-[12px] text-[var(--label-secondary)]">
-              {t("Sincronizar → Build → ZIP", "Sync → Build → ZIP")}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onChangeScope("upload")}
-            className={`text-left rounded-[12px] border px-[20px] py-[16px] cursor-pointer transition-all flex flex-col gap-[6px] ${
-              scope === "upload"
-                ? "bg-[var(--profile-tint)] border-[var(--profile-accent)]/50"
-                : "bg-[var(--fill-primary)] border-[var(--divider)] hover:bg-[var(--fill-hover)]"
-            }`}
-          >
-            <span className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              {scope === "upload" ? "◉" : "○"} &nbsp;{t("Somente upload", "Upload only")}
-            </span>
-            <span className="text-[12px] text-[var(--label-secondary)]">
-              {t("Artefato existente → Steam", "Existing artifact → Steam")}
-            </span>
-          </button>
+          {(
+            [
+              {
+                id: "full" as const,
+                title: t("Pipeline completa", "Full pipeline"),
+                desc: t("Sincronizar → Build → ZIP → Steam", "Sync → Build → ZIP → Steam"),
+              },
+              {
+                id: "build" as const,
+                title: t("Somente build", "Build only"),
+                desc: t("Sincronizar → Build → ZIP", "Sync → Build → ZIP"),
+              },
+              {
+                id: "upload" as const,
+                title: t("Somente upload", "Upload only"),
+                desc: t("Artefato existente → Steam", "Existing artifact → Steam"),
+              },
+            ] as const
+          ).map((card) => {
+            const active = scope === card.id;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => onChangeScope(card.id)}
+                className={`relative text-left rounded-[12px] border px-[20px] py-[16px] cursor-pointer transition-colors flex flex-col gap-[6px] ${
+                  active
+                    ? "border-[var(--profile-accent)]/50"
+                    : "bg-[var(--fill-primary)] border-[var(--divider)] hover:bg-[var(--fill-hover)]"
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="review-scope-pill"
+                    transition={TAB_SPRING}
+                    className="absolute inset-0 rounded-[11px] bg-[var(--profile-tint)]"
+                  />
+                )}
+                <span className="relative z-10 text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
+                  {active ? "◉" : "○"} &nbsp;{card.title}
+                </span>
+                <span className="relative z-10 text-[12px] text-[var(--label-secondary)]">
+                  {card.desc}
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
@@ -415,7 +418,7 @@ export const ReviewView: React.FC<{
             />
           )}
         </ForgeCard>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
@@ -724,9 +727,12 @@ export const ExecutionLogsView: React.FC<{
             </div>
           </div>
 
-          <div
+          <ElasticScrollArea
             ref={scrollRef}
-            className="flex-1 min-h-0 overflow-y-auto font-mono-code text-[11px] leading-[16px] flex flex-col gap-[2px] pr-[4px]"
+            wrapperClassName="flex-1 min-h-0"
+            className="pr-[4px]"
+            contentClassName="font-mono-code text-[11px] leading-[16px] flex flex-col gap-[2px]"
+            topFade={false}
           >
             {filteredLogs.map((l, idx) => (
               <div key={idx} className="flex items-start gap-[12px]">
@@ -746,7 +752,7 @@ export const ExecutionLogsView: React.FC<{
                 )}
               </p>
             )}
-          </div>
+          </ElasticScrollArea>
         </div>
       </div>
 
@@ -797,7 +803,11 @@ export const CancelledView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         <ForgeCard className="flex flex-col gap-[8px]">
           <span className="text-[11px] font-semibold text-[var(--yellow)] uppercase">
             {t("CANCELADA PELO USUÁRIO", "CANCELLED BY USER")}
@@ -873,7 +883,7 @@ export const CancelledView: React.FC<{
             </div>
           </ForgeCard>
         </div>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
@@ -929,7 +939,11 @@ export const FailureResumeView: React.FC<{
         )}
       />
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <ElasticScrollArea
+        wrapperClassName="flex-1 min-h-0"
+        className="px-[40px] pb-[28px]"
+        contentClassName="flex flex-col gap-[16px]"
+      >
         <div className="rounded-[12px] border border-[var(--red)]/35 bg-[var(--tint-red)] px-[22px] py-[20px] flex flex-col gap-[10px]">
           <div>
             <ForgeStatusBadge tone="red">
@@ -1040,7 +1054,7 @@ export const FailureResumeView: React.FC<{
             "Credentials and tokens stay encrypted in Windows DPAPI and are never written to exported log files."
           )}
         </ForgeCallout>
-      </div>
+      </ElasticScrollArea>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
