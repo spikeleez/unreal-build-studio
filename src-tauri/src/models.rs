@@ -126,8 +126,40 @@ pub enum CloseBehavior {
     Exit,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SidebarMode {
+    #[default]
+    Expanded,
+    Compact,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationMode {
+    #[default]
+    BannerAndSound,
+    BannerOnly,
+    SoundOnly,
+    Off,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum NotificationSoundPreset {
+    #[default]
+    Chime,
+    Pulse,
+    Bell,
+    Synth,
+}
+
 fn default_true() -> bool {
     true
+}
+
+fn default_notification_volume() -> u8 {
+    75
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -423,6 +455,10 @@ pub struct BuildProfile {
     pub accent_color: ProfileAccentColor,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default)]
+    pub signed_by: Option<String>,
+    #[serde(default)]
+    pub signed_at: Option<String>,
     pub uproject_path: String,
     pub engine_id_override: Option<String>,
     pub preferred_ide_id: Option<String>,
@@ -515,6 +551,32 @@ pub struct GlobalSettings {
     pub auto_download_updates: bool,
     #[serde(default = "default_true")]
     pub auto_install_on_exit: bool,
+    #[serde(default)]
+    pub sidebar_mode: SidebarMode,
+    #[serde(default)]
+    pub has_completed_welcome: bool,
+    #[serde(default)]
+    pub last_seen_app_version: String,
+    #[serde(default)]
+    pub author_role: String,
+    #[serde(default = "default_true")]
+    pub sign_exported_profiles: bool,
+    #[serde(default)]
+    pub notification_mode: NotificationMode,
+    #[serde(default)]
+    pub notification_sound_preset: NotificationSoundPreset,
+    #[serde(default = "default_notification_volume")]
+    pub notification_volume: u8,
+    #[serde(default = "default_true")]
+    pub notify_on_stage_complete: bool,
+    #[serde(default = "default_true")]
+    pub notify_on_success: bool,
+    #[serde(default = "default_true")]
+    pub notify_on_failure: bool,
+    #[serde(default = "default_true")]
+    pub notify_sound_when_focused: bool,
+    #[serde(default)]
+    pub notify_banner_when_focused: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -638,9 +700,33 @@ pub struct ExportedProfileEnvelope {
     pub schema_version: u32,
     pub exported_at: String,
     pub app: String,
+    #[serde(default)]
+    pub exported_by: Option<String>,
+    #[serde(default)]
+    pub exported_by_role: Option<String>,
     pub note: String,
     pub required_local_secrets: Vec<String>,
     pub profile: BuildProfile,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineStageCompletedEvent {
+    pub run_id: String,
+    pub stage: String,
+    pub stage_index: usize,
+    pub total_stages: usize,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReleasePatchNotes {
+    pub version: String,
+    pub title: String,
+    pub published_at: Option<String>,
+    pub markdown: String,
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

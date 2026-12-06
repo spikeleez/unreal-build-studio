@@ -90,7 +90,7 @@ export const OnboardingView: React.FC<{
       <ElasticScrollArea
         wrapperClassName="flex-1 min-h-0"
         className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[18px]"
+        contentClassName="flex flex-col gap-[20px]"
       >
         <div className="flex items-center gap-[10px]">
           <ForgeStatusBadge tone="accent">
@@ -104,7 +104,7 @@ export const OnboardingView: React.FC<{
           </ForgeStatusBadge>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-[12px] items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-[16px] items-start">
           <ForgeCard className="flex flex-col gap-[14px]">
             <div>
               <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
@@ -295,6 +295,7 @@ export const OnboardingView: React.FC<{
 
 export const OverviewView: React.FC<{
   profile: BuildProfile;
+  authorDisplayName?: string;
   engines: EngineInstallation[];
   ides: IdeInstallation[];
   inspection: ProjectInspection | null;
@@ -310,6 +311,7 @@ export const OverviewView: React.FC<{
   onOpenReviewWithScope: (scope: "full" | "build" | "upload") => void;
 }> = ({
   profile,
+  authorDisplayName,
   engines,
   ides,
   inspection,
@@ -354,7 +356,14 @@ export const OverviewView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={t("Seu centro de entrega.", "Your release hub.")}
+        title={
+          authorDisplayName?.trim()
+            ? t(
+                `Olá, ${authorDisplayName.trim()}. Seu centro de entrega.`,
+                `Hi, ${authorDisplayName.trim()}. Your release hub.`
+              )
+            : t("Seu centro de entrega.", "Your release hub.")
+        }
         subtitle={t(
           "Um perfil configurado executa o pipeline completo sem abrir editores ou linhas de comando.",
           "A configured profile runs the full pipeline without opening editors or command prompts."
@@ -364,16 +373,26 @@ export const OverviewView: React.FC<{
       <ElasticScrollArea
         wrapperClassName="flex-1 min-h-0"
         className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[16px]"
+        contentClassName="flex flex-col gap-[20px]"
       >
         {/* Active Project Hero Card */}
-        <ForgeCard highlighted className="flex flex-col gap-[12px]">
-          <div className="flex items-start justify-between gap-[12px]">
+        <ForgeCard highlighted className="flex flex-col gap-[14px]">
+          <div className="flex items-start justify-between gap-[12px] flex-wrap">
             <div className="flex flex-col gap-[4px] min-w-0">
-              <span className="text-[10px] leading-[13px] text-[var(--profile-ink)] uppercase tracking-[0.04em]">
-                {t("PROJETO ATIVO", "ACTIVE PROJECT")}
-              </span>
-              <h2 className="text-[17px] leading-[22px] font-semibold text-[var(--label-primary)] truncate">
+              <div className="flex items-center gap-[8px] flex-wrap">
+                <span className="text-[11px] leading-[14px] font-semibold text-[var(--profile-ink)] uppercase tracking-[0.04em]">
+                  {t("PROJETO ATIVO", "ACTIVE PROJECT")}
+                </span>
+                {profile.signedBy && (
+                  <ForgeStatusBadge tone="neutral">
+                    {t(
+                      `Assinado por ${profile.signedBy}`,
+                      `Signed by ${profile.signedBy}`
+                    )}
+                  </ForgeStatusBadge>
+                )}
+              </div>
+              <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] truncate">
                 {profile.name}
               </h2>
             </div>
@@ -439,9 +458,9 @@ export const OverviewView: React.FC<{
         </ForgeCard>
 
         {/* 3 Indicator Cards */}
-        <div className="grid grid-cols-3 gap-[12px]">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-[16px]">
           <ForgeCard className="flex flex-col gap-[8px]">
-            <span className="text-[10px] leading-[13px] text-[var(--label-secondary)] uppercase">
+            <span className="text-[11px] leading-[14px] font-semibold text-[var(--label-secondary)] uppercase tracking-[0.03em]">
               {t("ÚLTIMA BUILD", "LATEST BUILD")}
             </span>
             <p className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
@@ -458,7 +477,7 @@ export const OverviewView: React.FC<{
           </ForgeCard>
 
           <ForgeCard className="flex flex-col gap-[8px]">
-            <span className="text-[10px] leading-[13px] text-[var(--label-secondary)] uppercase">
+            <span className="text-[11px] leading-[14px] font-semibold text-[var(--label-secondary)] uppercase tracking-[0.03em]">
               {t("STATUS", "STATUS")}
             </span>
             <p
@@ -490,7 +509,7 @@ export const OverviewView: React.FC<{
           </ForgeCard>
 
           <ForgeCard className="flex flex-col gap-[8px]">
-            <span className="text-[10px] leading-[13px] text-[var(--label-secondary)] uppercase">
+            <span className="text-[11px] leading-[14px] font-semibold text-[var(--label-secondary)] uppercase tracking-[0.03em]">
               {t("ARMAZENAMENTO", "STORAGE")}
             </span>
             <p className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
@@ -512,7 +531,7 @@ export const OverviewView: React.FC<{
         </div>
 
         {/* 3 Independent Stages */}
-        <div className="grid grid-cols-3 gap-[12px]">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-[16px]">
           <ForgeCard className="flex flex-col gap-[10px] justify-between">
             <div className="flex flex-col gap-[8px]">
               <span className="text-[11px] leading-[14px] font-semibold text-[var(--profile-ink)]">

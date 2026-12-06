@@ -1,9 +1,9 @@
 use crate::models::{
     AppLanguage, BuildConfiguration, BuildHistoryEntry, BuildProfile, CloseBehavior,
     ExportedProfileEnvelope, GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode,
-    GlobalSettings, MapSelectionMode, OutputConfig, OutputRetentionPolicy, ProfileAccentColor,
-    SteamConfig, SteamDepotConfig, SteamFileMapping, ThemeMode, UnrealBuildConfig, UpdateChannel,
-    VersionConfig,
+    GlobalSettings, MapSelectionMode, NotificationMode, NotificationSoundPreset, OutputConfig,
+    OutputRetentionPolicy, ProfileAccentColor, SidebarMode, SteamConfig, SteamDepotConfig,
+    SteamFileMapping, ThemeMode, UnrealBuildConfig, UpdateChannel, VersionConfig,
 };
 use chrono::Utc;
 use std::fs;
@@ -97,6 +97,19 @@ pub fn default_global_settings() -> GlobalSettings {
         auto_check_updates: true,
         auto_download_updates: true,
         auto_install_on_exit: true,
+        sidebar_mode: SidebarMode::Expanded,
+        has_completed_welcome: false,
+        last_seen_app_version: String::new(),
+        author_role: String::new(),
+        sign_exported_profiles: true,
+        notification_mode: NotificationMode::BannerAndSound,
+        notification_sound_preset: NotificationSoundPreset::Chime,
+        notification_volume: 75,
+        notify_on_stage_complete: true,
+        notify_on_success: true,
+        notify_on_failure: true,
+        notify_sound_when_focused: true,
+        notify_banner_when_focused: false,
     }
 }
 
@@ -109,8 +122,13 @@ pub fn load_settings(data_dir: &Path) -> Result<GlobalSettings, String> {
         return Ok(def);
     }
     let raw = fs::read_to_string(&path).map_err(|e| format!("Erro lendo configurações: {e}"))?;
-    serde_json::from_str::<GlobalSettings>(&raw)
-        .map_err(|e| format!("Erro parseando configurações: {e}"))
+    let has_explicit_mode = raw.contains("\"notificationMode\"");
+    let mut parsed = serde_json::from_str::<GlobalSettings>(&raw)
+        .map_err(|e| format!("Erro parseando configurações: {e}"))?;
+    if !has_explicit_mode && !parsed.notify_on_complete {
+        parsed.notification_mode = NotificationMode::Off;
+    }
+    Ok(parsed)
 }
 
 pub fn save_settings(data_dir: &Path, settings: &GlobalSettings) -> Result<(), String> {
@@ -151,6 +169,8 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
         accent_color: ProfileAccentColor::Mint,
         created_at: now.clone(),
         updated_at: now,
+        signed_by: None,
+        signed_at: None,
         uproject_path: String::new(),
         engine_id_override: None,
         preferred_ide_id: None,
@@ -332,24 +352,57 @@ pub fn delete_profile(data_dir: &Path, profile_id: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn build_export_envelope(profile: &BuildProfile) -> ExportedProfileEnvelope {
+pub fn build_export_envelope_signed(
+    profile: &BuildProfile,
+    settings: Option<&GlobalSettings>,
+) -> ExportedProfileEnvelope {
+    let exported_at = Utc::now().to_rfc3339();
+    let (exported_by, exported_by_role) = match settings {
+        Some(cfg) if cfg.sign_exported_profiles && !cfg.author_display_name.trim().is_empty() => {
+            let name = Some(cfg.author_display_name.trim().to_string());
+            let role = if cfg.author_role.trim().is_empty() {
+                None
+            } else {
+                Some(cfg.author_role.trim().to_string())
+            };
+            (name, role)
+        }
+        _ => (None, None),
+    };
+    let mut exported_profile = profile.clone();
+    if exported_by.is_some() {
+        exported_profile.signed_by = exported_by.clone();
+        exported_profile.signed_at = Some(exported_at.clone());
+    }
     ExportedProfileEnvelope {
         schema_version: 1,
-        exported_at: Utc::now().to_rfc3339(),
+        exported_at,
         app: "Unreal Build Studio".to_string(),
+        exported_by,
+        exported_by_role,
         note: "Credenciais sigilosas (Steam Username/Password, GitHub PAT e senhas de assinatura) foram omitidas por segurança e devem ser preenchidas localmente em cada máquina.".to_string(),
         required_local_secrets: vec![
             "steamUsername".to_string(),
             "steamPassword".to_string(),
             "pakSignPassword".to_string(),
         ],
-        profile: profile.clone(),
+        profile: exported_profile,
     }
+}
+
+#[allow(dead_code)]
+pub fn build_export_envelope(profile: &BuildProfile) -> ExportedProfileEnvelope {
+    build_export_envelope_signed(profile, None)
 }
 
 pub fn parse_imported_profile(raw_json: &str) -> Result<BuildProfile, String> {
     let mut profile = if let Ok(env) = serde_json::from_str::<ExportedProfileEnvelope>(raw_json) {
-        env.profile
+        let mut p = env.profile;
+        if p.signed_by.is_none() && env.exported_by.is_some() {
+            p.signed_by = env.exported_by;
+            p.signed_at = Some(env.exported_at);
+        }
+        p
     } else {
         serde_json::from_str::<BuildProfile>(raw_json)
             .map_err(|e| format!("JSON de perfil inválido: {e}"))?
@@ -439,4 +492,53 @@ pub fn toggle_pin_history_entry(
     }
     save_history(data_dir, &entries)?;
     Ok(entries)
+}
+
+#[cfg(test)]
+mod signing_tests {
+    use super::*;
+
+    #[test]
+    fn signed_export_embeds_author_when_enabled() {
+        let profile = create_blank_profile("Orbit", "C:\\Builds");
+        let mut cfg = default_global_settings();
+        cfg.author_display_name = "  Spike ".to_string();
+        cfg.author_role = "Tech Artist".to_string();
+        cfg.sign_exported_profiles = true;
+
+        let env = build_export_envelope_signed(&profile, Some(&cfg));
+        assert_eq!(env.exported_by.as_deref(), Some("Spike"));
+        assert_eq!(env.exported_by_role.as_deref(), Some("Tech Artist"));
+        assert_eq!(env.profile.signed_by.as_deref(), Some("Spike"));
+        assert!(env.profile.signed_at.is_some());
+    }
+
+    #[test]
+    fn export_is_anonymous_when_signing_disabled_or_name_empty() {
+        let profile = create_blank_profile("Orbit", "C:\\Builds");
+        let mut cfg = default_global_settings();
+        cfg.author_display_name = "Spike".to_string();
+        cfg.sign_exported_profiles = false;
+        let env = build_export_envelope_signed(&profile, Some(&cfg));
+        assert!(env.exported_by.is_none());
+
+        cfg.sign_exported_profiles = true;
+        cfg.author_display_name = "   ".to_string();
+        let env2 = build_export_envelope_signed(&profile, Some(&cfg));
+        assert!(env2.exported_by.is_none());
+        assert!(build_export_envelope(&profile).exported_by.is_none());
+    }
+
+    #[test]
+    fn import_keeps_signature_from_envelope() {
+        let profile = create_blank_profile("Orbit", "C:\\Builds");
+        let mut cfg = default_global_settings();
+        cfg.author_display_name = "Spike".to_string();
+        cfg.sign_exported_profiles = true;
+        let env = build_export_envelope_signed(&profile, Some(&cfg));
+        let raw = serde_json::to_string(&env).unwrap();
+        let imported = parse_imported_profile(&raw).expect("import");
+        assert_eq!(imported.signed_by.as_deref(), Some("Spike"));
+        assert!(imported.name.ends_with("(Importado)"));
+    }
 }

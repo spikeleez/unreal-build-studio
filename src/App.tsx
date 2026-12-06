@@ -23,8 +23,10 @@ import type {
   GlobalSettings,
   IdeInstallation,
   LogLineEvent,
+  NotificationMode,
   PipelineActionMode,
   PipelineProgressEvent,
+  PipelineStageCompletedEvent,
   ProfileAccentColor,
   ProfileSecretsStatus,
   ProjectInspection,
@@ -94,6 +96,12 @@ import {
   ProfilesView,
 } from "./views/ProfilesAndExportView";
 import { SettingsView, type SettingsTab } from "./views/SettingsView";
+import {
+  PatchNotesModal,
+  WelcomeView,
+} from "./views/WelcomeAndPatchNotesView";
+import { UserProfileView } from "./views/UserProfileView";
+import { playNotificationSound } from "./utils/sound";
 
 const EMPTY_SECRETS: ProfileSecretsStatus = {
   hasSteamUsername: false,
@@ -103,6 +111,7 @@ const EMPTY_SECRETS: ProfileSecretsStatus = {
 };
 
 const SCREEN_ORDER: ScreenId[] = [
+  "welcome",
   "onboarding",
   "overview",
   "source",
@@ -122,6 +131,7 @@ const SCREEN_ORDER: ScreenId[] = [
   "build_details",
   "profiles",
   "export_profile",
+  "user_profile",
   "settings",
 ];
 
@@ -201,6 +211,7 @@ export const App: React.FC = () => {
   const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
   const [closeDialogOpen, setCloseDialogOpen] = useState(false);
   const [activeTaskExitOpen, setActiveTaskExitOpen] = useState(false);
+  const [patchNotesOpen, setPatchNotesOpen] = useState(false);
   const [settingsRequestedTab, setSettingsRequestedTab] =
     useState<SettingsTab | null>(null);
 
@@ -457,10 +468,21 @@ export const App: React.FC = () => {
 
         if (initial) {
           setActiveProfileId(initial.id);
-          if (!initial.uprojectPath.trim()) {
-            setScreen("onboarding");
+          const detectedVersion =
+            appMeta?.currentVersion ||
+            initialUpdaterSnap?.currentVersion ||
+            "1.1.0";
+          if (!loadedSettings.hasCompletedWelcome) {
+            setScreen(running ? "run" : "welcome");
           } else {
-            setScreen(running ? "run" : "overview");
+            if (!initial.uprojectPath.trim()) {
+              setScreen("onboarding");
+            } else {
+              setScreen(running ? "run" : "overview");
+            }
+            if ((loadedSettings.lastSeenAppVersion || "") !== detectedVersion) {
+              setPatchNotesOpen(true);
+            }
           }
         }
         setBooting(false);
@@ -542,6 +564,30 @@ export const App: React.FC = () => {
       setScreen((cur) => (cur === "steam_guard" ? "run" : cur));
     }).then((u) => unsubs.push(u));
 
+    listen<PipelineStageCompletedEvent>(
+      "pipeline-stage-completed",
+      async () => {
+        const curSettings = settingsRef.current;
+        const notifMode: NotificationMode =
+          curSettings?.notificationMode ??
+          (curSettings?.notifyOnComplete === false ? "off" : "banner_and_sound");
+        if (notifMode === "off" || curSettings?.notifyOnStageComplete === false) {
+          return;
+        }
+        const allowSound =
+          notifMode === "banner_and_sound" || notifMode === "sound_only";
+        if (!allowSound) return;
+        const activeNow = await api.isMainWindowActive().catch(() => true);
+        if (!activeNow || (curSettings?.notifySoundWhenFocused ?? true)) {
+          void playNotificationSound(
+            "stage",
+            curSettings?.notificationSoundPreset ?? "chime",
+            curSettings?.notificationVolume ?? 75
+          );
+        }
+      }
+    ).then((u) => unsubs.push(u));
+
     listen<{
       runId: string;
       ok: boolean;
@@ -600,9 +646,31 @@ export const App: React.FC = () => {
           showToast(tr("Ação concluída com sucesso!", "Action completed successfully!"));
         }
 
-        if (curSettings?.notifyOnComplete !== false) {
+        const notifMode: NotificationMode =
+          curSettings?.notificationMode ??
+          (curSettings?.notifyOnComplete === false ? "off" : "banner_and_sound");
+        if (notifMode !== "off" && curSettings?.notifyOnSuccess !== false) {
           const activeNow = await api.isMainWindowActive().catch(() => true);
-          if (!activeNow) {
+          const allowSound =
+            notifMode === "banner_and_sound" || notifMode === "sound_only";
+          const allowBanner =
+            notifMode === "banner_and_sound" || notifMode === "banner_only";
+
+          if (
+            allowSound &&
+            (!activeNow || (curSettings?.notifySoundWhenFocused ?? true))
+          ) {
+            void playNotificationSound(
+              "success",
+              curSettings?.notificationSoundPreset ?? "chime",
+              curSettings?.notificationVolume ?? 75
+            );
+          }
+
+          if (
+            allowBanner &&
+            (!activeNow || Boolean(curSettings?.notifyBannerWhenFocused))
+          ) {
             const title =
               mode === "git_only"
                 ? tr("Git sincronizado", "Git synced")
@@ -668,9 +736,31 @@ export const App: React.FC = () => {
           } else {
             showToast(err);
           }
-          if (curSettings?.notifyOnComplete !== false) {
+          const notifMode: NotificationMode =
+            curSettings?.notificationMode ??
+            (curSettings?.notifyOnComplete === false ? "off" : "banner_and_sound");
+          if (notifMode !== "off" && curSettings?.notifyOnFailure !== false) {
             const activeNow = await api.isMainWindowActive().catch(() => true);
-            if (!activeNow) {
+            const allowSound =
+              notifMode === "banner_and_sound" || notifMode === "sound_only";
+            const allowBanner =
+              notifMode === "banner_and_sound" || notifMode === "banner_only";
+
+            if (
+              allowSound &&
+              (!activeNow || (curSettings?.notifySoundWhenFocused ?? true))
+            ) {
+              void playNotificationSound(
+                "failed",
+                curSettings?.notificationSoundPreset ?? "chime",
+                curSettings?.notificationVolume ?? 75
+              );
+            }
+
+            if (
+              allowBanner &&
+              (!activeNow || Boolean(curSettings?.notifyBannerWhenFocused))
+            ) {
               void api.showTrayNotification({
                 kind: "failed",
                 title: tr(
@@ -1359,17 +1449,63 @@ export const App: React.FC = () => {
     );
   }
 
+  const currentAppVersion =
+    updaterSnapshot?.currentVersion || updateStatus?.currentVersion || "1.1.0";
   const themeMode: ThemeMode = normalizeThemeMode(settings.theme);
   const titlebarCenter = isRunning
     ? `${t("EM EXECUÇÃO", "RUNNING")}  ·  ${progress?.stage.toUpperCase() || "PIPELINE"} (${
         progress?.percent ?? 0
       }%)`
+    : screen === "welcome"
+    ? t("BOAS-VINDAS", "WELCOME")
     : activeProfile.name.toUpperCase();
+
+  const handleToggleSidebarMode = () => {
+    const nextMode =
+      (settings.sidebarMode ?? "expanded") === "expanded"
+        ? "compact"
+        : "expanded";
+    const nextSettings: GlobalSettings = {
+      ...settings,
+      sidebarMode: nextMode,
+    };
+    setSettings(nextSettings);
+    void api.saveGlobalSettings(nextSettings).catch(() => {});
+  };
+
+  const handleCompleteWelcome = () => {
+    const nextSettings: GlobalSettings = {
+      ...settings,
+      hasCompletedWelcome: true,
+      lastSeenAppVersion: currentAppVersion,
+    };
+    setSettings(nextSettings);
+    void api.saveGlobalSettings(nextSettings).catch(() => {});
+    setScreen(
+      !activeProfile.uprojectPath.trim()
+        ? "onboarding"
+        : isRunning
+        ? "run"
+        : "overview"
+    );
+  };
+
+  const handleDismissPatchNotes = () => {
+    setPatchNotesOpen(false);
+    if ((settings.lastSeenAppVersion || "") !== currentAppVersion) {
+      const nextSettings: GlobalSettings = {
+        ...settings,
+        lastSeenAppVersion: currentAppVersion,
+      };
+      setSettings(nextSettings);
+      void api.saveGlobalSettings(nextSettings).catch(() => {});
+    }
+  };
 
   return (
     <I18nProvider language={uiLang}>
       <MotionConfig reducedMotion="user">
-        <div className="h-screen w-screen overflow-hidden flex flex-col bg-[var(--window-background)] text-[var(--label-primary)]">
+        <div className="h-screen w-screen overflow-hidden flex flex-col forge-ambient-window text-[var(--label-primary)]">
           <ForgeTitleBar
             centerText={titlebarCenter}
             isRunning={isRunning}
@@ -1377,34 +1513,39 @@ export const App: React.FC = () => {
           />
 
           <div className="flex-1 min-h-0 flex overflow-hidden">
-            <ForgeSidebar
-              screen={screen}
-              onNavigate={(nextScreen) => {
-                if (nextScreen === "settings") {
-                  setSettingsRequestedTab(null);
-                }
-                setScreen(nextScreen);
-              }}
-              profiles={profiles}
-              activeProfile={activeProfile}
-              engines={engines}
-              projectAssociation={inspection?.engineAssociation || ""}
-              onSelectProfile={(id) => void handleSelectProfile(id)}
-              onNewProfile={() => {
-                setNameModalValue("");
-                setNameModalMode({ kind: "create" });
-              }}
-              theme={themeMode}
-              onChangeTheme={(t, e) => void handleChangeTheme(t, e)}
-              diskInfo={diskInfo}
-              appVersion={updateStatus?.currentVersion || "1.0.5"}
-              dirtyDraft={dirtyDraft}
-              updaterSnapshot={updaterSnapshot}
-              onOpenUpdates={() => {
-                setSettingsRequestedTab("updates");
-                setScreen("settings");
-              }}
-            />
+            {screen !== "welcome" && (
+              <ForgeSidebar
+                screen={screen}
+                onNavigate={(nextScreen) => {
+                  if (nextScreen === "settings") {
+                    setSettingsRequestedTab(null);
+                  }
+                  setScreen(nextScreen);
+                }}
+                profiles={profiles}
+                activeProfile={activeProfile}
+                engines={engines}
+                projectAssociation={inspection?.engineAssociation || ""}
+                onSelectProfile={(id) => void handleSelectProfile(id)}
+                onNewProfile={() => {
+                  setNameModalValue("");
+                  setNameModalMode({ kind: "create" });
+                }}
+                theme={themeMode}
+                onChangeTheme={(tMode, e) => void handleChangeTheme(tMode, e)}
+                sidebarMode={settings.sidebarMode ?? "expanded"}
+                onToggleSidebarMode={handleToggleSidebarMode}
+                authorDisplayName={settings.authorDisplayName}
+                diskInfo={diskInfo}
+                appVersion={currentAppVersion}
+                dirtyDraft={dirtyDraft}
+                updaterSnapshot={updaterSnapshot}
+                onOpenUpdates={() => {
+                  setSettingsRequestedTab("updates");
+                  setScreen("settings");
+                }}
+              />
+            )}
 
             <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col relative">
               <AnimatePresence mode="wait" custom={navDir}>
@@ -1418,6 +1559,30 @@ export const App: React.FC = () => {
                   transition={{ duration: 0.19, ease: PREMIUM_EASE }}
                   className="h-full w-full flex flex-col min-h-0"
                 >
+          {screen === "welcome" && (
+            <WelcomeView
+              settings={settings}
+              activeProfile={activeProfile}
+              theme={themeMode}
+              appVersion={currentAppVersion}
+              onChangeSettings={(next) => {
+                setSettings(next);
+                void api.saveGlobalSettings(next).catch(() => {});
+              }}
+              onChangeTheme={(nextTheme, ev) =>
+                void handleChangeTheme(nextTheme, ev)
+              }
+              onChangeAccent={(accent) => {
+                handleChangeProfile({
+                  ...activeProfile,
+                  accentColor: accent,
+                });
+              }}
+              onOpenPatchNotes={() => setPatchNotesOpen(true)}
+              onCompleteWelcome={handleCompleteWelcome}
+            />
+          )}
+
           {screen === "onboarding" && (
             <OnboardingView
               profile={activeProfile}
@@ -1442,6 +1607,7 @@ export const App: React.FC = () => {
           {screen === "overview" && (
             <OverviewView
               profile={activeProfile}
+              authorDisplayName={settings.authorDisplayName}
               engines={engines}
               ides={ides}
               inspection={inspection}
@@ -2046,6 +2212,21 @@ export const App: React.FC = () => {
             />
           )}
 
+          {screen === "user_profile" && (
+            <UserProfileView
+              settings={settings}
+              profiles={profiles}
+              activeProfile={activeProfile}
+              history={history}
+              onChangeSettings={(next) => {
+                setSettings(next);
+                void api.saveGlobalSettings(next).catch(() => {});
+              }}
+              onNavigate={setScreen}
+              onReopenWelcome={() => setScreen("welcome")}
+            />
+          )}
+
           {screen === "settings" && (
             <SettingsView
               settings={settings}
@@ -2072,6 +2253,8 @@ export const App: React.FC = () => {
               onUpdaterSnapshot={(snap) => setUpdaterSnapshot(snap)}
               onNavigate={setScreen}
               requestedTab={settingsRequestedTab}
+              onOpenPatchNotes={() => setPatchNotesOpen(true)}
+              onReopenWelcome={() => setScreen("welcome")}
             />
           )}
               </motion.div>
@@ -2253,6 +2436,14 @@ export const App: React.FC = () => {
         elapsedSecs={elapsedSecs}
         onKeepRunning={() => setActiveTaskExitOpen(false)}
         onInterruptAndExit={() => void handleConfirmCloseAnyway()}
+      />
+
+      {/* Release Patch Notes Modal (.md) */}
+      <PatchNotesModal
+        open={patchNotesOpen}
+        appVersion={currentAppVersion}
+        repoUrl={updaterSnapshot?.repoUrl || updateStatus?.repoUrl}
+        onDismiss={handleDismissPatchNotes}
       />
 
       {/* New / Duplicate Profile Modal */}

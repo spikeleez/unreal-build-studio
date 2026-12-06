@@ -56,17 +56,17 @@ const PipelineStepTabs: React.FC<{
             key={st.num}
             type="button"
             onClick={() => onNavigate(st.target)}
-            className={`relative rounded-[5px] px-[9px] py-[4px] text-[10px] leading-[13px] cursor-pointer transition-colors whitespace-nowrap ${
+            className={`relative rounded-[10px] px-[13px] py-[7px] text-[12px] leading-[15px] cursor-pointer transition-colors whitespace-nowrap ${
               isCurrent
                 ? "text-[var(--profile-ink)] font-semibold"
-                : "bg-[var(--window-background)] border border-[var(--divider)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
+                : "bg-[var(--fill-primary)] border border-[var(--divider)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
             }`}
           >
             {isCurrent && (
               <motion.span
                 layoutId="pipeline-step-pill"
                 transition={TAB_SPRING}
-                className="absolute inset-0 rounded-[5px] bg-[var(--profile-tint)]"
+                className="absolute inset-0 rounded-[10px] forge-tab-active"
               />
             )}
             <span className="relative z-10">
@@ -349,7 +349,7 @@ export const SourceView: React.FC<{
                         },
                       })
                     }
-                    className="rounded-[5px] bg-[var(--window-background)] border border-[var(--divider)] px-[8px] py-[2px] text-[10px] text-[var(--label-secondary)] hover:text-[var(--profile-ink)] cursor-pointer"
+                    className="rounded-[8px] bg-[var(--fill-tertiary)] border border-[var(--divider)] px-[10px] py-[4px] text-[11px] leading-[14px] text-[var(--label-secondary)] hover:text-[var(--profile-ink)] cursor-pointer transition-colors"
                   >
                     {tag}
                   </button>
@@ -550,16 +550,16 @@ export const SourceView: React.FC<{
           </p>
         </div>
 
-        <ForgeCard className="px-[16px] py-[6px]">
-          <div className="grid grid-cols-[170px_110px_1fr_210px] gap-[12px] py-[10px] border-b border-[var(--divider)] text-[10px] leading-[13px] text-[var(--label-secondary)] uppercase">
+        <ForgeCard className="px-[20px] py-[8px]">
+          <div className="grid grid-cols-[180px_110px_1fr_210px] gap-[14px] py-[12px] border-b border-[var(--divider)] text-[11px] leading-[14px] font-semibold text-[var(--label-secondary)] uppercase">
             <span>{t("SELEÇÃO", "SELECT")}</span>
             <span>COMMIT</span>
             <span>{t("MENSAGEM", "MESSAGE")}</span>
             <span>{t("AUTOR / DATA", "AUTHOR / DATE")}</span>
           </div>
 
-          <div className="max-h-[250px] overflow-y-auto divide-y divide-[var(--divider)]">
-            <div className="grid grid-cols-[170px_110px_1fr_210px] gap-[12px] items-center py-[12px] text-[12px]">
+          <div className="max-h-[260px] overflow-y-auto divide-y divide-[var(--divider)]">
+            <div className="grid grid-cols-[180px_110px_1fr_210px] gap-[14px] items-center py-[13px] text-[13px]">
               <ForgeRadio
                 selected={
                   gitConfig.targetMode !== "commit" || !gitConfig.targetCommit
@@ -618,7 +618,7 @@ export const SourceView: React.FC<{
                       },
                     })
                   }
-                  className="grid grid-cols-[170px_110px_1fr_210px] gap-[12px] items-center py-[12px] text-[12px] cursor-pointer hover:bg-[var(--fill-tertiary)] -mx-[8px] px-[8px] rounded-[6px] transition-colors"
+                  className="grid grid-cols-[180px_110px_1fr_210px] gap-[14px] items-center py-[13px] text-[13px] cursor-pointer hover:bg-[var(--fill-tertiary)] -mx-[8px] px-[8px] rounded-[10px] transition-colors"
                 >
                   <ForgeRadio
                     selected={isSelected}

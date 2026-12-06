@@ -267,9 +267,9 @@ export const OutputDiskView: React.FC<{
       <ElasticScrollArea
         wrapperClassName="flex-1 min-h-0"
         className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[16px]"
+        contentClassName="flex flex-col gap-[20px]"
       >
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
           {/* Card 1 */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
@@ -315,7 +315,7 @@ export const OutputDiskView: React.FC<{
                     onClick={() =>
                       patchOc({ folderNamePattern: `${oc.folderNamePattern}${tok}` })
                     }
-                    className="rounded-[5px] bg-[var(--window-background)] border border-[var(--divider)] px-[7px] py-[2px] font-mono-code text-[10px] text-[var(--label-secondary)] hover:text-[var(--profile-ink)] cursor-pointer"
+                    className="rounded-[8px] bg-[var(--fill-tertiary)] border border-[var(--divider)] px-[9px] py-[4px] font-mono-code text-[11px] leading-[14px] text-[var(--label-secondary)] hover:text-[var(--profile-ink)] cursor-pointer transition-colors"
                   >
                     {tok}
                   </button>

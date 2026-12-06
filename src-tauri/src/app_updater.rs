@@ -7,8 +7,10 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-use crate::models::{AppLanguage, UpdateChannel};
+use crate::models::{AppLanguage, ReleasePatchNotes, UpdateChannel};
 use crate::{storage, AppState};
+
+pub const BUNDLED_CHANGELOG_MD: &str = include_str!("../../CHANGELOG.md");
 
 pub const REPO_URL: &str = "https://github.com/spikeleez/unreal-build-studio";
 pub const REPO_API_BASE: &str = "https://api.github.com/repos/spikeleez/unreal-build-studio";
@@ -72,6 +74,8 @@ struct GitHubReleaseAsset {
 #[derive(Deserialize)]
 struct GitHubReleaseItem {
     tag_name: String,
+    #[serde(default)]
+    name: Option<String>,
     body: Option<String>,
     #[serde(default)]
     draft: bool,
@@ -994,6 +998,153 @@ pub async fn install_pending_update(
         .map_err(|e| format!("Erro interno: {e}"))?
 }
 
+pub fn extract_bundled_changelog_section(target_version: &str) -> Option<(String, String)> {
+    let clean_ver = target_version.trim().trim_start_matches(['v', 'V']);
+    let tag_ver = format!("v{clean_ver}");
+    let normalized = BUNDLED_CHANGELOG_MD.replace("\r\n", "\n");
+    let mut capturing = false;
+    let mut title = String::new();
+    let mut lines_out: Vec<&str> = Vec::new();
+
+    for line in normalized.lines() {
+        if line.starts_with("## ") {
+            if capturing {
+                break;
+            }
+            if line.contains(clean_ver) || line.contains(&tag_ver) {
+                capturing = true;
+                title = line.trim_start_matches('#').trim().to_string();
+                lines_out.push(line);
+            }
+        } else if capturing {
+            lines_out.push(line);
+        }
+    }
+
+    if !lines_out.is_empty() {
+        let mut md = lines_out.join("\n").trim().to_string();
+        if md.ends_with("---") {
+            md = md.trim_end_matches("---").trim().to_string();
+        }
+        return Some((title, md));
+    }
+
+    // Fallback: return first `## ` section in CHANGELOG.md
+    let mut first_lines: Vec<&str> = Vec::new();
+    let mut first_title = String::new();
+    let mut in_first = false;
+    for line in normalized.lines() {
+        if line.starts_with("## ") {
+            if in_first {
+                break;
+            }
+            in_first = true;
+            first_title = line.trim_start_matches('#').trim().to_string();
+            first_lines.push(line);
+        } else if in_first {
+            first_lines.push(line);
+        }
+    }
+    if !first_lines.is_empty() {
+        let mut md = first_lines.join("\n").trim().to_string();
+        if md.ends_with("---") {
+            md = md.trim_end_matches("---").trim().to_string();
+        }
+        return Some((first_title, md));
+    }
+
+    None
+}
+
+#[tauri::command]
+pub async fn get_release_patch_notes(
+    app: AppHandle,
+    version: Option<String>,
+) -> Result<ReleasePatchNotes, String> {
+    let target_ver = version
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| app.package_info().version.to_string());
+    let tag = format_ver_tag(&target_ver);
+
+    if let Ok(client) = reqwest::Client::builder()
+        .user_agent("UnrealBuildStudio/1.1")
+        .timeout(Duration::from_secs(4))
+        .build()
+    {
+        let tag_url = format!("{REPO_API_BASE}/releases/tags/{tag}");
+        if let Ok(res) = client
+            .get(&tag_url)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await
+        {
+            if res.status().is_success() {
+                if let Ok(rel) = res.json::<GitHubReleaseItem>().await {
+                    // Prefer dedicated PATCH_NOTES.md / .md asset if attached to release
+                    if let Some(md_asset) = rel.assets.iter().find(|a| {
+                        let low = a.name.to_ascii_lowercase();
+                        low == "patch_notes.md" || low == "changelog.md" || low.ends_with(".md")
+                    }) {
+                        if let Ok(asset_res) = client.get(&md_asset.browser_download_url).send().await
+                        {
+                            if asset_res.status().is_success() {
+                                if let Ok(md_text) = asset_res.text().await {
+                                    if !md_text.trim().is_empty() {
+                                        return Ok(ReleasePatchNotes {
+                                            version: tag.clone(),
+                                            title: rel
+                                                .name
+                                                .unwrap_or_else(|| format!("Unreal Build Studio {tag}")),
+                                            published_at: rel.published_at,
+                                            markdown: md_text,
+                                            source: "github".to_string(),
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if let Some(body) = rel.body {
+                        let trimmed = body.trim();
+                        let is_generic_stub =
+                            trimmed.starts_with("Instalador Windows NSIS") && trimmed.len() < 140;
+                        if !trimmed.is_empty() && !is_generic_stub {
+                            return Ok(ReleasePatchNotes {
+                                version: tag.clone(),
+                                title: rel
+                                    .name
+                                    .unwrap_or_else(|| format!("Unreal Build Studio {tag}")),
+                                published_at: rel.published_at,
+                                markdown: trimmed.to_string(),
+                                source: "github".to_string(),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if let Some((sec_title, md)) = extract_bundled_changelog_section(&target_ver) {
+        return Ok(ReleasePatchNotes {
+            version: tag.clone(),
+            title: sec_title,
+            published_at: None,
+            markdown: md,
+            source: "bundled".to_string(),
+        });
+    }
+
+    Ok(ReleasePatchNotes {
+        version: tag.clone(),
+        title: format!("Unreal Build Studio {tag}"),
+        published_at: None,
+        markdown: BUNDLED_CHANGELOG_MD.to_string(),
+        source: "bundled".to_string(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1045,6 +1196,39 @@ mod tests {
         let (url, is_pre) = pick_beta_manifest_from_releases(releases).expect("must resolve beta");
         assert_eq!(url.as_str(), "https://example.com/beta/latest.json");
         assert!(is_pre);
+    }
+
+    #[test]
+    fn legacy_settings_json_defaults_new_ui_fields() {
+        let raw = r#"{
+            "defaultSteamSdkPath": "",
+            "customEngines": [],
+            "customIdes": [],
+            "defaultBuildsRoot": "C:\\Builds",
+            "defaultWorktreeRoot": "C:\\Worktrees",
+            "activeProfileId": null,
+            "authorDisplayName": "Dev",
+            "compactLogs": false,
+            "autoScrollLogs": true,
+            "maxHistoryEntries": 200
+        }"#;
+        let parsed: GlobalSettings = serde_json::from_str(raw).expect("parse legacy settings");
+        // Upgrade must force the one-time welcome screen
+        assert!(!parsed.has_completed_welcome);
+        assert!(parsed.last_seen_app_version.is_empty());
+    }
+
+    #[test]
+    fn bundled_changelog_section_extracts_current_version() {
+        let (title, md) = extract_bundled_changelog_section("1.1.0").expect("1.1.0 section");
+        assert!(title.contains("1.1.0"));
+        assert!(md.starts_with("## "));
+        assert!(!md.contains("1.0.5"), "must not leak the previous version section");
+        assert!(extract_bundled_changelog_section("v1.1.0").is_some());
+        // Unknown versions fall back to the newest section instead of failing
+        let (fallback_title, _) =
+            extract_bundled_changelog_section("99.99.99").expect("fallback to newest section");
+        assert!(fallback_title.contains("1.1.0"));
     }
 
     #[test]

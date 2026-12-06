@@ -97,7 +97,7 @@ export const ProfilesView: React.FC<{
       <ElasticScrollArea
         wrapperClassName="flex-1 min-h-0"
         className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[16px]"
+        contentClassName="flex flex-col gap-[20px]"
       >
         {/* Search + Actions */}
         <div className="flex flex-wrap items-end gap-[12px]">
@@ -118,7 +118,7 @@ export const ProfilesView: React.FC<{
         </div>
 
         {/* Profile Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-[12px]">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-[16px]">
           {filteredProfiles.map((p) => {
             const isActive = p.id === activeProfile.id;
             const acc = getAccentMeta(p.accentColor);
@@ -128,10 +128,10 @@ export const ProfilesView: React.FC<{
             return (
               <div
                 key={p.id}
-                className="rounded-[12px] bg-[var(--fill-primary)] px-[20px] py-[16px] flex flex-col gap-[10px] transition-all"
+                className="rounded-[12px] bg-[var(--fill-primary)] p-[22px] flex flex-col gap-[12px] transition-all"
                 style={{
                   border: `1.5px solid ${
-                    isActive ? acc.hex : `${acc.hex}66`
+                    isActive ? acc.hex : `${acc.hex}55`
                   }`,
                 }}
               >
@@ -139,10 +139,12 @@ export const ProfilesView: React.FC<{
                   <div className="flex items-center gap-[8px]">
                     <span
                       className="h-[10px] w-[10px] rounded-full shrink-0"
-                      style={{ backgroundColor: acc.hex }}
+                      style={{
+                        backgroundImage: `linear-gradient(135deg, ${acc.hex}, ${acc.hexEnd})`,
+                      }}
                     />
                     <span
-                      className="text-[11px] font-semibold"
+                      className="text-[12px] leading-[15px] font-semibold"
                       style={{ color: acc.hex }}
                     >
                       {getAccentLabel(p.accentColor, lang)}
@@ -160,13 +162,18 @@ export const ProfilesView: React.FC<{
                   </ForgeButton>
                 </div>
 
-                <div>
+                <div className="flex items-center gap-[8px] flex-wrap">
                   <ForgeStatusBadge tone={isActive ? "accent" : "neutral"}>
                     {isActive ? t("Perfil ativo", "Active profile") : t("Configurado", "Configured")}
                   </ForgeStatusBadge>
+                  {p.signedBy && (
+                    <ForgeStatusBadge tone="neutral">
+                      {t(`Por ${p.signedBy}`, `By ${p.signedBy}`)}
+                    </ForgeStatusBadge>
+                  )}
                 </div>
 
-                <h2 className="text-[17px] leading-[22px] text-[var(--label-primary)] truncate">
+                <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] truncate">
                   {p.name}
                 </h2>
 
@@ -259,7 +266,7 @@ export const ProfilesView: React.FC<{
                     onClick={() =>
                       onChangeProfileColor(targetColorProfile.id, sw.id)
                     }
-                    className="h-[54px] w-[82px] rounded-[10px] bg-[var(--fill-tertiary)] flex flex-col items-center justify-center gap-[6px] cursor-pointer transition-all hover:bg-[var(--fill-primary)]"
+                    className="h-[58px] w-[88px] rounded-[12px] bg-[var(--fill-tertiary)] flex flex-col items-center justify-center gap-[6px] cursor-pointer transition-all hover:bg-[var(--fill-primary)]"
                     style={{
                       border: selected
                         ? `2px solid ${sw.hex}`
@@ -267,10 +274,12 @@ export const ProfilesView: React.FC<{
                     }}
                   >
                     <span
-                      className="h-[14px] w-[14px] rounded-full"
-                      style={{ backgroundColor: sw.hex }}
+                      className="h-[15px] w-[15px] rounded-full"
+                      style={{
+                        backgroundImage: `linear-gradient(135deg, ${sw.hex}, ${sw.hexEnd})`,
+                      }}
                     />
-                    <span className="text-[11px] font-medium text-[var(--label-primary)]">
+                    <span className="text-[12px] leading-[15px] font-medium text-[var(--label-primary)]">
                       {getAccentLabel(sw.id, lang)}
                     </span>
                   </button>
@@ -390,9 +399,27 @@ export const ExportProfileView: React.FC<{
               />
             </ForgeFieldLabel>
 
-            <span className="text-[10px] text-[var(--label-secondary)] uppercase pt-[4px]">
+            <span className="text-[11px] leading-[14px] font-semibold text-[var(--label-secondary)] uppercase pt-[4px]">
               {t("INCLUÍDO NO ARQUIVO", "INCLUDED IN FILE")}
             </span>
+            <ForgeKeyValue
+              label={t("Assinatura do autor", "Author signature")}
+              value={(() => {
+                try {
+                  const parsed = JSON.parse(exportedJson) as {
+                    exportedBy?: string | null;
+                  };
+                  return (
+                    parsed.exportedBy ||
+                    profile.signedBy ||
+                    t("Sem assinatura", "Unsigned")
+                  );
+                } catch {
+                  return profile.signedBy || t("Automática", "Automatic");
+                }
+              })()}
+              valueClassName="text-[var(--profile-ink)]"
+            />
             <ForgeKeyValue
               label={t("Projeto e origem", "Project & source")}
               value={t(

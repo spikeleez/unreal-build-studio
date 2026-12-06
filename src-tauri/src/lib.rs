@@ -338,7 +338,8 @@ async fn export_profile_json(
     let data_dir = state.data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let profile = storage::get_profile(&data_dir, &profile_id)?;
-        let env = storage::build_export_envelope(&profile);
+        let settings = storage::load_settings(&data_dir).ok();
+        let env = storage::build_export_envelope_signed(&profile, settings.as_ref());
         serde_json::to_string_pretty(&env).map_err(|e| format!("Erro exportando JSON: {e}"))
     })
     .await
@@ -938,6 +939,7 @@ pub fn run() {
             app_updater::check_app_updates,
             app_updater::download_app_update,
             app_updater::install_pending_update,
+            app_updater::get_release_patch_notes,
             tray_manager::sync_tray_snapshot,
             tray_manager::get_tray_snapshot,
             tray_manager::show_main_window,

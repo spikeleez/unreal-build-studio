@@ -19,18 +19,19 @@ export interface AccentMeta {
   label: string;
   labelEn: string;
   hex: string;
+  hexEnd: string;
   darkTextOnAccent: boolean;
 }
 
 export const PROFILE_ACCENTS: AccentMeta[] = [
-  { id: "mint", label: "Mint", labelEn: "Mint", hex: "#00dac3", darkTextOnAccent: true },
-  { id: "blue", label: "Azul", labelEn: "Blue", hex: "#0091ff", darkTextOnAccent: false },
-  { id: "indigo", label: "Índigo", labelEn: "Indigo", hex: "#6d7cff", darkTextOnAccent: false },
-  { id: "purple", label: "Roxo", labelEn: "Purple", hex: "#db34f2", darkTextOnAccent: false },
-  { id: "pink", label: "Rosa", labelEn: "Pink", hex: "#ff375f", darkTextOnAccent: false },
-  { id: "orange", label: "Laranja", labelEn: "Orange", hex: "#ff9230", darkTextOnAccent: true },
-  { id: "yellow", label: "Amarelo", labelEn: "Yellow", hex: "#ffd600", darkTextOnAccent: true },
-  { id: "cyan", label: "Ciano", labelEn: "Cyan", hex: "#3cd3fe", darkTextOnAccent: true },
+  { id: "mint", label: "Mint", labelEn: "Mint", hex: "#00dac3", hexEnd: "#00b4d8", darkTextOnAccent: true },
+  { id: "blue", label: "Azul", labelEn: "Blue", hex: "#0091ff", hexEnd: "#38bdf8", darkTextOnAccent: false },
+  { id: "indigo", label: "Índigo", labelEn: "Indigo", hex: "#6d7cff", hexEnd: "#9b6dff", darkTextOnAccent: false },
+  { id: "purple", label: "Roxo", labelEn: "Purple", hex: "#db34f2", hexEnd: "#9d4edd", darkTextOnAccent: false },
+  { id: "pink", label: "Rosa", labelEn: "Pink", hex: "#ff375f", hexEnd: "#ff6b8b", darkTextOnAccent: false },
+  { id: "orange", label: "Laranja", labelEn: "Orange", hex: "#ff9230", hexEnd: "#ffb340", darkTextOnAccent: true },
+  { id: "yellow", label: "Amarelo", labelEn: "Yellow", hex: "#ffd600", hexEnd: "#ffaa00", darkTextOnAccent: true },
+  { id: "cyan", label: "Ciano", labelEn: "Cyan", hex: "#3cd3fe", hexEnd: "#00a8ff", darkTextOnAccent: true },
 ];
 
 export function getAccentMeta(id?: ProfileAccentColor): AccentMeta {

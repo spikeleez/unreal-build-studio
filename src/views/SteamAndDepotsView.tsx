@@ -93,9 +93,9 @@ export const SteamView: React.FC<{
       <ElasticScrollArea
         wrapperClassName="flex-1 min-h-0"
         className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[16px]"
+        contentClassName="flex flex-col gap-[20px]"
       >
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
           {/* Card 1 */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <div className="flex items-center justify-between">
@@ -516,9 +516,9 @@ export const DepotsView: React.FC<{
         className="px-[40px] pb-[28px]"
         contentClassName="flex flex-col gap-[16px]"
       >
-        <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-[12px] items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-[16px] items-start">
           {/* Left card: Depots list */}
-          <ForgeCard className="flex flex-col gap-[10px]">
+          <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
               {t("Depots do app", "App depots")} {sc.appId || "—"}
             </h2>
@@ -531,17 +531,17 @@ export const DepotsView: React.FC<{
                     key={d.id}
                     type="button"
                     onClick={() => setSelectedDepotIdx(idx)}
-                    className={`w-full rounded-[7px] px-[10px] py-[8px] flex items-center justify-between gap-[8px] text-left cursor-pointer transition-colors ${
+                    className={`w-full rounded-[12px] px-[12px] py-[10px] flex items-center justify-between gap-[8px] text-left cursor-pointer transition-colors ${
                       isSel
-                        ? "bg-[var(--profile-tint)] text-[var(--profile-ink)] font-semibold"
+                        ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
                         : "hover:bg-[var(--fill-tertiary)] text-[var(--label-secondary)]"
                     }`}
                   >
-                    <span className="text-[12px] truncate">
+                    <span className="text-[13px] leading-[16px] truncate">
                       {d.depotId || t("Sem ID", "No ID")} · {d.label}
                     </span>
                     {!d.enabled && (
-                      <span className="text-[10px] opacity-70">
+                      <span className="text-[11px] opacity-75">
                         {t("Inativo", "Inactive")}
                       </span>
                     )}

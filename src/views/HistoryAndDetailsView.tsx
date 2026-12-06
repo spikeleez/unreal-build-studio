@@ -126,10 +126,10 @@ export const HistoryView: React.FC<{
       <ElasticScrollArea
         wrapperClassName="flex-1 min-h-0"
         className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[16px]"
+        contentClassName="flex flex-col gap-[20px]"
       >
         {/* 4 Filters */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-[12px]">
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-[16px]">
           <ForgeFieldLabel label={t("Buscar", "Search")}>
             <ForgeSearchField
               value={search}
@@ -184,8 +184,8 @@ export const HistoryView: React.FC<{
         </div>
 
         {/* History Table */}
-        <ForgeCard className="px-[16px] py-[6px]">
-          <div className="grid grid-cols-[190px_200px_1fr_100px_140px] gap-[12px] py-[10px] border-b border-[var(--divider)] text-[10px] leading-[13px] text-[var(--label-secondary)] uppercase">
+        <ForgeCard className="px-[20px] py-[8px]">
+          <div className="grid grid-cols-[190px_200px_1fr_100px_140px] gap-[14px] py-[12px] border-b border-[var(--divider)] text-[11px] leading-[14px] font-semibold text-[var(--label-secondary)] uppercase">
             <span>{t("BUILD / VERSÃO", "BUILD / VERSION")}</span>
             <span>{t("ORIGEM", "SOURCE")}</span>
             <span>{t("AUTOR / DATA", "AUTHOR / DATE")}</span>
@@ -193,12 +193,12 @@ export const HistoryView: React.FC<{
             <span>{t("RESULTADO", "RESULT")}</span>
           </div>
 
-          <div className="max-h-[300px] overflow-y-auto divide-y divide-[var(--divider)]">
+          <div className="max-h-[320px] overflow-y-auto divide-y divide-[var(--divider)]">
             {filtered.map((h) => (
               <div
                 key={h.id}
                 onClick={() => onSelectEntry(h)}
-                className="grid grid-cols-[190px_200px_1fr_100px_140px] gap-[12px] items-center py-[12px] text-[12px] cursor-pointer hover:bg-[var(--fill-tertiary)] -mx-[8px] px-[8px] rounded-[6px] transition-colors"
+                className="grid grid-cols-[190px_200px_1fr_100px_140px] gap-[14px] items-center py-[14px] text-[13px] cursor-pointer hover:bg-[var(--fill-tertiary)] -mx-[8px] px-[8px] rounded-[10px] transition-colors"
               >
                 <span className="font-medium text-[var(--label-primary)] truncate">
                   #{h.buildNumber} · {h.version}
@@ -231,7 +231,7 @@ export const HistoryView: React.FC<{
         </ForgeCard>
 
         {/* Bottom 2 storage & history preservation cards */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px]">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px]">
           <ForgeCard className="flex flex-col gap-[10px] justify-between">
             <div className="flex flex-col gap-[6px]">
               <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">

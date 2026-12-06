@@ -4,7 +4,7 @@ use crate::discovery::{
 use crate::git_ops::{inspect_git_repo, restore_after_build, sync_repository_for_build};
 use crate::models::{
     BuildHistoryEntry, BuildProfile, BuildStatus, GlobalSettings, PipelineActionMode,
-    PipelineProgressEvent,
+    PipelineProgressEvent, PipelineStageCompletedEvent,
 };
 use crate::output_mgr::{
     compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, resolve_output_dir,
@@ -193,6 +193,26 @@ pub fn execute_pipeline(
     result
 }
 
+fn emit_stage_completed(
+    app: &AppHandle,
+    run_id: &str,
+    stage: &str,
+    stage_index: usize,
+    total_stages: usize,
+    message: &str,
+) {
+    let _ = app.emit(
+        "pipeline-stage-completed",
+        PipelineStageCompletedEvent {
+            run_id: run_id.to_string(),
+            stage: stage.to_string(),
+            stage_index,
+            total_stages,
+            message: message.to_string(),
+        },
+    );
+}
+
 #[allow(clippy::too_many_arguments)]
 fn execute_inner(
     app: &AppHandle,
@@ -372,6 +392,16 @@ fn execute_inner(
         if *mode == PipelineActionMode::GitOnly {
             return Ok(None);
         }
+        if total_stages > 1 {
+            emit_stage_completed(
+                app,
+                run_id,
+                "Git Sync",
+                stage_idx,
+                total_stages,
+                "Repositório Git sincronizado.",
+            );
+        }
     } else if let Ok(git_st) = inspect_git_repo(Path::new(&inspection.project_dir)) {
         if git_st.is_git_repo {
             branch_label = git_st
@@ -543,6 +573,16 @@ fn execute_inner(
         }
 
         stages_executed.push("Unreal Build".to_string());
+        if total_stages > 1 && stage_idx < total_stages {
+            emit_stage_completed(
+                app,
+                run_id,
+                "Unreal Build",
+                stage_idx,
+                total_stages,
+                "Build da Unreal Engine concluída.",
+            );
+        }
 
         // Enforce disk retention policy after successful build
         if let Ok(history) = load_history(data_dir) {
@@ -581,6 +621,16 @@ fn execute_inner(
         compress_folder_to_zip(&output_dir, &zpath, |l, m| sink.emit("zip", l, m))?;
         zip_path_result = Some(zpath.to_string_lossy().to_string());
         stages_executed.push("ZIP".to_string());
+        if total_stages > 1 && stage_idx < total_stages {
+            emit_stage_completed(
+                app,
+                run_id,
+                "ZIP",
+                stage_idx,
+                total_stages,
+                "Arquivo .zip gerado com sucesso.",
+            );
+        }
     }
 
     // 4. STEAMPIPE UPLOAD

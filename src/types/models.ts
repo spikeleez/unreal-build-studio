@@ -20,6 +20,13 @@ export type ThemeMode = "light" | "dark" | "onyx";
 export type AppLanguage = "pt-BR" | "en";
 export type UpdateChannel = "stable" | "beta";
 export type CloseBehavior = "ask" | "tray" | "exit";
+export type SidebarMode = "expanded" | "compact";
+export type NotificationMode =
+  | "banner_and_sound"
+  | "banner_only"
+  | "sound_only"
+  | "off";
+export type NotificationSoundPreset = "chime" | "pulse" | "bell" | "synth";
 
 export interface EngineInstallation {
   id: string;
@@ -271,6 +278,8 @@ export interface BuildProfile {
   accentColor?: ProfileAccentColor;
   createdAt: string;
   updatedAt: string;
+  signedBy?: string | null;
+  signedAt?: string | null;
   uprojectPath: string;
   engineIdOverride: string | null;
   preferredIdeId: string | null;
@@ -385,6 +394,19 @@ export interface GlobalSettings {
   autoCheckUpdates?: boolean;
   autoDownloadUpdates?: boolean;
   autoInstallOnExit?: boolean;
+  sidebarMode?: SidebarMode;
+  hasCompletedWelcome?: boolean;
+  lastSeenAppVersion?: string;
+  authorRole?: string;
+  signExportedProfiles?: boolean;
+  notificationMode?: NotificationMode;
+  notificationSoundPreset?: NotificationSoundPreset;
+  notificationVolume?: number;
+  notifyOnStageComplete?: boolean;
+  notifyOnSuccess?: boolean;
+  notifyOnFailure?: boolean;
+  notifySoundWhenFocused?: boolean;
+  notifyBannerWhenFocused?: boolean;
 }
 
 export type AppUpdatePhase =
@@ -515,4 +537,20 @@ export interface VdfPreview {
   appVdfName: string;
   appVdfContent: string;
   depotVdfs: [string, string][];
+}
+
+export interface PipelineStageCompletedEvent {
+  runId: string;
+  stage: string;
+  stageIndex: number;
+  totalStages: number;
+  message: string;
+}
+
+export interface ReleasePatchNotes {
+  version: string;
+  title: string;
+  publishedAt: string | null;
+  markdown: string;
+  source: "github" | "bundled" | string;
 }

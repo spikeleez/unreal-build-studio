@@ -17,6 +17,7 @@ import type {
   ProfileSecretsInput,
   ProfileSecretsStatus,
   ProjectInspection,
+  ReleasePatchNotes,
   TrayNotificationPayload,
   TraySnapshot,
   SteamSdkInfo,
@@ -161,6 +162,10 @@ export const api = {
   downloadAppUpdate: () => invoke<AppUpdaterSnapshot>("download_app_update"),
   installPendingUpdate: (restartAfterInstall = true) =>
     invoke<boolean>("install_pending_update", { restartAfterInstall }),
+  getReleasePatchNotes: (version?: string | null) =>
+    invoke<ReleasePatchNotes>("get_release_patch_notes", {
+      version: version ?? null,
+    }),
 
   pickFolder: async (title: string, defaultPath?: string) => {
     const res = await open({ directory: true, multiple: false, title, defaultPath });

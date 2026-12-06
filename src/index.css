@@ -10,22 +10,30 @@
   color-scheme: dark;
   --window-background: #1e1e1e;
   --fill-tertiary: rgba(255, 255, 255, 0.05);
-  --fill-primary: rgba(255, 255, 255, 0.10);
-  --fill-hover: rgba(255, 255, 255, 0.14);
-  --surface-control: rgba(255, 255, 255, 0.07);
-  --surface-control-hover: rgba(255, 255, 255, 0.12);
-  --surface-input: rgba(255, 255, 255, 0.06);
-  --surface-code: #161618;
-  --label-primary: rgba(255, 255, 255, 0.85);
-  --label-secondary: rgba(255, 255, 255, 0.55);
+  --fill-primary: rgba(255, 255, 255, 0.085);
+  --fill-hover: rgba(255, 255, 255, 0.13);
+  --surface-control: rgba(255, 255, 255, 0.08);
+  --surface-control-hover: rgba(255, 255, 255, 0.13);
+  --surface-input: rgba(255, 255, 255, 0.065);
+  --surface-code: #141518;
+  --label-primary: rgba(255, 255, 255, 0.88);
+  --label-secondary: rgba(255, 255, 255, 0.56);
   --divider: rgba(255, 255, 255, 0.10);
   --border-control: rgba(255, 255, 255, 0.12);
   --segmented-bg: rgba(255, 255, 255, 0.06);
-  --segmented-active-bg: rgba(255, 255, 255, 0.12);
-  --glass-bg: rgba(34, 34, 38, 0.90);
+  --segmented-active-bg: rgba(255, 255, 255, 0.13);
+  --glass-bg: rgba(32, 33, 37, 0.92);
   --glass-border: rgba(255, 255, 255, 0.14);
   --shadow-control: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --shadow-popover: 0 22px 48px rgba(0, 0, 0, 0.55);
+
+  --ambient-opacity-a: 10%;
+  --ambient-opacity-b: 6%;
+  --tab-grad-a: 20%;
+  --tab-grad-b: 9%;
+  --tab-border-alpha: 28%;
+  --card-grad-a: 16%;
+  --card-grad-b: 6%;
 
   --green: #30d158;
   --yellow: #ffd600;
@@ -42,33 +50,41 @@
 
 [data-theme="onyx"] {
   color-scheme: dark;
-  --window-background: #000000;
-  --fill-tertiary: rgba(255, 255, 255, 0.025);
-  --fill-primary: rgba(255, 255, 255, 0.048);
-  --fill-hover: rgba(255, 255, 255, 0.085);
-  --surface-control: rgba(255, 255, 255, 0.05);
-  --surface-control-hover: rgba(255, 255, 255, 0.095);
-  --surface-input: rgba(255, 255, 255, 0.035);
-  --surface-code: #050507;
-  --label-primary: rgba(255, 255, 255, 0.90);
-  --label-secondary: rgba(255, 255, 255, 0.54);
-  --divider: rgba(255, 255, 255, 0.085);
-  --border-control: rgba(255, 255, 255, 0.11);
-  --segmented-bg: rgba(255, 255, 255, 0.045);
-  --segmented-active-bg: rgba(255, 255, 255, 0.115);
-  --glass-bg: rgba(10, 10, 12, 0.94);
-  --glass-border: rgba(255, 255, 255, 0.12);
-  --shadow-control: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  --window-background: #050507;
+  --fill-tertiary: rgba(255, 255, 255, 0.03);
+  --fill-primary: rgba(255, 255, 255, 0.055);
+  --fill-hover: rgba(255, 255, 255, 0.095);
+  --surface-control: rgba(255, 255, 255, 0.06);
+  --surface-control-hover: rgba(255, 255, 255, 0.105);
+  --surface-input: rgba(255, 255, 255, 0.045);
+  --surface-code: #08090c;
+  --label-primary: rgba(255, 255, 255, 0.91);
+  --label-secondary: rgba(255, 255, 255, 0.55);
+  --divider: rgba(255, 255, 255, 0.09);
+  --border-control: rgba(255, 255, 255, 0.115);
+  --segmented-bg: rgba(255, 255, 255, 0.05);
+  --segmented-active-bg: rgba(255, 255, 255, 0.125);
+  --glass-bg: rgba(12, 12, 16, 0.94);
+  --glass-border: rgba(255, 255, 255, 0.13);
+  --shadow-control: inset 0 1px 0 rgba(255, 255, 255, 0.035);
   --shadow-popover: 0 24px 52px rgba(0, 0, 0, 0.85);
+
+  --ambient-opacity-a: 12%;
+  --ambient-opacity-b: 7%;
+  --tab-grad-a: 22%;
+  --tab-grad-b: 10%;
+  --tab-border-alpha: 30%;
+  --card-grad-a: 17%;
+  --card-grad-b: 7%;
 
   --green: #30d158;
   --yellow: #ffd600;
   --red: #ff4245;
   --cyan: #3cd3fe;
-  --tint-green: rgba(48, 209, 88, 0.11);
-  --tint-yellow: rgba(255, 214, 0, 0.11);
-  --tint-red: rgba(255, 66, 69, 0.11);
-  --tint-cyan: rgba(60, 211, 254, 0.11);
+  --tint-green: rgba(48, 209, 88, 0.12);
+  --tint-yellow: rgba(255, 214, 0, 0.12);
+  --tint-red: rgba(255, 66, 69, 0.12);
+  --tint-cyan: rgba(60, 211, 254, 0.12);
 
   --switch-track-off: rgba(255, 255, 255, 0.16);
   --switch-knob: #ffffff;
@@ -77,25 +93,33 @@
 [data-theme="light"] {
   color-scheme: light;
   --window-background: #ffffff;
-  --fill-tertiary: rgba(0, 0, 0, 0.05);
-  --fill-primary: rgba(0, 0, 0, 0.05);
-  --fill-hover: rgba(0, 0, 0, 0.08);
+  --fill-tertiary: rgba(15, 23, 42, 0.038);
+  --fill-primary: rgba(15, 23, 42, 0.048);
+  --fill-hover: rgba(15, 23, 42, 0.078);
   --surface-control: #ffffff;
-  --surface-control-hover: #f5f6f8;
+  --surface-control-hover: #f4f6f9;
   --surface-input: #ffffff;
-  --surface-code: rgba(0, 0, 0, 0.04);
-  --label-primary: rgba(0, 0, 0, 0.85);
-  --label-secondary: #656870;
-  --divider: rgba(0, 0, 0, 0.10);
-  --border-control: rgba(0, 0, 0, 0.12);
-  --segmented-bg: rgba(0, 0, 0, 0.06);
+  --surface-code: #f5f7fa;
+  --label-primary: rgba(15, 20, 28, 0.88);
+  --label-secondary: #5f6470;
+  --divider: rgba(15, 23, 42, 0.095);
+  --border-control: rgba(15, 23, 42, 0.12);
+  --segmented-bg: rgba(15, 23, 42, 0.06);
   --segmented-active-bg: #ffffff;
-  --glass-bg: rgba(252, 252, 254, 0.92);
-  --glass-border: rgba(0, 0, 0, 0.12);
-  --shadow-control: 0 1px 2px rgba(0, 0, 0, 0.05);
-  --shadow-popover: 0 18px 42px rgba(0, 0, 0, 0.14);
+  --glass-bg: rgba(252, 253, 255, 0.94);
+  --glass-border: rgba(15, 23, 42, 0.11);
+  --shadow-control: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-popover: 0 18px 42px rgba(15, 23, 42, 0.14);
 
-  --green: #1e7338;
+  --ambient-opacity-a: 7%;
+  --ambient-opacity-b: 4.5%;
+  --tab-grad-a: 16%;
+  --tab-grad-b: 8%;
+  --tab-border-alpha: 26%;
+  --card-grad-a: 13%;
+  --card-grad-b: 5%;
+
+  --green: #187938;
   --yellow: #9a6700;
   --red: #c92528;
   --cyan: #0070a8;
@@ -104,17 +128,18 @@
   --tint-red: rgba(255, 66, 69, 0.12);
   --tint-cyan: rgba(60, 211, 254, 0.14);
 
-  --switch-track-off: rgba(0, 0, 0, 0.20);
+  --switch-track-off: rgba(15, 23, 42, 0.18);
   --switch-knob: #ffffff;
 }
 
-/* 8 Profile Accents (Dark mode defaults + Light high-contrast inks) */
+/* 8 Profile Accents with Harmonious Gradient Endpoints */
 :root,
 [data-accent="mint"] {
   --profile-accent: #00dac3;
+  --profile-accent-end: #00b4d8;
   --profile-ink: #00dac3;
-  --profile-tint: rgba(0, 218, 195, 0.12);
-  --profile-on-accent: #101317;
+  --profile-tint: rgba(0, 218, 195, 0.13);
+  --profile-on-accent: #0d1317;
 }
 [data-theme="light"][data-accent="mint"] {
   --profile-ink: #00796b;
@@ -122,72 +147,160 @@
 
 [data-accent="blue"] {
   --profile-accent: #0091ff;
+  --profile-accent-end: #38bdf8;
   --profile-ink: #38a8ff;
-  --profile-tint: rgba(0, 145, 255, 0.12);
+  --profile-tint: rgba(0, 145, 255, 0.13);
   --profile-on-accent: #ffffff;
 }
 [data-theme="light"][data-accent="blue"] {
-  --profile-ink: #0066cc;
+  --profile-ink: #0062c4;
 }
 
 [data-accent="indigo"] {
   --profile-accent: #6d7cff;
+  --profile-accent-end: #9b6dff;
   --profile-ink: #8894ff;
-  --profile-tint: rgba(109, 124, 255, 0.12);
+  --profile-tint: rgba(109, 124, 255, 0.13);
   --profile-on-accent: #ffffff;
 }
 [data-theme="light"][data-accent="indigo"] {
-  --profile-ink: #4752cc;
+  --profile-ink: #4450c7;
 }
 
 [data-accent="purple"] {
   --profile-accent: #db34f2;
+  --profile-accent-end: #9d4edd;
   --profile-ink: #e564f7;
-  --profile-tint: rgba(219, 52, 242, 0.12);
+  --profile-tint: rgba(219, 52, 242, 0.13);
   --profile-on-accent: #ffffff;
 }
 [data-theme="light"][data-accent="purple"] {
-  --profile-ink: #9c1bb0;
+  --profile-ink: #9619aa;
 }
 
 [data-accent="pink"] {
   --profile-accent: #ff375f;
+  --profile-accent-end: #ff6b8b;
   --profile-ink: #ff5c7c;
-  --profile-tint: rgba(255, 55, 95, 0.12);
+  --profile-tint: rgba(255, 55, 95, 0.13);
   --profile-on-accent: #ffffff;
 }
 [data-theme="light"][data-accent="pink"] {
-  --profile-ink: #c9183e;
+  --profile-ink: #c4163b;
 }
 
 [data-accent="orange"] {
   --profile-accent: #ff9230;
+  --profile-accent-end: #ffb340;
   --profile-ink: #ff9f47;
-  --profile-tint: rgba(255, 146, 48, 0.12);
+  --profile-tint: rgba(255, 146, 48, 0.13);
   --profile-on-accent: #101317;
 }
 [data-theme="light"][data-accent="orange"] {
-  --profile-ink: #b85600;
+  --profile-ink: #b35300;
 }
 
 [data-accent="yellow"] {
   --profile-accent: #ffd600;
+  --profile-accent-end: #ffaa00;
   --profile-ink: #ffd600;
-  --profile-tint: rgba(255, 214, 0, 0.12);
+  --profile-tint: rgba(255, 214, 0, 0.13);
   --profile-on-accent: #101317;
 }
 [data-theme="light"][data-accent="yellow"] {
-  --profile-ink: #8f6b00;
+  --profile-ink: #8a6500;
 }
 
 [data-accent="cyan"] {
   --profile-accent: #3cd3fe;
+  --profile-accent-end: #00a8ff;
   --profile-ink: #3cd3fe;
-  --profile-tint: rgba(60, 211, 254, 0.12);
-  --profile-on-accent: #101317;
+  --profile-tint: rgba(60, 211, 254, 0.13);
+  --profile-on-accent: #0d1317;
 }
 [data-theme="light"][data-accent="cyan"] {
-  --profile-ink: #00779b;
+  --profile-ink: #007498;
+}
+
+/* Signature Gradient Surfaces & Controls */
+.forge-ambient-window {
+  background-color: var(--window-background);
+  background-image:
+    radial-gradient(
+      820px 440px at 4% -4%,
+      color-mix(in srgb, var(--profile-accent) var(--ambient-opacity-a), transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      680px 380px at 96% -6%,
+      color-mix(in srgb, var(--profile-accent-end) var(--ambient-opacity-b), transparent),
+      transparent 72%
+    );
+}
+
+.forge-ambient-tray {
+  background-color: var(--window-background);
+  background-image:
+    radial-gradient(
+      340px 220px at 0% 0%,
+      color-mix(in srgb, var(--profile-accent) 12%, transparent),
+      transparent 75%
+    ),
+    radial-gradient(
+      280px 180px at 100% 0%,
+      color-mix(in srgb, var(--profile-accent-end) 8%, transparent),
+      transparent 75%
+    );
+}
+
+.forge-btn-primary {
+  background-image: linear-gradient(
+    135deg,
+    var(--profile-accent) 0%,
+    var(--profile-accent-end) 100%
+  );
+  color: var(--profile-on-accent);
+  box-shadow:
+    0 6px 18px -6px color-mix(in srgb, var(--profile-accent) 46%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.forge-tab-active {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--profile-accent) var(--tab-grad-a), transparent) 0%,
+    color-mix(in srgb, var(--profile-accent-end) var(--tab-grad-b), transparent) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--profile-accent) var(--tab-border-alpha), transparent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.forge-card-highlighted {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--profile-accent) var(--card-grad-a), var(--fill-primary)) 0%,
+    color-mix(in srgb, var(--profile-accent-end) var(--card-grad-b), var(--fill-primary)) 65%,
+    var(--fill-primary) 100%
+  );
+  border-color: color-mix(in srgb, var(--profile-accent) 32%, var(--divider));
+}
+
+.forge-progress-gradient {
+  background-image: linear-gradient(
+    90deg,
+    var(--profile-accent) 0%,
+    var(--profile-accent-end) 100%
+  );
+}
+
+.forge-badge-accent {
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--profile-accent) 18%, transparent) 0%,
+    color-mix(in srgb, var(--profile-accent-end) 10%, transparent) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--profile-accent) 22%, transparent);
+  color: var(--profile-ink);
 }
 
 * {

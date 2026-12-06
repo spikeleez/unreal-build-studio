@@ -153,10 +153,10 @@ export const ReviewView: React.FC<{
       <ElasticScrollArea
         wrapperClassName="flex-1 min-h-0"
         className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[16px]"
+        contentClassName="flex flex-col gap-[20px]"
       >
         {/* Scope Switcher Cards */}
-        <div className="grid grid-cols-3 gap-[12px]">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-[16px]">
           {(
             [
               {
@@ -192,10 +192,14 @@ export const ReviewView: React.FC<{
                   <motion.span
                     layoutId="review-scope-pill"
                     transition={TAB_SPRING}
-                    className="absolute inset-0 rounded-[11px] bg-[var(--profile-tint)]"
+                    className="absolute inset-0 rounded-[11px] forge-tab-active"
                   />
                 )}
-                <span className="relative z-10 text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
+                <span
+                  className={`relative z-10 text-[15px] leading-[20px] font-semibold ${
+                    active ? "text-[var(--profile-ink)]" : "text-[var(--label-primary)]"
+                  }`}
+                >
                   {active ? "◉" : "○"} &nbsp;{card.title}
                 </span>
                 <span className="relative z-10 text-[12px] text-[var(--label-secondary)]">
@@ -206,7 +210,7 @@ export const ReviewView: React.FC<{
           })}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
           {/* Card Left */}
           {scope === "upload" ? (
             <ForgeCard className="flex flex-col gap-[12px]">

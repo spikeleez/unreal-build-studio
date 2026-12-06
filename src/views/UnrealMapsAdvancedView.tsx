@@ -138,9 +138,9 @@ export const UnrealView: React.FC<{
       <ElasticScrollArea
         wrapperClassName="flex-1 min-h-0"
         className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[16px]"
+        contentClassName="flex flex-col gap-[20px]"
       >
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
           {/* Card 1 */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">

@@ -1,12 +1,16 @@
-import React, { useEffect, useRef, useState } from "react";
+﻿import React, { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import {
-  ElasticScrollArea,
-  H_TAB_VARIANTS,
-  PREMIUM_EASE,
-  TAB_SPRING,
-} from "../components/MotionPrimitives";
+  Bell,
+  BellOff,
+  MessageSquare,
+  Play,
+  SearchX,
+  Sparkles,
+  Volume2,
+} from "lucide-react";
+import { ElasticScrollArea, TAB_SPRING } from "../components/MotionPrimitives";
 import type {
   AppLanguage,
   AppUpdaterSnapshot,
@@ -16,6 +20,9 @@ import type {
   GlobalSecretsStatus,
   GlobalSettings,
   IdeInstallation,
+  NotificationMode,
+  NotificationSoundPreset,
+  SidebarMode,
   UpdateChannel,
 } from "../types/models";
 import {
@@ -27,6 +34,7 @@ import {
   ForgeFooterBar,
   ForgeKeyValue,
   ForgePageHeader,
+  ForgeSearchField,
   ForgeSelect,
   ForgeStatusBadge,
   ForgeSwitch,
@@ -36,14 +44,33 @@ import {
 import { TrayRadioOption } from "../components/TrayUI";
 import { useI18n } from "../i18n";
 import { api, type AppUpdateStatus } from "../api/tauri";
+import { playNotificationSound } from "../utils/sound";
 
 export type SettingsTab =
+  | "profile"
+  | "prefs"
+  | "notifications"
+  | "tray"
   | "env"
   | "integrations"
   | "security"
-  | "prefs"
-  | "tray"
   | "updates";
+
+type CategoryId =
+  | "profile"
+  | "prefs"
+  | "notifications"
+  | "tray"
+  | "env"
+  | "integrations"
+  | "updates";
+
+function normalizeText(raw: string): string {
+  return raw
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+}
 
 export const SettingsView: React.FC<{
   settings: GlobalSettings;
@@ -62,6 +89,8 @@ export const SettingsView: React.FC<{
   onUpdaterSnapshot: (snap: AppUpdaterSnapshot) => void;
   onNavigate: (s: ScreenId) => void;
   requestedTab?: SettingsTab | null;
+  onOpenPatchNotes?: () => void;
+  onReopenWelcome?: () => void;
 }> = ({
   settings,
   profile,
@@ -79,77 +108,109 @@ export const SettingsView: React.FC<{
   onUpdaterSnapshot,
   onNavigate,
   requestedTab,
+  onOpenPatchNotes,
+  onReopenWelcome,
 }) => {
   const { lang, t } = useI18n();
-  const [tab, setTab] = useState<SettingsTab>(requestedTab || "env");
-
-  useEffect(() => {
-    if (requestedTab) {
-      setTab(requestedTab);
-    }
-  }, [requestedTab]);
-
-  const tabOrder: SettingsTab[] = [
-    "env",
-    "integrations",
-    "security",
-    "prefs",
-    "tray",
-    "updates",
-  ];
-  const prevTabRef = useRef<SettingsTab>(tab);
-  const tabDirRef = useRef<number>(1);
-  if (tab !== prevTabRef.current) {
-    tabDirRef.current =
-      tabOrder.indexOf(tab) >= tabOrder.indexOf(prevTabRef.current) ? 1 : -1;
-    prevTabRef.current = tab;
-  }
-  const tabDir = tabDirRef.current;
+  const [searchQuery, setSearchQuery] = useState("");
   const [patInput, setPatInput] = useState("");
   const [customIdeName, setCustomIdeName] = useState("");
   const [customIdeExe, setCustomIdeExe] = useState("");
-  const [customIdeArgs, setCustomIdeArgs] = useState("\"{uproject}\"");
-  const [manualActionError, setManualActionError] = useState<string | null>(null);
+  const [customIdeArgs, setCustomIdeArgs] = useState('"{uproject}"');
+  const [manualActionError, setManualActionError] = useState<string | null>(
+    null
+  );
   const [manualBusy, setManualBusy] = useState(false);
+
+  const sectionRefs = useRef<Record<CategoryId, HTMLElement | null>>({
+    profile: null,
+    prefs: null,
+    notifications: null,
+    tray: null,
+    env: null,
+    integrations: null,
+    updates: null,
+  });
+
+  useEffect(() => {
+    if (!requestedTab) return;
+    const mapped: CategoryId =
+      requestedTab === "security" ? "integrations" : requestedTab;
+    setSearchQuery("");
+    const timer = window.setTimeout(() => {
+      sectionRefs.current[mapped]?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }, 60);
+    return () => window.clearTimeout(timer);
+  }, [requestedTab]);
 
   const patchSettings = (partial: Partial<GlobalSettings>) => {
     onChangeSettings({ ...settings, ...partial });
   };
 
+  const patchAndPersist = (partial: Partial<GlobalSettings>) => {
+    const next: GlobalSettings = { ...settings, ...partial };
+    onChangeSettings(next);
+    onSaveSettingsNow(next);
+  };
+
   const handleAddManualEngine = async () => {
     const dir = await api.pickFolder(
-      t("Selecionar pasta raiz da Unreal Engine (contendo Engine/)", "Select Unreal Engine root folder (containing Engine/)")
+      t(
+        "Selecionar pasta raiz da Unreal Engine (contendo Engine/)",
+        "Select Unreal Engine root folder (containing Engine/)"
+      )
     );
     if (!dir) return;
     if (!settings.customEngines.includes(dir)) {
-      const next = {
-        ...settings,
+      patchAndPersist({
         customEngines: [...settings.customEngines, dir],
-      };
-      onChangeSettings(next);
-      onSaveSettingsNow(next);
+      });
     }
   };
 
   const handleBrowseDefaultSdk = async () => {
-    const dir = await api.pickFolder(t("Selecionar pasta raiz do Steamworks SDK", "Select Steamworks SDK root folder"));
+    const dir = await api.pickFolder(
+      t(
+        "Selecionar pasta raiz do Steamworks SDK",
+        "Select Steamworks SDK root folder"
+      )
+    );
     if (dir) patchSettings({ defaultSteamSdkPath: dir });
   };
 
   const handleBrowseDefaultBuilds = async () => {
-    const dir = await api.pickFolder(t("Selecionar pasta padrão para saída de builds", "Select default build output folder"));
+    const dir = await api.pickFolder(
+      t(
+        "Selecionar pasta padrÃ£o para saÃ­da de builds",
+        "Select default build output folder"
+      )
+    );
     if (dir) patchSettings({ defaultBuildsRoot: dir });
   };
 
   const handleBrowseDefaultWorktrees = async () => {
-    const dir = await api.pickFolder(t("Selecionar pasta padrão para Git Worktrees", "Select default Git Worktrees folder"));
+    const dir = await api.pickFolder(
+      t(
+        "Selecionar pasta padrÃ£o para Git Worktrees",
+        "Select default Git Worktrees folder"
+      )
+    );
     if (dir) patchSettings({ defaultWorktreeRoot: dir });
   };
 
   const handleBrowseCustomIdeExe = async () => {
-    const file = await api.pickFile(t("Selecionar executável da IDE", "Select IDE executable"), [
-      { name: t("Executável Windows", "Windows Executable"), extensions: ["exe"] },
-    ]);
+    const file = await api.pickFile(
+      t("Selecionar executÃ¡vel da IDE", "Select IDE executable"),
+      [
+        {
+          name: t("ExecutÃ¡vel Windows", "Windows Executable"),
+          extensions: ["exe"],
+        },
+      ]
+    );
     if (file) setCustomIdeExe(file);
   };
 
@@ -160,15 +221,12 @@ export const SettingsView: React.FC<{
       name: customIdeName.trim(),
       kind: "custom",
       executablePath: customIdeExe.trim(),
-      argsTemplate: customIdeArgs.trim() || "\"{uproject}\"",
+      argsTemplate: customIdeArgs.trim() || '"{uproject}"',
       detected: false,
     };
-    const next = {
-      ...settings,
+    patchAndPersist({
       customIdes: [...settings.customIdes, item],
-    };
-    onChangeSettings(next);
-    onSaveSettingsNow(next);
+    });
     setCustomIdeName("");
     setCustomIdeExe("");
   };
@@ -185,884 +243,1567 @@ export const SettingsView: React.FC<{
       onUpdaterSnapshot(nextSnap);
     } catch (e) {
       setManualActionError(
-        t(`Erro verificando atualizações: ${String(e)}`, `Error checking for updates: ${String(e)}`)
+        t(
+          `Erro verificando atualizaÃ§Ãµes: ${String(e)}`,
+          `Error checking for updates: ${String(e)}`
+        )
       );
     } finally {
       setManualBusy(false);
     }
   };
 
-  const tabs: { id: SettingsTab; label: string }[] = [
-    { id: "env", label: t("Ambiente e IDEs", "Environment & IDEs") },
-    { id: "integrations", label: t("Integrações", "Integrations") },
-    { id: "security", label: t("Segurança", "Security") },
-    { id: "prefs", label: t("Idioma e preferências", "Language & preferences") },
-    { id: "tray", label: t("Bandeja do Windows", "Windows Tray") },
-    { id: "updates", label: t("Atualizações e Diagnóstico", "Updates & Diagnostics") },
-  ];
-
   const handleSelectLanguage = (nextLang: AppLanguage) => {
     if ((settings.language || "pt-BR") === nextLang) return;
-    const next: GlobalSettings = { ...settings, language: nextLang };
-    onChangeSettings(next);
-    onSaveSettingsNow(next);
+    patchAndPersist({ language: nextLang });
   };
+
+  const resolvedNotificationMode: NotificationMode =
+    settings.notificationMode ??
+    (settings.notifyOnComplete === false ? "off" : "banner_and_sound");
+  const soundPreset: NotificationSoundPreset =
+    settings.notificationSoundPreset ?? "chime";
+  const soundVolume = settings.notificationVolume ?? 75;
+  const sidebarMode: SidebarMode = settings.sidebarMode ?? "expanded";
+
+  const handleChangeNotificationMode = (mode: NotificationMode) => {
+    patchAndPersist({
+      notificationMode: mode,
+      notifyOnComplete: mode !== "off",
+    });
+  };
+
+  const handleTestBannerAndSound = async () => {
+    if (
+      resolvedNotificationMode === "banner_and_sound" ||
+      resolvedNotificationMode === "sound_only"
+    ) {
+      void playNotificationSound("success", soundPreset, soundVolume);
+    }
+    if (
+      resolvedNotificationMode === "banner_and_sound" ||
+      resolvedNotificationMode === "banner_only"
+    ) {
+      try {
+        await api.showTrayNotification({
+          kind: "success",
+          title: t("Teste de notificaÃ§Ã£o", "Notification test"),
+          subtitle: profile.name,
+          body: t(
+            "As notificaÃ§Ãµes e sons do Unreal Build Studio estÃ£o prontos.",
+            "Unreal Build Studio notifications and sounds are ready."
+          ),
+          screenTarget: "settings",
+          theme: settings.theme ?? "dark",
+          language: settings.language ?? "pt-BR",
+          accentColor: profile.accentColor ?? "mint",
+        });
+      } catch {
+        // ignore outside Tauri
+      }
+    }
+  };
+
+  // Search indexing across cards
+  const normalizedQuery = useMemo(
+    () => normalizeText(searchQuery.trim()),
+    [searchQuery]
+  );
+
+  const cardMatches = useMemo(() => {
+    const q = normalizedQuery;
+    const check = (keywords: string) => {
+      if (!q) return true;
+      const hay = normalizeText(keywords);
+      return q.split(/\s+/).every((term) => hay.includes(term));
+    };
+
+    return {
+      profileIdentity: check(
+        "perfil usuario apelido nome chamado cargo estudio autor historico user nickname role studio author"
+      ),
+      profileSignature: check(
+        "assinatura assinar compartilhar exportar json buildprofile signedby exportedby share signature"
+      ),
+      prefsSidebar: check(
+        "barra lateral esquerda icones titulos textos compacta recolher expandir navegacao sidebar icons labels compact"
+      ),
+      prefsLangLogs: check(
+        "idioma portugues english linguagem logs console rolagem automatica compacto limite historico language scroll history"
+      ),
+      notifMode: check(
+        "notificacoes sons modo alerta mensagem silencioso desligar ativar aviso popup notification sound banner mute"
+      ),
+      notifSoundTriggers: check(
+        "som timbre cristal pulso sino sintetizador volume etapa etapas concluida sucesso falha erro foco testar audio chime bell synth stage"
+      ),
+      trayClose: check(
+        "bandeja fechar janela minimizar encerrar perguntar botao x confirmacao execucao ativa tray close minimize quit"
+      ),
+      trayStartup: check(
+        "inicializacao iniciar windows segundo plano bandeja atalhos startup launch background"
+      ),
+      envEngines: check(
+        "ambiente unreal engine instalacoes detectar manual versao launcher registro engines scan"
+      ),
+      envIdes: check(
+        "ide editor codigo rider visual studio vscode executavel personalizado atalhos custom"
+      ),
+      integPaths: check(
+        "integracoes caminhos padrao steamworks sdk diretorio builds worktrees git pastas paths"
+      ),
+      integSecurity: check(
+        "seguranca github personal access token pat dpapi criptografia cofre senhas credenciais security vault"
+      ),
+      updatesAuto: check(
+        "atualizacoes automaticas nsis instalador versao canal beta estavel baixar reiniciar github releases updates installer"
+      ),
+      updatesDiagnostics: check(
+        "patch notes novidades markdown boas vindas diagnostico parametros avancados uat ubt workflow welcome"
+      ),
+    };
+  }, [normalizedQuery]);
+
+  const categoryVisibility = {
+    profile: cardMatches.profileIdentity || cardMatches.profileSignature,
+    prefs: cardMatches.prefsSidebar || cardMatches.prefsLangLogs,
+    notifications: cardMatches.notifMode || cardMatches.notifSoundTriggers,
+    tray: cardMatches.trayClose || cardMatches.trayStartup,
+    env: cardMatches.envEngines || cardMatches.envIdes,
+    integrations: cardMatches.integPaths || cardMatches.integSecurity,
+    updates: cardMatches.updatesAuto || cardMatches.updatesDiagnostics,
+  };
+
+  const matchedCardsCount = Object.values(cardMatches).filter(Boolean).length;
+  const matchedCategoriesCount =
+    Object.values(categoryVisibility).filter(Boolean).length;
+
+  const currentRepoUrl =
+    updaterSnapshot?.repoUrl ||
+    updateStatus?.repoUrl ||
+    "https://github.com/spikeleez/unreal-build-studio";
 
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb={t("WORKSPACE   /   CONFIGURAÇÕES", "WORKSPACE   /   SETTINGS")}
-        rightMeta={`${profile.name}     ·     ${t(
-          "Alterações salvas localmente",
-          "Changes saved locally"
+        breadcrumb={t(
+          "WORKSPACE   /   CONFIGURAÃ‡Ã•ES",
+          "WORKSPACE   /   SETTINGS"
+        )}
+        rightMeta={`${profile.name}     Â·     ${t(
+          "PreferÃªncias salvas neste PC",
+          "Preferences saved on this PC"
         )}`}
-        title={
-          tab === "tray"
-            ? t("Bandeja do Windows", "Windows Tray")
-            : t("Seu ambiente, do seu jeito.", "Your environment, your way.")
-        }
-        subtitle={
-          tab === "tray"
-            ? t(
-                "Controle o app em segundo plano, sem interromper seu fluxo.",
-                "Control the app in the background without interrupting your workflow."
-              )
-            : t(
-                "Preferências globais deste computador que não alteram os perfis de build.",
-                "Global preferences for this computer that do not modify build profiles."
-              )
-        }
+        title={t("ConfiguraÃ§Ãµes", "Settings")}
+        subtitle={t(
+          "Role pela pÃ¡gina para explorar todas as categorias ou busque qualquer ajuste em tempo real.",
+          "Scroll through all categories on one page or search for any setting in real time."
+        )}
       />
+
+      {/* Search Bar Strip */}
+      <div className="px-[40px] pb-[18px] shrink-0 flex flex-col gap-[10px]">
+        <div className="flex items-center gap-[12px]">
+          <ForgeSearchField
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder={t(
+              "Buscar configuraÃ§Ã£o (ex: som, barra lateral, apelido, Steam SDK, bandeja, atualizaÃ§Ã£o)â€¦",
+              "Search settings (e.g. sound, sidebar, nickname, Steam SDK, tray, updates)â€¦"
+            )}
+            className="flex-1"
+          />
+          {searchQuery.trim() && (
+            <ForgeButton
+              variant="secondary"
+              onClick={() => setSearchQuery("")}
+            >
+              {t("Limpar busca", "Clear search")}
+            </ForgeButton>
+          )}
+        </div>
+
+        <div className="flex items-center justify-between gap-[12px] text-[12px] leading-[15px] text-[var(--label-secondary)]">
+          <span>
+            {normalizedQuery
+              ? t(
+                  `${matchedCardsCount} ${
+                    matchedCardsCount === 1 ? "bloco encontrado" : "blocos encontrados"
+                  } em ${matchedCategoriesCount} ${
+                    matchedCategoriesCount === 1 ? "categoria" : "categorias"
+                  }`,
+                  `${matchedCardsCount} ${
+                    matchedCardsCount === 1 ? "section match" : "section matches"
+                  } across ${matchedCategoriesCount} ${
+                    matchedCategoriesCount === 1 ? "category" : "categories"
+                  }`
+                )
+              : t(
+                  "7 categorias disponÃ­veis Â· alteraÃ§Ãµes rÃ¡pidas sÃ£o aplicadas imediatamente",
+                  "7 categories available Â· quick toggles apply immediately"
+                )}
+          </span>
+          {!normalizedQuery && (
+            <span className="hidden xl:inline text-[var(--label-secondary)]">
+              {t(
+                "Dica: o tema Claro / Cinza / Escuro fica sempre acessÃ­vel na barra lateral.",
+                "Tip: Light / Gray / Dark theme stays accessible right in the sidebar."
+              )}
+            </span>
+          )}
+        </div>
+      </div>
 
       <ElasticScrollArea
         wrapperClassName="flex-1 min-h-0"
-        className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[16px]"
+        className="px-[40px] pb-[32px]"
+        contentClassName="flex flex-col gap-[32px]"
       >
-        {/* Category Pills */}
-        <div className="flex flex-wrap items-center gap-[8px]">
-          {tabs.map((item) => {
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`relative rounded-[5px] px-[9px] py-[4px] text-[10px] leading-[13px] cursor-pointer transition-colors ${
-                  active
-                    ? "text-[var(--profile-ink)] font-semibold"
-                    : "bg-[var(--window-background)] border border-[var(--divider)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
-                }`}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="settings-tab-pill"
-                    transition={TAB_SPRING}
-                    className="absolute inset-0 rounded-[5px] bg-[var(--profile-tint)]"
-                  />
-                )}
-                <span className="relative z-10">{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-
-        <AnimatePresence mode="wait" custom={tabDir}>
-          <motion.div
-            key={tab}
-            custom={tabDir}
-            variants={H_TAB_VARIANTS}
-            initial="enter"
-            animate="center"
-            exit="exit"
-            transition={{ duration: 0.17, ease: PREMIUM_EASE }}
-          >
-
-        {tab === "env" && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
-            <ForgeCard className="flex flex-col gap-[12px]">
-              <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
+        {/* Empty Search State */}
+        {matchedCategoriesCount === 0 && (
+          <ForgeCard className="py-[48px] flex flex-col items-center justify-center text-center gap-[14px]">
+            <div className="h-[48px] w-[48px] rounded-[14px] bg-[var(--fill-tertiary)] border border-[var(--divider)] flex items-center justify-center text-[var(--label-secondary)]">
+              <SearchX className="w-[22px] h-[22px]" />
+            </div>
+            <div className="flex flex-col gap-[4px] max-w-[420px]">
+              <h3 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
                 {t(
-                  `Engines Unreal disponíveis (${engines.length})`,
-                  `Available Unreal Engines (${engines.length})`
+                  `Nenhuma configuraÃ§Ã£o encontrada para "${searchQuery.trim()}"`,
+                  `No settings found for "${searchQuery.trim()}"`
                 )}
               </h3>
-              <div className="flex flex-col gap-[8px] max-h-[180px] overflow-y-auto">
-                {engines.map((e) => (
-                  <ForgeKeyValue
-                    key={e.installDir}
-                    label={`UE ${e.version}${e.source === "custom" ? " (Manual)" : ""}`}
-                    value={e.installDir}
-                  />
-                ))}
-                {engines.length === 0 && (
-                  <p className="text-[12px] text-[var(--label-secondary)]">
-                    {t(
-                      "Nenhuma Unreal Engine detectada automaticamente.",
-                      "No Unreal Engine installation automatically detected."
-                    )}
-                  </p>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-[8px]">
-                <ForgeButton disabled={rescanning} onClick={onRescanEnvironment}>
-                  {rescanning
-                    ? t("Detectando…", "Scanning…")
-                    : t("Detectar instalações", "Detect installations")}
-                </ForgeButton>
-                <ForgeButton onClick={() => void handleAddManualEngine()}>
-                  {t("Adicionar manualmente", "Add manually")}
-                </ForgeButton>
-              </div>
-              <p className="text-[12px] text-[var(--label-secondary)]">
+              <p className="text-[13px] leading-[18px] text-[var(--label-secondary)] m-0">
                 {t(
-                  "Lê Registro do Windows, Epic Launcher e pastas manuais (Build.version).",
-                  "Reads Windows Registry, Epic Games Launcher, and manual folders (Build.version)."
+                  "Tente termos como notificaÃ§Ãµes, som, apelido, barra lateral, bandeja, Unreal Engine, GitHub ou atualizaÃ§Ãµes.",
+                  "Try keywords like notifications, sound, nickname, sidebar, tray, Unreal Engine, GitHub, or updates."
                 )}
               </p>
-            </ForgeCard>
-
-            <ForgeCard className="flex flex-col gap-[12px]">
-              <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                {t(`IDEs e atalhos (${ides.length})`, `IDEs & shortcuts (${ides.length})`)}
-              </h3>
-              <div className="flex flex-col gap-[8px]">
-                {ides.map((ide) => (
-                  <ForgeKeyValue
-                    key={ide.id}
-                    label={ide.name}
-                    value={ide.detected ? t("Detectada", "Detected") : t("Personalizada", "Custom")}
-                  />
-                ))}
-              </div>
-
-              <div className="border-t border-[var(--divider)] pt-[10px] flex flex-col gap-[8px]">
-                <span className="text-[11px] font-semibold text-[var(--label-secondary)]">
-                  {t("Cadastrar executável personalizado", "Register custom executable")}
-                </span>
-                <div className="grid grid-cols-2 gap-[8px]">
-                  <ForgeTextField
-                    value={customIdeName}
-                    onChange={(e) => setCustomIdeName(e.target.value)}
-                    placeholder={t("Nome (ex: Neovim / Custom IDE)", "Name (e.g. Neovim / Custom IDE)")}
-                  />
-                  <ForgeTextField
-                    value={customIdeArgs}
-                    onChange={(e) => setCustomIdeArgs(e.target.value)}
-                    placeholder='Args: "{uproject}"'
-                  />
-                </div>
-                <ForgeTextField
-                  value={customIdeExe}
-                  onChange={(e) => setCustomIdeExe(e.target.value)}
-                  placeholder={t("Caminho do executável .exe", "Executable path (.exe)")}
-                  actionLabel={t("Procurar…", "Browse…")}
-                  onAction={() => void handleBrowseCustomIdeExe()}
-                />
-                <div>
-                  <ForgeButton
-                    size="sm"
-                    disabled={!customIdeName.trim() || !customIdeExe.trim()}
-                    onClick={handleAddCustomIde}
-                  >
-                    {t("Adicionar IDE", "Add IDE")}
-                  </ForgeButton>
-                </div>
-              </div>
-            </ForgeCard>
-          </div>
-        )}
-
-        {tab === "integrations" && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
-            <ForgeCard className="flex flex-col gap-[12px]">
-              <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                {t("Caminhos padrão e Steam SDK", "Default paths & Steam SDK")}
-              </h3>
-
-              <ForgeFieldLabel label={t("Steamworks SDK padrão", "Default Steamworks SDK")}>
-                <ForgeTextField
-                  value={settings.defaultSteamSdkPath}
-                  onChange={(e) =>
-                    patchSettings({ defaultSteamSdkPath: e.target.value })
-                  }
-                  placeholder="C:\SDKs\Steam SDK"
-                  actionLabel={t("Procurar…", "Browse…")}
-                  onAction={() => void handleBrowseDefaultSdk()}
-                />
-              </ForgeFieldLabel>
-
-              <ForgeFieldLabel label={t("Diretório raiz padrão de builds", "Default builds root directory")}>
-                <ForgeTextField
-                  value={settings.defaultBuildsRoot}
-                  onChange={(e) =>
-                    patchSettings({ defaultBuildsRoot: e.target.value })
-                  }
-                  actionLabel={t("Procurar…", "Browse…")}
-                  onAction={() => void handleBrowseDefaultBuilds()}
-                />
-              </ForgeFieldLabel>
-
-              <ForgeFieldLabel label={t("Diretório raiz de Git Worktrees", "Default Git Worktrees root")}>
-                <ForgeTextField
-                  value={settings.defaultWorktreeRoot}
-                  onChange={(e) =>
-                    patchSettings({ defaultWorktreeRoot: e.target.value })
-                  }
-                  actionLabel={t("Procurar…", "Browse…")}
-                  onAction={() => void handleBrowseDefaultWorktrees()}
-                />
-              </ForgeFieldLabel>
-            </ForgeCard>
-
-            <ForgeCard className="flex flex-col gap-[12px]">
-              <div className="flex items-center justify-between">
-                <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                  GitHub Personal Access Token (PAT)
-                </h3>
-                <ForgeStatusBadge
-                  tone={globalSecretsStatus.hasGithubPat ? "green" : "neutral"}
-                >
-                  {globalSecretsStatus.hasGithubPat
-                    ? t("Configurado no DPAPI", "Stored in DPAPI")
-                    : t("Opcional", "Optional")}
-                </ForgeStatusBadge>
-              </div>
-              <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-                {t(
-                  "Usado para repositórios privados no Git fetch / GitHub API. Armazenado criptografado no cofre DPAPI do usuário Windows.",
-                  "Used for private repositories in Git fetch / GitHub API. Stored encrypted in the Windows user DPAPI vault."
-                )}
-              </p>
-              <ForgeFieldLabel label={t("Inserir ou atualizar Token PAT", "Enter or update PAT token")}>
-                <ForgeTextField
-                  type="password"
-                  value={patInput}
-                  onChange={(e) => setPatInput(e.target.value)}
-                  placeholder="ghp_... / github_pat_..."
-                  actionLabel={t("Salvar token", "Save token")}
-                  actionDisabled={!patInput.trim()}
-                  onAction={() => {
-                    onSaveGithubPat(patInput.trim());
-                    setPatInput("");
-                  }}
-                />
-              </ForgeFieldLabel>
-              {globalSecretsStatus.hasGithubPat && (
-                <div>
-                  <ForgeButton size="sm" onClick={() => onSaveGithubPat("")}>
-                    {t("Remover token salvo", "Remove saved token")}
-                  </ForgeButton>
-                </div>
-              )}
-            </ForgeCard>
-          </div>
-        )}
-
-        {tab === "security" && (
-          <ForgeCard className="flex flex-col gap-[12px]">
-            <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              {t("Segurança e persistência local", "Security & local persistence")}
-            </h3>
-            <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-              {t(
-                "Tokens GitHub, senhas Steamworks e chaves Pak ficam isolados no cofre criptografado pelo DPAPI do Windows (`CryptProtectData`) atrelado exclusivamente ao usuário atual do computador.",
-                "GitHub tokens, Steamworks passwords, and Pak keys stay isolated in the Windows DPAPI encrypted vault (`CryptProtectData`), bound exclusively to the current Windows user."
-              )}
-            </p>
-            <div className="flex flex-wrap items-center gap-[8px]">
-              <ForgeStatusBadge tone="green">
-                {t("✓ DPAPI Windows ativo", "✓ Windows DPAPI active")}
-              </ForgeStatusBadge>
-              <ForgeStatusBadge tone="green">
-                {t("✓ Exportação JSON livre de segredos", "✓ Secret-free JSON export")}
-              </ForgeStatusBadge>
-              <ForgeStatusBadge tone="green">
-                {t("✓ Logs sanitizados antes de gravar", "✓ Logs sanitized before saving")}
-              </ForgeStatusBadge>
             </div>
-            <div>
-              <ForgeButton onClick={() => onNavigate("steam")}>
-                {t(
-                  "Gerenciar credenciais do perfil ativo",
-                  "Manage active profile credentials"
-                )}
-              </ForgeButton>
-            </div>
+            <ForgeButton variant="primary" onClick={() => setSearchQuery("")}>
+              {t("Limpar busca e mostrar tudo", "Clear search and show all")}
+            </ForgeButton>
           </ForgeCard>
         )}
 
-        {tab === "prefs" && (
-          <div className="flex flex-col gap-[12px]">
-            <ForgeCard className="flex flex-wrap items-center justify-between gap-[16px]">
-              <div className="flex flex-col gap-[4px]">
-                <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                  {t("Idioma do aplicativo", "Application language")}
-                </h3>
-                <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
+        {/* 1. PERFIL DO USUÃRIO E COMPARTILHAMENTO */}
+        {categoryVisibility.profile && (
+          <section
+            ref={(el) => {
+              sectionRefs.current.profile = el;
+            }}
+            className="flex flex-col gap-[16px]"
+          >
+            <div className="flex items-baseline justify-between gap-[12px] border-b border-[var(--divider)] pb-[10px]">
+              <div>
+                <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
                   {t(
-                    "Altera toda a interface, diálogos e menu da bandeja do Windows imediatamente.",
-                    "Switches the entire interface, dialogs, and Windows tray menu immediately."
+                    "Perfil do usuÃ¡rio e compartilhamento",
+                    "User profile & sharing"
+                  )}
+                </h2>
+                <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
+                  {t(
+                    "Defina como o aplicativo chama vocÃª e assine os perfis exportados para sua equipe.",
+                    "Set how the app addresses you and sign exported profiles for your team."
                   )}
                 </p>
               </div>
-
-              <div className="h-[36px] w-[260px] rounded-[18px] bg-[var(--segmented-bg)] p-[4px] flex items-center gap-[4px]">
-                <button
-                  type="button"
-                  onClick={() => handleSelectLanguage("pt-BR")}
-                  className={`relative flex-1 h-full rounded-[14px] text-[12px] cursor-pointer transition-colors ${
-                    lang === "pt-BR"
-                      ? "text-[var(--label-primary)] font-semibold"
-                      : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
-                  }`}
-                >
-                  {lang === "pt-BR" && (
-                    <motion.span
-                      layoutId="settings-lang-pill"
-                      transition={TAB_SPRING}
-                      className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
-                    />
-                  )}
-                  <span className="relative z-10">Português</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectLanguage("en")}
-                  className={`relative flex-1 h-full rounded-[14px] text-[12px] cursor-pointer transition-colors ${
-                    lang === "en"
-                      ? "text-[var(--label-primary)] font-semibold"
-                      : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
-                  }`}
-                >
-                  {lang === "en" && (
-                    <motion.span
-                      layoutId="settings-lang-pill"
-                      transition={TAB_SPRING}
-                      className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
-                    />
-                  )}
-                  <span className="relative z-10">English</span>
-                </button>
-              </div>
-            </ForgeCard>
-
-            <ForgeCard className="flex flex-col gap-[14px]">
-              <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                {t("Preferências de logs e execução", "Log & execution preferences")}
-              </h3>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-[12px]">
-                <ForgeFieldLabel label={t("Nome do responsável padrão (Histórico)", "Default author name (History)")}>
-                  <ForgeTextField
-                    value={settings.authorDisplayName}
-                    onChange={(e) =>
-                      patchSettings({ authorDisplayName: e.target.value })
-                    }
-                  />
-                </ForgeFieldLabel>
-
-                <ForgeFieldLabel label={t("Limite máximo de entradas no histórico", "Max history entries")}>
-                  <ForgeTextField
-                    type="number"
-                    min={20}
-                    max={2000}
-                    value={settings.maxHistoryEntries}
-                    onChange={(e) =>
-                      patchSettings({
-                        maxHistoryEntries: Math.max(20, Number(e.target.value) || 200),
-                      })
-                    }
-                  />
-                </ForgeFieldLabel>
-              </div>
-
-              <div className="flex flex-col gap-[10px]">
-                <ForgeCheckbox
-                  checked={settings.autoScrollLogs}
-                  onChange={(v) => patchSettings({ autoScrollLogs: v })}
-                  label={t(
-                    "Rolagem automática no console de logs ao vivo",
-                    "Auto-scroll live log console"
-                  )}
-                />
-                <ForgeCheckbox
-                  checked={settings.compactLogs}
-                  onChange={(v) => patchSettings({ compactLogs: v })}
-                  label={t("Modo compacto de logs", "Compact log mode")}
-                />
-                <ForgeCheckbox
-                  checked={settings.confirmBeforeExitWhileRunning !== false}
-                  onChange={(v) =>
-                    patchSettings({ confirmBeforeExitWhileRunning: v })
-                  }
-                  label={t(
-                    "Confirmar antes de fechar a janela durante execução ativa",
-                    "Confirm before closing window while a task is running"
-                  )}
-                />
-                <ForgeCheckbox
-                  checked={settings.notifyOnComplete !== false}
-                  onChange={(v) => patchSettings({ notifyOnComplete: v })}
-                  label={t(
-                    "Notificar quando uma pipeline concluir",
-                    "Notify when a pipeline finishes"
-                  )}
-                />
-              </div>
-            </ForgeCard>
-          </div>
-        )}
-
-        {tab === "tray" && (
-          <div className="flex flex-col gap-[16px]">
-            <div className="bg-[var(--profile-tint)] rounded-[12px] px-[24px] py-[16px] flex flex-wrap items-center justify-between gap-[12px]">
-              <span className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)]">
-                {t("Segundo plano, sob seu controle", "Background execution, under your control")}
-              </span>
-              <span className="text-[12px] leading-[15px] font-medium text-[var(--profile-ink)]">
-                {t("Preferência global · este computador", "Global preference · this computer")}
-              </span>
+              <ForgeButton
+                variant="ghost"
+                size="sm"
+                onClick={() => onNavigate("user_profile")}
+              >
+                {t("Abrir aba de perfil â†’", "Open profile tab â†’")}
+              </ForgeButton>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
-              {/* Left Column */}
-              <div className="flex flex-col gap-[16px]">
-                <ForgeCard className="flex flex-col gap-[16px] !p-[24px]">
-                  <h3 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
-                    {t("Ao fechar a janela", "When closing the window")}
+              {cardMatches.profileIdentity && (
+                <ForgeCard className="flex flex-col gap-[16px]">
+                  <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                    {t("Identidade no aplicativo", "In-app identity")}
                   </h3>
-                  <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0">
-                    {t("Escolha o que acontece ao clicar no ×.", "Choose what happens when clicking ×.")}
-                  </p>
 
-                  <div className="flex flex-col gap-[14px]">
+                  <ForgeFieldLabel
+                    label={t(
+                      "Como quer ser chamado (apelido ou nome)",
+                      "How you want to be called (nickname or name)"
+                    )}
+                  >
+                    <ForgeTextField
+                      value={settings.authorDisplayName}
+                      onChange={(e) =>
+                        patchSettings({ authorDisplayName: e.target.value })
+                      }
+                      placeholder={t(
+                        "Ex: Spike, Henrique, Build Lead",
+                        "e.g. Spike, Alex, Build Lead"
+                      )}
+                    />
+                  </ForgeFieldLabel>
+
+                  <ForgeFieldLabel
+                    label={t(
+                      "Cargo ou estÃºdio (opcional)",
+                      "Role or studio (optional)"
+                    )}
+                  >
+                    <ForgeTextField
+                      value={settings.authorRole || ""}
+                      onChange={(e) =>
+                        patchSettings({ authorRole: e.target.value })
+                      }
+                      placeholder={t(
+                        "Ex: Technical Artist Â· Indie Studio",
+                        "e.g. Technical Artist Â· Indie Studio"
+                      )}
+                    />
+                  </ForgeFieldLabel>
+                </ForgeCard>
+              )}
+
+              {cardMatches.profileSignature && (
+                <ForgeCard className="flex flex-col gap-[16px]">
+                  <div className="flex items-start justify-between gap-[14px]">
+                    <div className="flex flex-col gap-[4px]">
+                      <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                        {t(
+                          "Assinar perfis exportados",
+                          "Sign exported profiles"
+                        )}
+                      </h3>
+                      <p className="text-[12px] leading-[17px] text-[var(--label-secondary)] m-0">
+                        {t(
+                          "Inclui sua assinatura de autor nos arquivos .buildprofile.json exportados para identificar quem configurou o preset.",
+                          "Includes your author signature inside exported .buildprofile.json files so teammates know who configured the preset."
+                        )}
+                      </p>
+                    </div>
+                    <ForgeSwitch
+                      checked={settings.signExportedProfiles ?? true}
+                      onChange={(v) =>
+                        patchAndPersist({ signExportedProfiles: v })
+                      }
+                    />
+                  </div>
+
+                  <ForgeKeyValue
+                    label={t("Assinatura atual", "Current signature")}
+                    value={
+                      settings.signExportedProfiles ?? true
+                        ? settings.authorDisplayName.trim() ||
+                          t("Desenvolvedor", "Developer")
+                        : t("Desativada", "Disabled")
+                    }
+                    valueClassName="text-[var(--profile-ink)]"
+                  />
+                </ForgeCard>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* 2. INTERFACE, BARRA LATERAL E LOGS */}
+        {categoryVisibility.prefs && (
+          <section
+            ref={(el) => {
+              sectionRefs.current.prefs = el;
+            }}
+            className="flex flex-col gap-[16px]"
+          >
+            <div className="border-b border-[var(--divider)] pb-[10px]">
+              <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
+                {t("NavegaÃ§Ã£o, idioma e logs", "Navigation, language & logs")}
+              </h2>
+              <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
+                {t(
+                  "Personalize o modo de exibiÃ§Ã£o da barra lateral esquerda, o idioma e o comportamento do console.",
+                  "Customize left sidebar display mode, application language, and console behavior."
+                )}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
+              {cardMatches.prefsSidebar && (
+                <ForgeCard className="flex flex-col gap-[16px]">
+                  <div>
+                    <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                      {t("Modo da barra lateral esquerda", "Left sidebar mode")}
+                    </h3>
+                    <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[3px]">
+                      {t(
+                        "Escolha se prefere visualizar os Ã­cones acompanhados dos tÃ­tulos das abas ou apenas os Ã­cones.",
+                        "Choose whether to display icons with tab titles or icons only."
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-[12px]">
+                    <TrayRadioOption
+                      selected={sidebarMode === "expanded"}
+                      label={t("Ãcones e tÃ­tulos das abas", "Icons and tab titles")}
+                      description={t(
+                        "Exibe os Ã­cones Ã  esquerda do texto, seletor rÃ¡pido de perfil e controle de aparÃªncia.",
+                        "Displays icons to the left of labels, quick profile selector, and appearance switcher."
+                      )}
+                      onSelect={() => patchAndPersist({ sidebarMode: "expanded" })}
+                    />
+
+                    <TrayRadioOption
+                      selected={sidebarMode === "compact"}
+                      label={t("Somente Ã­cones (compacta)", "Icons only (compact)")}
+                      description={t(
+                        "Recolhe a barra lateral mostrando apenas os Ã­cones com dicas flutuantes ao passar o mouse.",
+                        "Collapses the sidebar to show icons only with floating tooltips on hover."
+                      )}
+                      onSelect={() => patchAndPersist({ sidebarMode: "compact" })}
+                    />
+                  </div>
+                </ForgeCard>
+              )}
+
+              {cardMatches.prefsLangLogs && (
+                <ForgeCard className="flex flex-col gap-[16px]">
+                  <div className="flex flex-wrap items-center justify-between gap-[12px]">
+                    <div>
+                      <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                        {t("Idioma e console", "Language & console")}
+                      </h3>
+                      <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
+                        {t(
+                          "Aplica o idioma imediatamente em toda a janela e na bandeja.",
+                          "Applies language immediately across the main window and tray."
+                        )}
+                      </p>
+                    </div>
+
+                    <div className="h-[36px] w-[220px] rounded-[18px] bg-[var(--segmented-bg)] p-[4px] flex items-center gap-[4px]">
+                      {(["pt-BR", "en"] as const).map((code) => {
+                        const active = lang === code;
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            onClick={() => handleSelectLanguage(code)}
+                            className={`relative flex-1 h-full rounded-[14px] text-[12px] cursor-pointer transition-colors ${
+                              active
+                                ? "text-[var(--label-primary)] font-semibold"
+                                : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
+                            }`}
+                          >
+                            {active && (
+                              <motion.span
+                                layoutId="settings-lang-pill"
+                                transition={TAB_SPRING}
+                                className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
+                              />
+                            )}
+                            <span className="relative z-10">
+                              {code === "pt-BR" ? "PortuguÃªs" : "English"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <ForgeFieldLabel
+                    label={t(
+                      "Limite mÃ¡ximo de entradas no histÃ³rico",
+                      "Maximum history entries"
+                    )}
+                  >
+                    <ForgeTextField
+                      type="number"
+                      min={20}
+                      max={2000}
+                      value={settings.maxHistoryEntries}
+                      onChange={(e) =>
+                        patchSettings({
+                          maxHistoryEntries: Math.max(
+                            20,
+                            Number(e.target.value) || 200
+                          ),
+                        })
+                      }
+                    />
+                  </ForgeFieldLabel>
+
+                  <div className="flex flex-col gap-[10px]">
+                    <ForgeCheckbox
+                      checked={settings.autoScrollLogs}
+                      onChange={(v) => patchSettings({ autoScrollLogs: v })}
+                      label={t(
+                        "Rolagem automÃ¡tica no console de logs em tempo real",
+                        "Auto-scroll live log console"
+                      )}
+                    />
+                    <ForgeCheckbox
+                      checked={settings.compactLogs}
+                      onChange={(v) => patchSettings({ compactLogs: v })}
+                      label={t(
+                        "EspaÃ§amento compacto entre linhas do console",
+                        "Compact line spacing in log console"
+                      )}
+                    />
+                  </div>
+                </ForgeCard>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* 3. NOTIFICAÃ‡Ã•ES E SONS */}
+        {categoryVisibility.notifications && (
+          <section
+            ref={(el) => {
+              sectionRefs.current.notifications = el;
+            }}
+            className="flex flex-col gap-[16px]"
+          >
+            <div className="border-b border-[var(--divider)] pb-[10px]">
+              <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
+                {t("NotificaÃ§Ãµes e sons", "Notifications & sounds")}
+              </h2>
+              <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
+                {t(
+                  "Personalize como o aplicativo avisa quando etapas e builds terminam: mensagem com som, sÃ³ mensagem, sÃ³ som ou tudo desligado.",
+                  "Customize how the app alerts you when stages and builds complete: banner with sound, banner only, sound only, or off."
+                )}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
+              {cardMatches.notifMode && (
+                <ForgeCard className="flex flex-col gap-[16px]">
+                  <div>
+                    <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                      {t(
+                        "Comportamento das notificaÃ§Ãµes",
+                        "Notification behavior"
+                      )}
+                    </h3>
+                    <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[3px]">
+                      {t(
+                        "Escolha exatamente o tipo de alerta que deseja receber ao concluir etapas ou pipelines.",
+                        "Choose the exact type of alert you want when stages or pipelines finish."
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
+                    {(
+                      [
+                        {
+                          id: "banner_and_sound" as NotificationMode,
+                          icon: Bell,
+                          title: t("Mensagem e som", "Banner & sound"),
+                          desc: t(
+                            "Mostra o alerta visual e toca o aviso sonoro.",
+                            "Shows the visual toast and plays the chime."
+                          ),
+                        },
+                        {
+                          id: "banner_only" as NotificationMode,
+                          icon: MessageSquare,
+                          title: t("Somente mensagem", "Banner only"),
+                          desc: t(
+                            "Exibe apenas o card visual de forma silenciosa.",
+                            "Displays only the visual card silently."
+                          ),
+                        },
+                        {
+                          id: "sound_only" as NotificationMode,
+                          icon: Volume2,
+                          title: t("Somente som", "Sound only"),
+                          desc: t(
+                            "Toca apenas o som ao finalizar, sem popup.",
+                            "Plays only the completion sound, no popup."
+                          ),
+                        },
+                        {
+                          id: "off" as NotificationMode,
+                          icon: BellOff,
+                          title: t("Desativadas", "Disabled"),
+                          desc: t(
+                            "Nenhum som ou mensagem serÃ¡ disparado.",
+                            "No sounds or banners will be triggered."
+                          ),
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = resolvedNotificationMode === opt.id;
+                      const Icon = opt.icon;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleChangeNotificationMode(opt.id)}
+                          className={`rounded-[12px] border p-[14px] flex flex-col gap-[8px] text-left cursor-pointer transition-all ${
+                            active
+                              ? "forge-card-highlighted"
+                              : "bg-[var(--fill-secondary)] border-[var(--divider)] hover:border-[var(--label-secondary)]/40"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-[8px]">
+                            <span
+                              className={`h-[30px] w-[30px] rounded-[9px] flex items-center justify-center ${
+                                active
+                                  ? "forge-tab-active text-[var(--profile-ink)]"
+                                  : "bg-[var(--fill-tertiary)] text-[var(--label-secondary)]"
+                              }`}
+                            >
+                              <Icon className="w-[15px] h-[15px]" />
+                            </span>
+                            {active && (
+                              <ForgeStatusBadge tone="accent">
+                                {t("Ativo", "Active")}
+                              </ForgeStatusBadge>
+                            )}
+                          </div>
+                          <div>
+                            <p className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] m-0">
+                              {opt.title}
+                            </p>
+                            <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[3px]">
+                              {opt.desc}
+                            </p>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </ForgeCard>
+              )}
+
+              {cardMatches.notifSoundTriggers && (
+                <ForgeCard className="flex flex-col gap-[16px]">
+                  <div className="flex items-center justify-between gap-[12px] flex-wrap">
+                    <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                      {t("Timbre sonoro, volume e etapas", "Sound preset, volume & stages")}
+                    </h3>
+                    <ForgeStatusBadge tone="neutral">
+                      {soundVolume}%
+                    </ForgeStatusBadge>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-[14px] items-end">
+                    <ForgeFieldLabel label={t("Estilo do som", "Sound style")}>
+                      <ForgeSelect
+                        value={soundPreset}
+                        disabled={resolvedNotificationMode === "off"}
+                        onChange={(e) => {
+                          const nextPreset = e.target
+                            .value as NotificationSoundPreset;
+                          patchAndPersist({
+                            notificationSoundPreset: nextPreset,
+                          });
+                          void playNotificationSound(
+                            "success",
+                            nextPreset,
+                            soundVolume
+                          );
+                        }}
+                      >
+                        <option value="chime">
+                          {t("Cristal Studio (Chime)", "Studio Crystal (Chime)")}
+                        </option>
+                        <option value="pulse">
+                          {t("Pulso Moderno", "Modern Pulse")}
+                        </option>
+                        <option value="bell">
+                          {t("Sino HarmÃ´nico", "Harmonic Bell")}
+                        </option>
+                        <option value="synth">
+                          {t("Sintetizador Suave", "Warm Synth")}
+                        </option>
+                      </ForgeSelect>
+                    </ForgeFieldLabel>
+
+                    <ForgeFieldLabel
+                      label={t("Volume do som", "Notification volume")}
+                    >
+                      <div className="h-[40px] rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[14px] flex items-center gap-[10px]">
+                        <Volume2 className="w-[15px] h-[15px] text-[var(--label-secondary)] shrink-0" />
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={5}
+                          disabled={resolvedNotificationMode === "off"}
+                          value={soundVolume}
+                          onChange={(e) =>
+                            patchSettings({
+                              notificationVolume: Number(e.target.value),
+                            })
+                          }
+                          onMouseUp={() => onSaveSettingsNow(settings)}
+                          className="w-full accent-[var(--profile-accent)] cursor-pointer disabled:opacity-40"
+                        />
+                      </div>
+                    </ForgeFieldLabel>
+                  </div>
+
+                  <div className="flex flex-col gap-[10px] border-t border-[var(--divider)] pt-[14px]">
+                    <ForgeCheckbox
+                      checked={settings.notifyOnStageComplete ?? true}
+                      disabled={resolvedNotificationMode === "off"}
+                      onChange={(v) =>
+                        patchAndPersist({ notifyOnStageComplete: v })
+                      }
+                      label={t(
+                        "Tocar som discreto ao finalizar cada etapa intermediÃ¡ria (Git Sync, Build, ZIP)",
+                        "Play subtle cue when each intermediate stage completes (Git Sync, Build, ZIP)"
+                      )}
+                    />
+                    <ForgeCheckbox
+                      checked={settings.notifyOnSuccess ?? true}
+                      disabled={resolvedNotificationMode === "off"}
+                      onChange={(v) => patchAndPersist({ notifyOnSuccess: v })}
+                      label={t(
+                        "Notificar ao concluir a execuÃ§Ã£o completa com sucesso",
+                        "Notify when the pipeline finishes successfully"
+                      )}
+                    />
+                    <ForgeCheckbox
+                      checked={settings.notifyOnFailure ?? true}
+                      disabled={resolvedNotificationMode === "off"}
+                      onChange={(v) => patchAndPersist({ notifyOnFailure: v })}
+                      label={t(
+                        "Notificar quando ocorrer falha na compilaÃ§Ã£o ou envio",
+                        "Notify when a build or upload fails"
+                      )}
+                    />
+                    <ForgeCheckbox
+                      checked={settings.notifySoundWhenFocused ?? true}
+                      disabled={
+                        resolvedNotificationMode === "off" ||
+                        resolvedNotificationMode === "banner_only"
+                      }
+                      onChange={(v) =>
+                        patchAndPersist({ notifySoundWhenFocused: v })
+                      }
+                      label={t(
+                        "Tocar som mesmo quando a janela principal estiver aberta em primeiro plano",
+                        "Play sound even when the main window is focused"
+                      )}
+                    />
+                    <ForgeCheckbox
+                      checked={settings.notifyBannerWhenFocused ?? false}
+                      disabled={
+                        resolvedNotificationMode === "off" ||
+                        resolvedNotificationMode === "sound_only"
+                      }
+                      onChange={(v) =>
+                        patchAndPersist({ notifyBannerWhenFocused: v })
+                      }
+                      label={t(
+                        "Exibir popup na bandeja mesmo com a janela principal em foco",
+                        "Show tray popup banner even when the main window is focused"
+                      )}
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-[10px] pt-[4px]">
+                    <ForgeButton
+                      size="sm"
+                      onClick={() =>
+                        void playNotificationSound(
+                          "stage",
+                          soundPreset,
+                          soundVolume
+                        )
+                      }
+                    >
+                      <Play className="w-[13px] h-[13px]" />
+                      {t("Ouvir som de etapa", "Preview stage sound")}
+                    </ForgeButton>
+                    <ForgeButton
+                      size="sm"
+                      onClick={() =>
+                        void playNotificationSound(
+                          "success",
+                          soundPreset,
+                          soundVolume
+                        )
+                      }
+                    >
+                      <Play className="w-[13px] h-[13px]" />
+                      {t("Ouvir som de conclusÃ£o", "Preview completion sound")}
+                    </ForgeButton>
+                    <ForgeButton
+                      size="sm"
+                      variant="primary"
+                      disabled={resolvedNotificationMode === "off"}
+                      onClick={() => void handleTestBannerAndSound()}
+                    >
+                      {t("Testar comportamento atual", "Test current behavior")}
+                    </ForgeButton>
+                  </div>
+                </ForgeCard>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* 4. BANDEJA DO WINDOWS E INICIALIZAÃ‡ÃƒO */}
+        {categoryVisibility.tray && (
+          <section
+            ref={(el) => {
+              sectionRefs.current.tray = el;
+            }}
+            className="flex flex-col gap-[16px]"
+          >
+            <div className="border-b border-[var(--divider)] pb-[10px]">
+              <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
+                {t(
+                  "Bandeja do Windows e inicializaÃ§Ã£o",
+                  "Windows tray & startup"
+                )}
+              </h2>
+              <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
+                {t(
+                  "Controle como o aplicativo opera em segundo plano e o que acontece ao fechar a janela.",
+                  "Control how the app runs in the background and what happens when closing the window."
+                )}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
+              {cardMatches.trayClose && (
+                <ForgeCard className="flex flex-col gap-[16px]">
+                  <div>
+                    <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                      {t("Ao clicar em fechar (Ã—)", "When clicking close (Ã—)")}
+                    </h3>
+                    <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[3px]">
+                      {t(
+                        "Se houver build ativa, o aplicativo sempre confirma antes de interromper.",
+                        "If a build is active, the app always confirms before interrupting."
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-col gap-[12px]">
                     <TrayRadioOption
                       selected={(settings.closeBehavior || "ask") === "ask"}
                       label={t("Perguntar sempre", "Always ask")}
                       description={t(
-                        "Mostra as opções de fechamento a cada vez.",
-                        "Shows the close options dialog every time."
+                        "Exibe o diÃ¡logo com as opÃ§Ãµes de minimizar ou encerrar.",
+                        "Shows the dialog with options to minimize or quit."
                       )}
-                      onSelect={() => {
-                        const next = {
-                          ...settings,
-                          closeBehavior: "ask" as CloseBehavior,
-                        };
-                        onChangeSettings(next);
-                        onSaveSettingsNow(next);
-                      }}
+                      onSelect={() =>
+                        patchAndPersist({ closeBehavior: "ask" as CloseBehavior })
+                      }
                     />
-
                     <TrayRadioOption
                       selected={settings.closeBehavior === "tray"}
                       label={t("Minimizar para a bandeja", "Minimize to tray")}
                       description={t(
-                        "Mantém o app e as tarefas em segundo plano.",
-                        "Keeps the app and active tasks running in the background."
+                        "MantÃ©m o aplicativo disponÃ­vel perto do relÃ³gio do Windows.",
+                        "Keeps the app available near the Windows system clock."
                       )}
-                      onSelect={() => {
-                        const next = {
-                          ...settings,
+                      onSelect={() =>
+                        patchAndPersist({
                           closeBehavior: "tray" as CloseBehavior,
-                        };
-                        onChangeSettings(next);
-                        onSaveSettingsNow(next);
-                      }}
+                        })
+                      }
                     />
-
                     <TrayRadioOption
                       selected={settings.closeBehavior === "exit"}
                       label={t("Encerrar o aplicativo", "Quit application")}
                       description={t(
-                        "Fecha completamente quando não há tarefas ativas.",
-                        "Closes completely when no active tasks are running."
+                        "Fecha completamente quando nÃ£o hÃ¡ tarefas em execuÃ§Ã£o.",
+                        "Exits completely when no tasks are running."
                       )}
-                      onSelect={() => {
-                        const next = {
-                          ...settings,
+                      onSelect={() =>
+                        patchAndPersist({
                           closeBehavior: "exit" as CloseBehavior,
-                        };
-                        onChangeSettings(next);
-                        onSaveSettingsNow(next);
-                      }}
+                        })
+                      }
+                    />
+                  </div>
+
+                  <div className="border-t border-[var(--divider)] pt-[12px]">
+                    <ForgeCheckbox
+                      checked={settings.confirmBeforeExitWhileRunning !== false}
+                      onChange={(v) =>
+                        patchAndPersist({ confirmBeforeExitWhileRunning: v })
+                      }
+                      label={t(
+                        "Exigir confirmaÃ§Ã£o antes de encerrar durante tarefa em andamento",
+                        "Require confirmation before exiting while a task is running"
+                      )}
                     />
                   </div>
                 </ForgeCard>
+              )}
 
-                <ForgeCard className="flex flex-col gap-[8px] !p-[20px]">
-                  <p className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] m-0">
-                    {t("Nenhuma tarefa interrompida sem aviso", "No task interrupted without warning")}
-                  </p>
-                  <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0">
+              {cardMatches.trayStartup && (
+                <ForgeCard className="flex flex-col gap-[18px]">
+                  <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
                     {t(
-                      "Se houver sincronização, build ou envio em execução, o app sempre pede confirmação antes de encerrar. Minimizar mantém a execução ativa.",
-                      "If a sync, build, or upload is running, the app always asks for confirmation before exiting. Minimizing keeps execution active."
+                      "InicializaÃ§Ã£o com o sistema",
+                      "System startup"
                     )}
-                  </p>
-                </ForgeCard>
-              </div>
-
-              {/* Right Column */}
-              <div className="flex flex-col gap-[16px]">
-                <ForgeCard className="flex flex-col gap-[16px] !p-[24px]">
-                  <h3 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
-                    {t("Inicialização e notificações", "Startup & notifications")}
                   </h3>
 
-                  <div className="flex items-center justify-between gap-[12px]">
-                    <div className="flex flex-col gap-[4px] flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-[14px]">
+                    <div className="flex flex-col gap-[3px] flex-1 min-w-0">
                       <span className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)]">
                         {t("Iniciar com o Windows", "Launch with Windows")}
                       </span>
-                      <span className="text-[13px] leading-[16px] text-[var(--label-secondary)]">
-                        {t("Abre após entrar na sua conta.", "Starts automatically after Windows sign-in.")}
+                      <span className="text-[12px] leading-[16px] text-[var(--label-secondary)]">
+                        {t(
+                          "Inicia automaticamente apÃ³s entrar na sua conta do Windows.",
+                          "Starts automatically after signing in to Windows."
+                        )}
                       </span>
                     </div>
                     <ForgeSwitch
                       checked={Boolean(settings.launchOnStartup)}
-                      onChange={(v) => {
-                        const next = { ...settings, launchOnStartup: v };
-                        onChangeSettings(next);
-                        onSaveSettingsNow(next);
-                      }}
+                      onChange={(v) => patchAndPersist({ launchOnStartup: v })}
                     />
                   </div>
 
-                  <div className="flex items-center justify-between gap-[12px]">
-                    <div className="flex flex-col gap-[4px] flex-1 min-w-0">
+                  <div className="flex items-center justify-between gap-[14px]">
+                    <div className="flex flex-col gap-[3px] flex-1 min-w-0">
                       <span className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)]">
-                        {t("Iniciar na bandeja", "Start minimized to tray")}
+                        {t("Iniciar recolhido na bandeja", "Start minimized in tray")}
                       </span>
-                      <span className="text-[13px] leading-[16px] text-[var(--label-secondary)]">
-                        {t("Não abre a janela principal ao iniciar.", "Does not open the main window on startup.")}
+                      <span className="text-[12px] leading-[16px] text-[var(--label-secondary)]">
+                        {t(
+                          "Abre silenciosamente em segundo plano sem exibir a janela principal.",
+                          "Starts quietly in the background without opening the main window."
+                        )}
                       </span>
                     </div>
                     <ForgeSwitch
                       checked={Boolean(settings.startInTray)}
-                      onChange={(v) => {
-                        const next = { ...settings, startInTray: v };
-                        onChangeSettings(next);
-                        onSaveSettingsNow(next);
-                      }}
+                      onChange={(v) => patchAndPersist({ startInTray: v })}
                     />
                   </div>
 
-                  <div className="flex items-center justify-between gap-[12px]">
-                    <div className="flex flex-col gap-[4px] flex-1 min-w-0">
-                      <span className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)]">
-                        {t("Notificar conclusão e falhas", "Notify completion & failures")}
-                      </span>
-                      <span className="text-[13px] leading-[16px] text-[var(--label-secondary)]">
-                        {t("Mostra alertas mesmo com o app na bandeja.", "Shows alerts even when minimized to tray.")}
-                      </span>
-                    </div>
-                    <ForgeSwitch
-                      checked={settings.notifyOnComplete !== false}
-                      onChange={(v) => {
-                        const next = { ...settings, notifyOnComplete: v };
-                        onChangeSettings(next);
-                        onSaveSettingsNow(next);
-                      }}
-                    />
-                  </div>
-                </ForgeCard>
-
-                <ForgeCard className="flex flex-col gap-[8px] !p-[20px]">
-                  <p className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] m-0">
-                    {t("Atalhos usam o perfil ativo", "Shortcuts use the active profile")}
-                  </p>
-                  <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0">
+                  <ForgeCallout tone="accent">
                     {t(
-                      "Git, build, Steam e pipeline completa ficam disponíveis pelo ícone na bandeja. O menu sempre mostra o perfil e o destino antes de executar.",
-                      "Git, build, Steam, and full pipeline actions are available from the tray icon. The menu always shows profile and target before running."
+                      "Pelo menu da bandeja vocÃª pode alternar de perfil rapidamente e disparar Git Sync, Build Unreal, envio Steam ou a pipeline completa.",
+                      "From the tray menu you can switch profiles quickly and trigger Git Sync, Unreal Build, Steam upload, or the full pipeline."
                     )}
-                  </p>
+                  </ForgeCallout>
                 </ForgeCard>
-              </div>
-            </div>
-
-            <p className="text-[10px] leading-[13px] text-[var(--label-secondary)] m-0">
-              {t(
-                'A ação "Sair do aplicativo" na bandeja sempre encerra o app. Ela não altera a preferência do botão ×.',
-                'The "Quit application" tray action always exits the app without changing your × button preference.'
               )}
-            </p>
-          </div>
+            </div>
+          </section>
         )}
 
-        {tab === "updates" && (() => {
-          const snap = updaterSnapshot;
-          const configured = snap?.updaterConfigured ?? Boolean(updateStatus?.updaterConfigured);
-          const phase = snap?.phase ?? (configured ? "idle" : "unconfigured");
-          const isChecking = phase === "checking" || manualBusy;
-          const isDownloading = phase === "downloading";
-          const isInstalling = phase === "installing";
-          const isReady = phase === "ready";
-          const isAvailable = phase === "available";
-          const autoCheckAndDownload =
-            settings.autoCheckUpdates !== false && settings.autoDownloadUpdates !== false;
-          const autoInstallOnExit = settings.autoInstallOnExit !== false;
-          const statusMessage = manualActionError || snap?.message || null;
-          const calloutTone: "accent" | "yellow" | "red" | "green" =
-            manualActionError || phase === "error"
-              ? "red"
-              : isReady || phase === "upToDate"
-              ? "green"
-              : phase === "unconfigured"
-              ? snap?.availableVersion
-                ? "accent"
-                : "yellow"
-              : "accent";
-
-          return (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
-            <ForgeCard className="flex flex-col gap-[12px]">
-              <div className="flex items-center justify-between">
-                <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                  {t(
-                    "Atualizações automáticas & Instalador NSIS",
-                    "Auto-updates & NSIS Installer"
-                  )}
-                </h3>
-                <ForgeStatusBadge tone={configured ? "green" : "accent"}>
-                  v{snap?.currentVersion || updateStatus?.currentVersion || "1.0.5"}
-                </ForgeStatusBadge>
-              </div>
-
-              <ForgeKeyValue
-                label={t("Repositório de releases", "Releases repository")}
-                value={
-                  snap?.repoUrl ||
-                  updateStatus?.repoUrl ||
-                  "https://github.com/spikeleez/unreal-build-studio"
-                }
-              />
-              <ForgeKeyValue
-                label={t("Assinatura digital Tauri", "Tauri digital signing")}
-                value={
-                  configured
-                    ? t("Chave pública configurada ✓", "Public key configured ✓")
-                    : t("Aguardando pubkey de assinatura", "Awaiting signing pubkey")
-                }
-              />
-
-              <ForgeFieldLabel label={t("Canal de releases", "Release channel")}>
-                <ForgeSelect
-                  value={settings.updateChannel || "stable"}
-                  onChange={(e) => {
-                    const next: GlobalSettings = {
-                      ...settings,
-                      updateChannel: e.target.value as UpdateChannel,
-                    };
-                    onChangeSettings(next);
-                    onSaveSettingsNow(next);
-                  }}
-                >
-                  <option value="stable">
-                    {t("Estável (Releases oficiais)", "Stable (Official releases)")}
-                  </option>
-                  <option value="beta">
-                    {t("Beta & Hotfixes rápidos", "Beta & rapid hotfixes")}
-                  </option>
-                </ForgeSelect>
-              </ForgeFieldLabel>
-
-              <div className="flex flex-col gap-[10px] pt-[4px] border-t border-[var(--divider)]">
-                <div className="flex items-center justify-between gap-[12px]">
-                  <div className="flex flex-col gap-[2px] flex-1 min-w-0">
-                    <span className="text-[12px] leading-[15px] font-semibold text-[var(--label-primary)]">
-                      {t("Verificar e baixar automaticamente", "Check and download automatically")}
-                    </span>
-                    <span className="text-[11px] leading-[14px] text-[var(--label-secondary)]">
-                      {t(
-                        "Verifica ao abrir, ao reabrir da bandeja e baixa em segundo plano quando ocioso.",
-                        "Checks on startup, on tray reopen, and downloads in the background when idle."
-                      )}
-                    </span>
-                  </div>
-                  <ForgeSwitch
-                    checked={autoCheckAndDownload}
-                    onChange={(v) => {
-                      const next: GlobalSettings = {
-                        ...settings,
-                        autoCheckUpdates: v,
-                        autoDownloadUpdates: v,
-                      };
-                      onChangeSettings(next);
-                      onSaveSettingsNow(next);
-                    }}
-                  />
-                </div>
-
-                <div className="flex items-center justify-between gap-[12px]">
-                  <div className="flex flex-col gap-[2px] flex-1 min-w-0">
-                    <span className="text-[12px] leading-[15px] font-semibold text-[var(--label-primary)]">
-                      {t("Aplicar atualização ao fechar o app", "Apply update when closing app")}
-                    </span>
-                    <span className="text-[11px] leading-[14px] text-[var(--label-secondary)]">
-                      {t(
-                        "Instala pacotes já baixados ao encerrar para abrir atualizado na próxima vez.",
-                        "Installs pre-downloaded updates on exit so the next launch runs the new version."
-                      )}
-                    </span>
-                  </div>
-                  <ForgeSwitch
-                    checked={autoInstallOnExit}
-                    onChange={(v) => {
-                      const next: GlobalSettings = {
-                        ...settings,
-                        autoInstallOnExit: v,
-                      };
-                      onChangeSettings(next);
-                      onSaveSettingsNow(next);
-                    }}
-                  />
-                </div>
-              </div>
-
-              {isDownloading && (
-                <div className="flex flex-col gap-[6px]">
-                  <div className="flex items-center justify-between text-[11px] leading-[14px] text-[var(--label-secondary)]">
-                    <span>
-                      {t(
-                        `Baixando ${snap?.availableVersion || ""}…`,
-                        `Downloading ${snap?.availableVersion || ""}…`
-                      )}
-                    </span>
-                    <span className="tabular-nums">{snap?.progressPercent ?? 0}%</span>
-                  </div>
-                  <div className="h-[5px] w-full rounded-full bg-[var(--fill-tertiary)] overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-[var(--profile-accent)] transition-all duration-200"
-                      style={{ width: `${Math.max(4, snap?.progressPercent ?? 0)}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div className="flex flex-wrap items-center gap-[8px]">
-                <ForgeButton
-                  variant="primary"
-                  disabled={
-                    isChecking ||
-                    isDownloading ||
-                    isInstalling ||
-                    (isReady && isRunning)
-                  }
-                  onClick={() => void handleCheckUpdates()}
-                >
-                  {isChecking
-                    ? t("Verificando…", "Checking…")
-                    : isDownloading
-                    ? t(
-                        `Baixando (${snap?.progressPercent ?? 0}%)…`,
-                        `Downloading (${snap?.progressPercent ?? 0}%)…`
-                      )
-                    : isInstalling
-                    ? t("Instalando e reiniciando…", "Installing and restarting…")
-                    : isReady
-                    ? isRunning
-                      ? t(
-                          "Atualização pronta (aguardando build)",
-                          "Update ready (waiting for build)"
-                        )
-                      : t(
-                          `Reiniciar e atualizar (${snap?.availableVersion || ""})`,
-                          `Restart & update (${snap?.availableVersion || ""})`
-                        )
-                    : isAvailable
-                    ? t(
-                        `Baixar e atualizar (${snap?.availableVersion || ""})`,
-                        `Download & update (${snap?.availableVersion || ""})`
-                      )
-                    : t("Verificar atualizações agora", "Check for updates now")}
-                </ForgeButton>
-
-                <ForgeButton
-                  onClick={() =>
-                    void openUrl(
-                      "https://github.com/spikeleez/unreal-build-studio/releases"
-                    )
-                  }
-                >
-                  {t("Abrir GitHub Releases ↗", "Open GitHub Releases ↗")}
-                </ForgeButton>
-              </div>
-
-              {statusMessage && (
-                <ForgeCallout tone={calloutTone}>{statusMessage}</ForgeCallout>
-              )}
-
-              {snap?.releaseNotes && (isReady || isAvailable) && (
-                <div className="rounded-[8px] border border-[var(--divider)] bg-[var(--fill-tertiary)] px-[12px] py-[10px] flex flex-col gap-[4px]">
-                  <span className="text-[10px] leading-[13px] uppercase tracking-[0.04em] text-[var(--label-secondary)]">
-                    {t(
-                      `Notas da versão ${snap.availableVersion || ""}`,
-                      `Release notes ${snap.availableVersion || ""}`
-                    )}
-                  </span>
-                  <p className="text-[11px] leading-[15px] text-[var(--label-secondary)] whitespace-pre-wrap max-h-[120px] overflow-y-auto m-0">
-                    {snap.releaseNotes}
-                  </p>
-                </div>
-              )}
-            </ForgeCard>
-
-            <ForgeCard className="flex flex-col gap-[12px]">
-              <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                {t("Parâmetros avançados e diagnóstico", "Advanced flags & diagnostics")}
-              </h3>
-              <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
+        {/* 5. AMBIENTE UNREAL E IDES */}
+        {categoryVisibility.env && (
+          <section
+            ref={(el) => {
+              sectionRefs.current.env = el;
+            }}
+            className="flex flex-col gap-[16px]"
+          >
+            <div className="border-b border-[var(--divider)] pb-[10px]">
+              <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
+                {t("Ambiente Unreal e IDEs", "Unreal environment & IDEs")}
+              </h2>
+              <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
                 {t(
-                  "Acesse as flags detalhadas de UAT/UBT ou abra as configurações avançadas do perfil atual.",
-                  "Access detailed UAT/UBT flags or open advanced settings for the active profile."
+                  "InstalaÃ§Ãµes da Unreal Engine e editores de cÃ³digo disponÃ­veis nesta estaÃ§Ã£o.",
+                  "Unreal Engine installations and code editors detected on this workstation."
                 )}
               </p>
-              <ForgeKeyValue
-                label={t("Workflow GitHub Actions", "GitHub Actions workflow")}
-                value=".github/workflows/release.yml"
-              />
-              <ForgeKeyValue
-                label={t("Empacotamento Windows", "Windows packaging")}
-                value="NSIS (setup .exe)"
-              />
-              {snap?.lastCheckedAt && (
-                <ForgeKeyValue
-                  label={t("Última verificação", "Last checked")}
-                  value={new Date(snap.lastCheckedAt).toLocaleString(
-                    lang === "en" ? "en-US" : "pt-BR"
-                  )}
-                />
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
+              {cardMatches.envEngines && (
+                <ForgeCard className="flex flex-col gap-[14px]">
+                  <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                    {t(
+                      `Engines Unreal disponÃ­veis (${engines.length})`,
+                      `Available Unreal Engines (${engines.length})`
+                    )}
+                  </h3>
+                  <div className="flex flex-col gap-[8px] max-h-[190px] overflow-y-auto pr-[4px]">
+                    {engines.map((e) => (
+                      <ForgeKeyValue
+                        key={e.installDir}
+                        label={`UE ${e.version}${
+                          e.source === "custom" ? " (Manual)" : ""
+                        }`}
+                        value={e.installDir}
+                      />
+                    ))}
+                    {engines.length === 0 && (
+                      <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0">
+                        {t(
+                          "Nenhuma Unreal Engine detectada automaticamente.",
+                          "No Unreal Engine installation detected automatically."
+                        )}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-[10px] pt-[4px]">
+                    <ForgeButton
+                      disabled={rescanning}
+                      onClick={onRescanEnvironment}
+                    >
+                      {rescanning
+                        ? t("Detectandoâ€¦", "Scanningâ€¦")
+                        : t("Detectar instalaÃ§Ãµes", "Detect installations")}
+                    </ForgeButton>
+                    <ForgeButton onClick={() => void handleAddManualEngine()}>
+                      {t("Adicionar manualmente", "Add manually")}
+                    </ForgeButton>
+                  </div>
+                </ForgeCard>
               )}
-              <div className="flex items-center gap-[8px]">
-                <ForgeButton onClick={() => onNavigate("advanced")}>
-                  {t("Abrir parâmetros avançados →", "Open advanced parameters →")}
-                </ForgeButton>
-              </div>
-            </ForgeCard>
-          </div>
-          );
-        })()}
-          </motion.div>
-        </AnimatePresence>
+
+              {cardMatches.envIdes && (
+                <ForgeCard className="flex flex-col gap-[14px]">
+                  <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                    {t(
+                      `IDEs e atalhos (${ides.length})`,
+                      `IDEs & shortcuts (${ides.length})`
+                    )}
+                  </h3>
+                  <div className="flex flex-col gap-[8px]">
+                    {ides.map((ide) => (
+                      <ForgeKeyValue
+                        key={ide.id}
+                        label={ide.name}
+                        value={
+                          ide.detected
+                            ? t("Detectada", "Detected")
+                            : t("Personalizada", "Custom")
+                        }
+                      />
+                    ))}
+                  </div>
+
+                  <div className="border-t border-[var(--divider)] pt-[12px] flex flex-col gap-[10px]">
+                    <span className="text-[12px] leading-[15px] font-semibold text-[var(--label-secondary)]">
+                      {t(
+                        "Cadastrar IDE personalizada",
+                        "Register custom IDE"
+                      )}
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-[10px]">
+                      <ForgeTextField
+                        value={customIdeName}
+                        onChange={(e) => setCustomIdeName(e.target.value)}
+                        placeholder={t(
+                          "Nome (ex: Rider / Neovim)",
+                          "Name (e.g. Rider / Neovim)"
+                        )}
+                      />
+                      <ForgeTextField
+                        value={customIdeArgs}
+                        onChange={(e) => setCustomIdeArgs(e.target.value)}
+                        placeholder='Args: "{uproject}"'
+                      />
+                    </div>
+                    <ForgeTextField
+                      value={customIdeExe}
+                      onChange={(e) => setCustomIdeExe(e.target.value)}
+                      placeholder={t(
+                        "Caminho do executÃ¡vel .exe",
+                        "Executable path (.exe)"
+                      )}
+                      actionLabel={t("Procurarâ€¦", "Browseâ€¦")}
+                      onAction={() => void handleBrowseCustomIdeExe()}
+                    />
+                    <div>
+                      <ForgeButton
+                        size="sm"
+                        disabled={!customIdeName.trim() || !customIdeExe.trim()}
+                        onClick={handleAddCustomIde}
+                      >
+                        {t("Adicionar IDE", "Add IDE")}
+                      </ForgeButton>
+                    </div>
+                  </div>
+                </ForgeCard>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* 6. INTEGRAÃ‡Ã•ES E SEGURANÃ‡A */}
+        {categoryVisibility.integrations && (
+          <section
+            ref={(el) => {
+              sectionRefs.current.integrations = el;
+            }}
+            className="flex flex-col gap-[16px]"
+          >
+            <div className="border-b border-[var(--divider)] pb-[10px]">
+              <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
+                {t("IntegraÃ§Ãµes e seguranÃ§a", "Integrations & security")}
+              </h2>
+              <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
+                {t(
+                  "DiretÃ³rios globais padrÃ£o e credenciais protegidas pelo cofre criptografado DPAPI do Windows.",
+                  "Global default directories and credentials protected by the Windows DPAPI encrypted vault."
+                )}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
+              {cardMatches.integPaths && (
+                <ForgeCard className="flex flex-col gap-[14px]">
+                  <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                    {t(
+                      "Caminhos padrÃ£o e Steamworks SDK",
+                      "Default paths & Steamworks SDK"
+                    )}
+                  </h3>
+
+                  <ForgeFieldLabel
+                    label={t("Steamworks SDK padrÃ£o", "Default Steamworks SDK")}
+                  >
+                    <ForgeTextField
+                      value={settings.defaultSteamSdkPath}
+                      onChange={(e) =>
+                        patchSettings({ defaultSteamSdkPath: e.target.value })
+                      }
+                      placeholder="C:\SDKs\Steam SDK"
+                      actionLabel={t("Procurarâ€¦", "Browseâ€¦")}
+                      onAction={() => void handleBrowseDefaultSdk()}
+                    />
+                  </ForgeFieldLabel>
+
+                  <ForgeFieldLabel
+                    label={t(
+                      "DiretÃ³rio raiz padrÃ£o de builds",
+                      "Default builds root directory"
+                    )}
+                  >
+                    <ForgeTextField
+                      value={settings.defaultBuildsRoot}
+                      onChange={(e) =>
+                        patchSettings({ defaultBuildsRoot: e.target.value })
+                      }
+                      actionLabel={t("Procurarâ€¦", "Browseâ€¦")}
+                      onAction={() => void handleBrowseDefaultBuilds()}
+                    />
+                  </ForgeFieldLabel>
+
+                  <ForgeFieldLabel
+                    label={t(
+                      "DiretÃ³rio raiz de Git Worktrees",
+                      "Default Git Worktrees root"
+                    )}
+                  >
+                    <ForgeTextField
+                      value={settings.defaultWorktreeRoot}
+                      onChange={(e) =>
+                        patchSettings({ defaultWorktreeRoot: e.target.value })
+                      }
+                      actionLabel={t("Procurarâ€¦", "Browseâ€¦")}
+                      onAction={() => void handleBrowseDefaultWorktrees()}
+                    />
+                  </ForgeFieldLabel>
+                </ForgeCard>
+              )}
+
+              {cardMatches.integSecurity && (
+                <ForgeCard className="flex flex-col gap-[14px]">
+                  <div className="flex items-center justify-between gap-[10px] flex-wrap">
+                    <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                      GitHub PAT & Windows DPAPI
+                    </h3>
+                    <ForgeStatusBadge
+                      tone={
+                        globalSecretsStatus.hasGithubPat ? "green" : "neutral"
+                      }
+                    >
+                      {globalSecretsStatus.hasGithubPat
+                        ? t("Salvo no DPAPI", "Stored in DPAPI")
+                        : t("Opcional", "Optional")}
+                    </ForgeStatusBadge>
+                  </div>
+
+                  <p className="text-[12px] leading-[17px] text-[var(--label-secondary)] m-0">
+                    {t(
+                      "Tokens GitHub, senhas Steamworks e chaves Pak ficam isolados com CryptProtectData no usuÃ¡rio Windows atual e nunca saem em arquivos exportados.",
+                      "GitHub tokens, Steamworks passwords, and Pak keys stay isolated via CryptProtectData on the current Windows user and are never written to exported files."
+                    )}
+                  </p>
+
+                  <ForgeFieldLabel
+                    label={t(
+                      "Personal Access Token (repositÃ³rios privados)",
+                      "Personal Access Token (private repositories)"
+                    )}
+                  >
+                    <ForgeTextField
+                      type="password"
+                      value={patInput}
+                      onChange={(e) => setPatInput(e.target.value)}
+                      placeholder="ghp_... / github_pat_..."
+                      actionLabel={t("Salvar token", "Save token")}
+                      actionDisabled={!patInput.trim()}
+                      onAction={() => {
+                        onSaveGithubPat(patInput.trim());
+                        setPatInput("");
+                      }}
+                    />
+                  </ForgeFieldLabel>
+
+                  <div className="flex flex-wrap items-center gap-[10px] pt-[2px]">
+                    {globalSecretsStatus.hasGithubPat && (
+                      <ForgeButton
+                        size="sm"
+                        onClick={() => onSaveGithubPat("")}
+                      >
+                        {t("Remover token GitHub", "Remove GitHub token")}
+                      </ForgeButton>
+                    )}
+                    <ForgeButton
+                      size="sm"
+                      onClick={() => onNavigate("steam")}
+                    >
+                      {t(
+                        "Credenciais Steam do perfil ativo â†’",
+                        "Active profile Steam credentials â†’"
+                      )}
+                    </ForgeButton>
+                  </div>
+                </ForgeCard>
+              )}
+            </div>
+          </section>
+        )}
+
+        {/* 7. ATUALIZAÃ‡Ã•ES, PATCH NOTES E DIAGNÃ“STICO */}
+        {categoryVisibility.updates &&
+          (() => {
+            const snap = updaterSnapshot;
+            const configured =
+              snap?.updaterConfigured ??
+              Boolean(updateStatus?.updaterConfigured);
+            const phase = snap?.phase ?? (configured ? "idle" : "unconfigured");
+            const isChecking = phase === "checking" || manualBusy;
+            const isDownloading = phase === "downloading";
+            const isInstalling = phase === "installing";
+            const isReady = phase === "ready";
+            const isAvailable = phase === "available";
+            const autoCheckAndDownload =
+              settings.autoCheckUpdates !== false &&
+              settings.autoDownloadUpdates !== false;
+            const autoInstallOnExit = settings.autoInstallOnExit !== false;
+            const statusMessage = manualActionError || snap?.message || null;
+            const calloutTone: "accent" | "yellow" | "red" | "green" =
+              manualActionError || phase === "error"
+                ? "red"
+                : isReady || phase === "upToDate"
+                ? "green"
+                : phase === "unconfigured"
+                ? snap?.availableVersion
+                  ? "accent"
+                  : "yellow"
+                : "accent";
+
+            return (
+              <section
+                ref={(el) => {
+                  sectionRefs.current.updates = el;
+                }}
+                className="flex flex-col gap-[16px]"
+              >
+                <div className="border-b border-[var(--divider)] pb-[10px]">
+                  <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
+                    {t(
+                      "AtualizaÃ§Ãµes, Patch Notes e diagnÃ³stico",
+                      "Updates, Patch Notes & diagnostics"
+                    )}
+                  </h2>
+                  <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
+                    {t(
+                      "Mantenha o aplicativo atualizado via GitHub Releases e consulte as novidades formatadas em Markdown.",
+                      "Keep the app updated via GitHub Releases and read formatted Markdown release notes."
+                    )}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
+                  {cardMatches.updatesAuto && (
+                    <ForgeCard className="flex flex-col gap-[14px]">
+                      <div className="flex items-center justify-between gap-[10px]">
+                        <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                          {t(
+                            "AtualizaÃ§Ãµes automÃ¡ticas",
+                            "Automatic updates"
+                          )}
+                        </h3>
+                        <ForgeStatusBadge tone={configured ? "green" : "accent"}>
+                          v
+                          {snap?.currentVersion ||
+                            updateStatus?.currentVersion ||
+                            "1.1.0"}
+                        </ForgeStatusBadge>
+                      </div>
+
+                      <ForgeFieldLabel
+                        label={t("Canal de releases", "Release channel")}
+                      >
+                        <ForgeSelect
+                          value={settings.updateChannel || "stable"}
+                          onChange={(e) =>
+                            patchAndPersist({
+                              updateChannel: e.target.value as UpdateChannel,
+                            })
+                          }
+                        >
+                          <option value="stable">
+                            {t(
+                              "EstÃ¡vel (Releases oficiais)",
+                              "Stable (Official releases)"
+                            )}
+                          </option>
+                          <option value="beta">
+                            {t(
+                              "Beta & Hotfixes rÃ¡pidos",
+                              "Beta & rapid hotfixes"
+                            )}
+                          </option>
+                        </ForgeSelect>
+                      </ForgeFieldLabel>
+
+                      <div className="flex flex-col gap-[12px] pt-[6px] border-t border-[var(--divider)]">
+                        <div className="flex items-center justify-between gap-[12px]">
+                          <div className="flex flex-col gap-[2px] flex-1 min-w-0">
+                            <span className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)]">
+                              {t(
+                                "Verificar e baixar automaticamente",
+                                "Check and download automatically"
+                              )}
+                            </span>
+                            <span className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
+                              {t(
+                                "Baixa em segundo plano quando o aplicativo estÃ¡ ocioso.",
+                                "Downloads in the background when the app is idle."
+                              )}
+                            </span>
+                          </div>
+                          <ForgeSwitch
+                            checked={autoCheckAndDownload}
+                            onChange={(v) =>
+                              patchAndPersist({
+                                autoCheckUpdates: v,
+                                autoDownloadUpdates: v,
+                              })
+                            }
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between gap-[12px]">
+                          <div className="flex flex-col gap-[2px] flex-1 min-w-0">
+                            <span className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)]">
+                              {t(
+                                "Instalar atualizaÃ§Ã£o ao sair",
+                                "Install update on exit"
+                              )}
+                            </span>
+                            <span className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
+                              {t(
+                                "Aplica o pacote ao fechar e exibe as Patch Notes na prÃ³xima abertura.",
+                                "Applies the update on exit and shows Patch Notes on the next launch."
+                              )}
+                            </span>
+                          </div>
+                          <ForgeSwitch
+                            checked={autoInstallOnExit}
+                            onChange={(v) =>
+                              patchAndPersist({ autoInstallOnExit: v })
+                            }
+                          />
+                        </div>
+                      </div>
+
+                      {isDownloading && (
+                        <div className="flex flex-col gap-[6px]">
+                          <div className="flex items-center justify-between text-[12px] leading-[15px] text-[var(--label-secondary)]">
+                            <span>
+                              {t(
+                                `Baixando ${snap?.availableVersion || ""}â€¦`,
+                                `Downloading ${snap?.availableVersion || ""}â€¦`
+                              )}
+                            </span>
+                            <span className="tabular-nums">
+                              {snap?.progressPercent ?? 0}%
+                            </span>
+                          </div>
+                          <div className="h-[6px] w-full rounded-full bg-[var(--fill-tertiary)] overflow-hidden">
+                            <div
+                              className="h-full rounded-full forge-progress-gradient transition-all duration-200"
+                              style={{
+                                width: `${Math.max(
+                                  4,
+                                  snap?.progressPercent ?? 0
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-[10px] pt-[2px]">
+                        <ForgeButton
+                          variant="primary"
+                          disabled={
+                            isChecking ||
+                            isDownloading ||
+                            isInstalling ||
+                            (isReady && isRunning)
+                          }
+                          onClick={() => void handleCheckUpdates()}
+                        >
+                          {isChecking
+                            ? t("Verificandoâ€¦", "Checkingâ€¦")
+                            : isDownloading
+                            ? t(
+                                `Baixando (${snap?.progressPercent ?? 0}%)â€¦`,
+                                `Downloading (${snap?.progressPercent ?? 0}%)â€¦`
+                              )
+                            : isInstalling
+                            ? t(
+                                "Instalando e reiniciandoâ€¦",
+                                "Installing and restartingâ€¦"
+                              )
+                            : isReady
+                            ? isRunning
+                              ? t(
+                                  "AtualizaÃ§Ã£o pronta (aguardando build)",
+                                  "Update ready (waiting for build)"
+                                )
+                              : t(
+                                  `Reiniciar e atualizar (${
+                                    snap?.availableVersion || ""
+                                  })`,
+                                  `Restart & update (${
+                                    snap?.availableVersion || ""
+                                  })`
+                                )
+                            : isAvailable
+                            ? t(
+                                `Baixar e atualizar (${
+                                  snap?.availableVersion || ""
+                                })`,
+                                `Download & update (${
+                                  snap?.availableVersion || ""
+                                })`
+                              )
+                            : t(
+                                "Verificar atualizaÃ§Ãµes agora",
+                                "Check for updates now"
+                              )}
+                        </ForgeButton>
+
+                        <ForgeButton
+                          onClick={() =>
+                            void openUrl(`${currentRepoUrl.replace(/\/$/, "")}/releases`)
+                          }
+                        >
+                          {t("GitHub Releases â†—", "GitHub Releases â†—")}
+                        </ForgeButton>
+                      </div>
+
+                      {statusMessage && (
+                        <ForgeCallout tone={calloutTone}>
+                          {statusMessage}
+                        </ForgeCallout>
+                      )}
+                    </ForgeCard>
+                  )}
+
+                  {cardMatches.updatesDiagnostics && (
+                    <ForgeCard className="flex flex-col gap-[14px]">
+                      <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                        {t(
+                          "Novidades da versÃ£o e diagnÃ³stico",
+                          "Release notes & diagnostics"
+                        )}
+                      </h3>
+                      <p className="text-[12px] leading-[17px] text-[var(--label-secondary)] m-0">
+                        {t(
+                          "Toda vez que o aplicativo Ã© atualizado, a janela de Patch Notes exibe automaticamente o Markdown oficial da Release na primeira abertura.",
+                          "Whenever the app updates, the Patch Notes modal automatically renders the official Release Markdown on first launch."
+                        )}
+                      </p>
+
+                      <div className="flex flex-col gap-[8px]">
+                        <ForgeKeyValue
+                          label={t("Fonte de Patch Notes", "Patch Notes source")}
+                          value="GitHub Release (.md) + CHANGELOG.md"
+                        />
+                        <ForgeKeyValue
+                          label={t(
+                            "Workflow de publicaÃ§Ã£o",
+                            "Release workflow"
+                          )}
+                          value=".github/workflows/release.yml"
+                        />
+                        {snap?.lastCheckedAt && (
+                          <ForgeKeyValue
+                            label={t("Ãšltima verificaÃ§Ã£o", "Last checked")}
+                            value={new Date(snap.lastCheckedAt).toLocaleString(
+                              lang === "en" ? "en-US" : "pt-BR"
+                            )}
+                          />
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-[10px] pt-[4px]">
+                        {onOpenPatchNotes && (
+                          <ForgeButton
+                            variant="secondary"
+                            onClick={onOpenPatchNotes}
+                          >
+                            <Sparkles className="w-[14px] h-[14px] text-[var(--profile-ink)]" />
+                            {t("Ver Patch Notes (.md)", "View Patch Notes (.md)")}
+                          </ForgeButton>
+                        )}
+                        {onReopenWelcome && (
+                          <ForgeButton
+                            variant="secondary"
+                            onClick={onReopenWelcome}
+                          >
+                            {t("Rever boas-vindas", "Replay welcome")}
+                          </ForgeButton>
+                        )}
+                        <ForgeButton onClick={() => onNavigate("advanced")}>
+                          {t(
+                            "ParÃ¢metros avanÃ§ados UAT â†’",
+                            "Advanced UAT flags â†’"
+                          )}
+                        </ForgeButton>
+                      </div>
+                    </ForgeCard>
+                  )}
+                </div>
+              </section>
+            );
+          })()}
       </ElasticScrollArea>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     ${t(
-          "CONFIGURAÇÕES GLOBAIS",
+        leftMeta={`${profile.name.toUpperCase()}     Â·     ${t(
+          "CONFIGURAÃ‡Ã•ES GLOBAIS",
           "GLOBAL SETTINGS"
         )}`}
       >
         <ForgeButton onClick={() => onNavigate("overview")}>
-          {t("Voltar ao painel", "Back to dashboard")}
+          {t("Voltar Ã  VisÃ£o geral", "Back to Overview")}
         </ForgeButton>
         <ForgeButton
           variant="primary"
           onClick={() => onSaveSettingsNow(settings)}
         >
-          {t("Salvar configurações", "Save settings")}
+          {t("Salvar alteraÃ§Ãµes", "Save changes")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>
