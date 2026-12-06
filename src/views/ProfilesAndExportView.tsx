@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useI18n } from "../i18n";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -19,6 +20,7 @@ import {
   type ScreenId,
 } from "../components/ForgeUI";
 import {
+  getAccentLabel,
   getAccentMeta,
   PROFILE_ACCENTS,
   resolveEngineForProfile,
@@ -53,6 +55,7 @@ export const ProfilesView: React.FC<{
   onOpenExportProfile,
   onNavigate,
 }) => {
+  const { t, lang } = useI18n();
   const [search, setSearch] = useState("");
   const [colorEditingProfileId, setColorEditingProfileId] = useState<string | null>(
     activeProfile.id
@@ -75,26 +78,37 @@ export const ProfilesView: React.FC<{
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb="WORKSPACE   /   PERFIS DE PROJETO"
-        rightMeta={`${activeProfile.name}     ·     Alterações salvas localmente`}
-        title="Um contexto para cada projeto."
-        subtitle="Configurações independentes por jogo/plataforma. Segredos permanecem apenas neste computador."
+        breadcrumb={t(
+          "WORKSPACE   /   PERFIS DE PROJETO",
+          "WORKSPACE   /   PROJECT PROFILES"
+        )}
+        rightMeta={`${activeProfile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
+        title={t("Um contexto para cada projeto.", "A dedicated context for each project.")}
+        subtitle={t(
+          "Configurações independentes por jogo/plataforma. Segredos permanecem apenas neste computador.",
+          "Independent settings per game or platform. Secrets remain stored only on this computer."
+        )}
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
         {/* Search + Actions */}
         <div className="flex flex-wrap items-end gap-[12px]">
-          <ForgeFieldLabel label="Buscar perfis" className="flex-1 min-w-[240px]">
+          <ForgeFieldLabel label={t("Buscar perfis", "Search profiles")} className="flex-1 min-w-[240px]">
             <ForgeSearchField
               value={search}
               onChange={setSearch}
-              placeholder="Nome do projeto, caminho ou plataforma…"
+              placeholder={t("Nome do projeto, caminho ou plataforma…", "Project name, path, or platform…")}
             />
           </ForgeFieldLabel>
 
-          <ForgeButton onClick={onImportProfileJson}>Importar JSON</ForgeButton>
+          <ForgeButton onClick={onImportProfileJson}>
+            {t("Importar JSON", "Import JSON")}
+          </ForgeButton>
           <ForgeButton variant="primary" onClick={onNewProfile}>
-            Novo perfil
+            {t("Novo perfil", "New profile")}
           </ForgeButton>
         </div>
 
@@ -126,7 +140,7 @@ export const ProfilesView: React.FC<{
                       className="text-[11px] font-semibold"
                       style={{ color: acc.hex }}
                     >
-                      {acc.label}
+                      {getAccentLabel(p.accentColor, lang)}
                     </span>
                   </div>
                   <ForgeButton
@@ -137,13 +151,13 @@ export const ProfilesView: React.FC<{
                       )
                     }
                   >
-                    Cor…
+                    {t("Cor…", "Color…")}
                   </ForgeButton>
                 </div>
 
                 <div>
                   <ForgeStatusBadge tone={isActive ? "accent" : "neutral"}>
-                    {isActive ? "Perfil ativo" : "Configurado"}
+                    {isActive ? t("Perfil ativo", "Active profile") : t("Configurado", "Configured")}
                   </ForgeStatusBadge>
                 </div>
 
@@ -155,7 +169,7 @@ export const ProfilesView: React.FC<{
                   <span className="truncate">
                     {p.uprojectPath
                       ? p.uprojectPath.split(/[\\/]/).pop()
-                      : "Sem .uproject vinculado"}
+                      : t("Sem .uproject vinculado", "No .uproject linked")}
                   </span>
                   <span>
                     UE {eng?.version || "auto"} · {p.unrealConfig.platform}{" "}
@@ -163,8 +177,14 @@ export const ProfilesView: React.FC<{
                   </span>
                   <span>
                     {lastBuild
-                      ? `Última build: ${lastBuild.version} · #${lastBuild.buildNumber}`
-                      : `Próxima build: #${p.versionConfig.buildNumber}`}
+                      ? t(
+                          `Última build: ${lastBuild.version} · #${lastBuild.buildNumber}`,
+                          `Latest build: ${lastBuild.version} · #${lastBuild.buildNumber}`
+                        )
+                      : t(
+                          `Próxima build: #${p.versionConfig.buildNumber}`,
+                          `Next build: #${p.versionConfig.buildNumber}`
+                        )}
                   </span>
                 </div>
 
@@ -179,18 +199,18 @@ export const ProfilesView: React.FC<{
                           onNavigate("overview");
                         }}
                       >
-                        Abrir perfil
+                        {t("Abrir perfil", "Open profile")}
                       </ForgeButton>
                     ) : (
                       <ForgeButton
                         variant="primary"
                         onClick={() => onNavigate("overview")}
                       >
-                        Ir ao painel
+                        {t("Ir ao painel", "Go to dashboard")}
                       </ForgeButton>
                     )}
                     <ForgeButton onClick={() => onOpenExportProfile(p)}>
-                      Exportar
+                      {t("Exportar", "Export")}
                     </ForgeButton>
                   </div>
 
@@ -199,7 +219,7 @@ export const ProfilesView: React.FC<{
                       size="sm"
                       onClick={() => onDuplicateProfile(p)}
                     >
-                      Duplicar
+                      {t("Duplicar", "Duplicate")}
                     </ForgeButton>
                     {profiles.length > 1 && (
                       <ForgeButton
@@ -207,7 +227,7 @@ export const ProfilesView: React.FC<{
                         disabled={isRunning && isActive}
                         onClick={() => onDeleteProfile(p)}
                       >
-                        Excluir
+                        {t("Excluir", "Delete")}
                       </ForgeButton>
                     )}
                   </div>
@@ -217,11 +237,11 @@ export const ProfilesView: React.FC<{
           })}
         </div>
 
-        {/* Cor do perfil (26a/b/c - 8 color swatches bar) */}
+        {/* Color swatches bar */}
         {targetColorProfile && (
           <ForgeCard className="flex flex-wrap items-center gap-[12px] py-[14px]">
             <span className="text-[13px] font-semibold text-[var(--label-primary)] w-[170px] shrink-0">
-              Cor do perfil: {targetColorProfile.name}
+              {t("Cor do perfil", "Profile color")}: {targetColorProfile.name}
             </span>
             <div className="flex flex-wrap items-center gap-[10px]">
               {PROFILE_ACCENTS.map((sw) => {
@@ -246,7 +266,7 @@ export const ProfilesView: React.FC<{
                       style={{ backgroundColor: sw.hex }}
                     />
                     <span className="text-[11px] font-medium text-[var(--label-primary)]">
-                      {sw.label}
+                      {getAccentLabel(sw.id, lang)}
                     </span>
                   </button>
                 );
@@ -258,28 +278,40 @@ export const ProfilesView: React.FC<{
         {/* Import guidance card */}
         <ForgeCard className="flex flex-col gap-[10px]">
           <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-            Recebeu um perfil de outra pessoa?
+            {t("Recebeu um perfil de outra pessoa?", "Received a profile from a teammate?")}
           </h3>
           <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-            O JSON importa todas as configurações de build, mapas, UAT e depots SteamPipe. Ao abrir na nova máquina, revise os caminhos locais do projeto, engine, SDK e saída.
+            {t(
+              "O JSON importa todas as configurações de build, mapas, UAT e depots SteamPipe. Ao abrir na nova máquina, revise os caminhos locais do projeto, engine, SDK e saída.",
+              "The JSON imports all build settings, maps, UAT options, and SteamPipe depots. Once opened on a new workstation, verify the local project, engine, SDK, and output paths."
+            )}
           </p>
           <div className="flex flex-wrap gap-[8px]">
-            <ForgeStatusBadge tone="neutral">Validar schema JSON</ForgeStatusBadge>
-            <ForgeStatusBadge tone="neutral">Revisar caminhos locais</ForgeStatusBadge>
-            <ForgeStatusBadge tone="neutral">Autenticar integrações</ForgeStatusBadge>
+            <ForgeStatusBadge tone="neutral">
+              {t("Validar schema JSON", "Validate JSON schema")}
+            </ForgeStatusBadge>
+            <ForgeStatusBadge tone="neutral">
+              {t("Revisar caminhos locais", "Verify local paths")}
+            </ForgeStatusBadge>
+            <ForgeStatusBadge tone="neutral">
+              {t("Autenticar integrações", "Authenticate integrations")}
+            </ForgeStatusBadge>
           </div>
         </ForgeCard>
 
         <ForgeCallout tone="accent">
-          Trocar de perfil salva o rascunho atual automaticamente. Durante uma execução ativa, evite editar ou excluir o perfil em uso.
+          {t(
+            "Trocar de perfil salva o rascunho atual automaticamente. Durante uma execução ativa, evite editar ou excluir o perfil em uso.",
+            "Switching profiles automatically saves your current draft. Avoid editing or deleting the active profile while a pipeline is running."
+          )}
         </ForgeCallout>
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${activeProfile.name.toUpperCase()}     ·     PERFIL LOCAL`}
+        leftMeta={`${activeProfile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
       >
         <ForgeButton variant="primary" onClick={() => onNavigate("overview")}>
-          Voltar ao projeto ativo
+          {t("Voltar ao projeto ativo", "Back to active project")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>
@@ -292,10 +324,11 @@ export const ExportProfileView: React.FC<{
   onSaveToFile: (fileName: string) => void;
   onNavigate: (s: ScreenId) => void;
 }> = ({ profile, exportedJson, onSaveToFile, onNavigate }) => {
+  const { t } = useI18n();
   const defaultFileName = `${profile.name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "") || "perfil"}.buildprofile.json`;
+    .replace(/^-|-$/g, "") || "profile"}.buildprofile.json`;
   const [fileName, setFileName] = useState(defaultFileName);
   const [copied, setCopied] = useState(false);
 
@@ -312,10 +345,16 @@ export const ExportProfileView: React.FC<{
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb="WORKSPACE   /   PERFIS   /   EXPORTAR PERFIL"
-        rightMeta={`${profile.name}     ·     JSON portátil`}
-        title="Compartilhe a configuração."
-        subtitle="Um perfil portátil em JSON, sem credenciais nem dados de sessão."
+        breadcrumb={t(
+          "WORKSPACE   /   PERFIS   /   EXPORTAR PERFIL",
+          "WORKSPACE   /   PROFILES   /   EXPORT PROFILE"
+        )}
+        rightMeta={`${profile.name}     ·     ${t("JSON portátil", "Portable JSON")}`}
+        title={t("Compartilhe a configuração.", "Share your configuration.")}
+        subtitle={t(
+          "Um perfil portátil em JSON, sem credenciais nem dados de sessão.",
+          "A portable JSON profile with zero credentials or session tokens."
+        )}
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
@@ -325,85 +364,114 @@ export const ExportProfileView: React.FC<{
               {profile.name}
             </h2>
 
-            <ForgeFieldLabel label="Nome sugerido do arquivo">
+            <ForgeFieldLabel label={t("Nome sugerido do arquivo", "Suggested filename")}>
               <ForgeTextField
                 value={fileName}
                 onChange={(e) => setFileName(e.target.value)}
               />
             </ForgeFieldLabel>
 
-            <ForgeFieldLabel label="Compatibilidade">
+            <ForgeFieldLabel label={t("Compatibilidade", "Compatibility")}>
               <ForgeTextField
                 readOnly
-                value="Formato do perfil · schemaVersion 1"
+                value={t(
+                  "Formato do perfil · schemaVersion 1",
+                  "Profile format · schemaVersion 1"
+                )}
               />
             </ForgeFieldLabel>
 
             <span className="text-[10px] text-[var(--label-secondary)] uppercase pt-[4px]">
-              INCLUÍDO NO ARQUIVO
+              {t("INCLUÍDO NO ARQUIVO", "INCLUDED IN FILE")}
             </span>
             <ForgeKeyValue
-              label="Projeto e origem"
-              value="Branch, estratégia Git e políticas"
+              label={t("Projeto e origem", "Project & source")}
+              value={t(
+                "Branch, estratégia Git e políticas",
+                "Branch, Git strategy, and policies"
+              )}
             />
             <ForgeKeyValue
               label="Build"
-              value="Engine, mapas e todas flags UAT/UBT"
+              value={t(
+                "Engine, mapas e todas flags UAT/UBT",
+                "Engine, maps, and all UAT/UBT flags"
+              )}
             />
             <ForgeKeyValue
-              label="Saída"
-              value="Padrão de pasta, retenção e ZIP"
+              label={t("Saída", "Output")}
+              value={t(
+                "Padrão de pasta, retenção e ZIP",
+                "Folder pattern, retention, and ZIP"
+              )}
             />
             <ForgeKeyValue
               label="Steam"
-              value="AppID, depots, mapeamentos e branch beta"
+              value={t(
+                "AppID, depots, mapeamentos e branch beta",
+                "AppID, depots, mappings, and beta branch"
+              )}
             />
 
             <ForgeCallout tone="accent">
-              Quem importar o arquivo poderá ajustar os caminhos locais para o próprio computador antes de rodar a build.
+              {t(
+                "Quem importar o arquivo poderá ajustar os caminhos locais para o próprio computador antes de rodar a build.",
+                "Whoever imports the file can adjust local paths for their own machine before starting a build."
+              )}
             </ForgeCallout>
           </ForgeCard>
 
           <ForgeCard className="flex flex-col gap-[10px]">
             <div className="flex items-center justify-between">
               <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                Prévia do perfil
+                {t("Prévia do perfil", "Profile preview")}
               </h2>
               <ForgeButton size="sm" onClick={() => void handleCopy()}>
-                {copied ? "Copiado ✓" : "Copiar JSON"}
+                {copied ? t("Copiado ✓", "Copied ✓") : t("Copiar JSON", "Copy JSON")}
               </ForgeButton>
             </div>
             <pre className="max-h-[300px] overflow-y-auto rounded-[8px] bg-[var(--surface-code)] border border-[var(--divider)] p-[16px] font-mono-code text-[11px] leading-[15px] text-[var(--profile-ink)] whitespace-pre-wrap break-all">
-              {exportedJson || "Gerando prévia…"}
+              {exportedJson || t("Gerando prévia…", "Generating preview…")}
             </pre>
           </ForgeCard>
         </div>
 
         <ForgeCard className="flex flex-col gap-[10px]">
           <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-            Nunca são exportados
+            {t("Nunca são exportados", "Never exported")}
           </h3>
           <div className="flex flex-wrap gap-[8px]">
-            <ForgeStatusBadge tone="neutral">Token GitHub (PAT)</ForgeStatusBadge>
-            <ForgeStatusBadge tone="neutral">Usuário & Senha Steam</ForgeStatusBadge>
-            <ForgeStatusBadge tone="neutral">Sessão / config.vdf</ForgeStatusBadge>
+            <ForgeStatusBadge tone="neutral">
+              {t("Token GitHub (PAT)", "GitHub Token (PAT)")}
+            </ForgeStatusBadge>
+            <ForgeStatusBadge tone="neutral">
+              {t("Usuário & Senha Steam", "Steam Username & Password")}
+            </ForgeStatusBadge>
+            <ForgeStatusBadge tone="neutral">
+              {t("Sessão / config.vdf", "Session / config.vdf")}
+            </ForgeStatusBadge>
             <ForgeStatusBadge tone="neutral">Steam Guard</ForgeStatusBadge>
-            <ForgeStatusBadge tone="neutral">Senha Pak Sign</ForgeStatusBadge>
+            <ForgeStatusBadge tone="neutral">
+              {t("Senha Pak Sign", "Pak Sign Password")}
+            </ForgeStatusBadge>
           </div>
           <p className="text-[12px] text-[var(--label-secondary)]">
-            Ao importar, os campos sigilosos permanecem vazios e isolados no cofre DPAPI da máquina do usuário.
+            {t(
+              "Ao importar, os campos sigilosos permanecem vazios e isolados no cofre DPAPI da máquina do usuário.",
+              "Upon import, sensitive fields remain empty and isolated in the local machine's DPAPI vault."
+            )}
           </p>
         </ForgeCard>
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     EXPORTAÇÃO SEGURA`}
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("EXPORTAÇÃO SEGURA", "SAFE EXPORT")}`}
       >
         <ForgeButton onClick={() => onNavigate("profiles")}>
-          Voltar aos perfis
+          {t("Voltar aos perfis", "Back to profiles")}
         </ForgeButton>
         <ForgeButton variant="primary" onClick={() => onSaveToFile(fileName)}>
-          Salvar arquivo .json…
+          {t("Salvar arquivo .json…", "Save .json file…")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>

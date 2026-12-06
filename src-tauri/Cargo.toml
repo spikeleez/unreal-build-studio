@@ -1,6 +1,6 @@
 [package]
 name = "unreal-build-studio"
-version = "1.0.0"
+version = "1.0.1"
 description = "Unreal Build Studio — Automação de Builds Unreal Engine, GitHub e SteamPipe"
 authors = ["Spike"]
 edition = "2021"

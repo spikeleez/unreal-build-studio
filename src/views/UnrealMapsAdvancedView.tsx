@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useI18n } from "../i18n";
 import type {
   BuildConfiguration,
   BuildProfile,
@@ -37,6 +38,7 @@ export const UnrealView: React.FC<{
   onChangeProfile: (p: BuildProfile) => void;
   onNavigate: (s: ScreenId) => void;
 }> = ({ profile, engines, inspection, onChangeProfile, onNavigate }) => {
+  const { t, isEn } = useI18n();
   const uc = profile.unrealConfig;
   const activeEngine = resolveEngineForProfile(
     profile,
@@ -77,16 +79,19 @@ export const UnrealView: React.FC<{
       activeEngine.majorVersion < projMaj ||
       (activeEngine.majorVersion === projMaj && activeEngine.minorVersion < projMin)
     ) {
-      return `Atenção: o projeto pede Unreal ${assoc}, mas você selecionou ${activeEngine.version}. Compilar em versão inferior pode falhar ou corromper assets.`;
+      return t(
+        `Atenção: o projeto pede Unreal ${assoc}, mas você selecionou ${activeEngine.version}. Compilar em versão inferior pode falhar ou corromper assets.`,
+        `Warning: this project requires Unreal ${assoc}, but you selected ${activeEngine.version}. Compiling with an older version may fail or corrupt assets.`
+      );
     }
     return null;
-  }, [inspection?.engineAssociation, activeEngine]);
+  }, [inspection?.engineAssociation, activeEngine, t]);
 
   const gameTargets =
-    inspection?.targets.filter((t) => t.targetType === "Game" || t.targetType === "Client") ??
+    inspection?.targets.filter((tg) => tg.targetType === "Game" || tg.targetType === "Client") ??
     [];
   const serverTargets =
-    inspection?.targets.filter((t) => t.targetType === "Server") ?? [];
+    inspection?.targets.filter((tg) => tg.targetType === "Server") ?? [];
 
   const cookPrepLabel =
     uc.stepBuild && uc.stepCook && uc.stepStage && uc.stepPackage && uc.stepArchive
@@ -97,40 +102,59 @@ export const UnrealView: React.FC<{
 
   const mapsSummary =
     uc.mapSelectionMode === "cook_all"
-      ? "Todo o conteúdo do projeto (cook all)"
+      ? t("Todo o conteúdo do projeto (cook all)", "All project content (cook all)")
       : uc.mapSelectionMode === "ini_default"
-      ? "Usar padrão de DefaultEngine.ini"
+      ? t("Usar padrão de DefaultEngine.ini", "Use DefaultEngine.ini default")
       : uc.selectedMaps.length > 0
-      ? `${uc.selectedMaps.length} ${
-          uc.selectedMaps.length === 1 ? "mapa selecionado" : "mapas selecionados"
-        }`
-      : "Nenhum mapa selecionado (usará padrão do INI)";
+      ? t(
+          `${uc.selectedMaps.length} ${
+            uc.selectedMaps.length === 1 ? "mapa selecionado" : "mapas selecionados"
+          }`,
+          `${uc.selectedMaps.length} ${
+            uc.selectedMaps.length === 1 ? "map selected" : "maps selected"
+          }`
+        )
+      : t(
+          "Nenhum mapa selecionado (usará padrão do INI)",
+          "No maps selected (will use INI default)"
+        );
 
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
         breadcrumb="WORKSPACE   /   UNREAL ENGINE"
-        rightMeta={`${profile.name}     ·     Alterações salvas localmente`}
-        title="Do projeto ao pacote."
-        subtitle="Configure o BuildCookRun sem abrir o editor ou o terminal."
+        rightMeta={`${profile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
+        title={t("Do projeto ao pacote.", "From project to packaged build.")}
+        subtitle={t(
+          "Configure o BuildCookRun sem abrir o editor ou o terminal.",
+          "Configure BuildCookRun without opening the editor or command prompt."
+        )}
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
-          {/* Card 1: Engine e projeto */}
+          {/* Card 1 */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Engine e projeto
+              {t("Engine e projeto", "Engine and project")}
             </h2>
 
             <ForgeFieldLabel
-              label="Engine selecionada"
+              label={t("Engine selecionada", "Selected engine")}
               hint={
                 activeEngine
                   ? `${activeEngine.installDir} · ${
-                      inspection?.projectName || "Projeto"
-                    }.uproject associado à ${inspection?.engineAssociation || "—"}`
-                  : "Nenhuma Unreal Engine encontrada localmente."
+                      inspection?.projectName || t("Projeto", "Project")
+                    }.uproject ${t("associado à", "associated with")} ${
+                      inspection?.engineAssociation || "—"
+                    }`
+                  : t(
+                      "Nenhuma Unreal Engine encontrada localmente.",
+                      "No Unreal Engine installation found locally."
+                    )
               }
             >
               <ForgeSelect
@@ -143,11 +167,14 @@ export const UnrealView: React.FC<{
                 }
               >
                 <option value="">
-                  Automática por .uproject ({activeEngine ? `UE ${activeEngine.version}` : "auto"})
+                  {t("Automática por .uproject", "Auto from .uproject")} (
+                  {activeEngine ? `UE ${activeEngine.version}` : "auto"})
                 </option>
                 {engines.map((eng) => (
                   <option key={eng.installDir} value={eng.id}>
-                    {eng.name} · {eng.source === "custom" ? "Manual" : "Local"} ({eng.installDir})
+                    {eng.name} ·{" "}
+                    {eng.source === "custom" ? "Manual" : t("Local", "Local")} (
+                    {eng.installDir})
                   </option>
                 ))}
               </ForgeSelect>
@@ -158,7 +185,7 @@ export const UnrealView: React.FC<{
             )}
 
             <div className="grid grid-cols-2 gap-[12px]">
-              <ForgeFieldLabel label="Plataforma">
+              <ForgeFieldLabel label={t("Plataforma", "Platform")}>
                 <ForgeSelect
                   value={uc.platform}
                   onChange={(e) => patchUc({ platform: e.target.value })}
@@ -170,7 +197,7 @@ export const UnrealView: React.FC<{
                 </ForgeSelect>
               </ForgeFieldLabel>
 
-              <ForgeFieldLabel label="Configuração">
+              <ForgeFieldLabel label={t("Configuração", "Configuration")}>
                 <ForgeSelect
                   value={uc.configuration}
                   onChange={(e) =>
@@ -192,9 +219,9 @@ export const UnrealView: React.FC<{
                     value={uc.targetName || gameTargets[0].name}
                     onChange={(e) => patchUc({ targetName: e.target.value })}
                   >
-                    {gameTargets.map((t) => (
-                      <option key={t.name} value={t.name}>
-                        {t.name} ({t.targetType})
+                    {gameTargets.map((tg) => (
+                      <option key={tg.name} value={tg.name}>
+                        {tg.name} ({tg.targetType})
                       </option>
                     ))}
                   </ForgeSelect>
@@ -202,37 +229,43 @@ export const UnrealView: React.FC<{
                   <ForgeTextField
                     value={uc.targetName}
                     onChange={(e) => patchUc({ targetName: e.target.value })}
-                    placeholder={inspection?.projectName || "Padrão do projeto"}
+                    placeholder={
+                      inspection?.projectName || t("Padrão do projeto", "Project default")
+                    }
                   />
                 )}
               </ForgeFieldLabel>
 
-              <ForgeFieldLabel label="Distribuição final">
+              <ForgeFieldLabel label={t("Distribuição final", "Distribution flag")}>
                 <ForgeSelect
                   value={uc.distribution ? "dist" : "std"}
                   onChange={(e) => patchUc({ distribution: e.target.value === "dist" })}
                 >
-                  <option value="std">Padrão (-nodebug / staging)</option>
-                  <option value="dist">Publicação (-distribution)</option>
+                  <option value="std">
+                    {t("Padrão (-nodebug / staging)", "Standard (-nodebug / staging)")}
+                  </option>
+                  <option value="dist">
+                    {t("Publicação (-distribution)", "Distribution (-distribution)")}
+                  </option>
                 </ForgeSelect>
               </ForgeFieldLabel>
             </div>
 
             <div className="flex items-center justify-between pt-[4px] border-t border-[var(--divider)]">
               <span className="text-[12px] text-[var(--label-secondary)]">
-                Compilar Dedicated Server junto
+                {t("Compilar Dedicated Server junto", "Build Dedicated Server as well")}
               </span>
               <ForgeSwitch
                 checked={uc.buildServerAlso}
                 onChange={(v) => patchUc({ buildServerAlso: v })}
-                onText="Sim"
-                offText="Não"
+                onText={t("Sim", "Yes")}
+                offText={t("Não", "No")}
               />
             </div>
 
             {uc.buildServerAlso && (
               <div className="grid grid-cols-3 gap-[8px] pt-[4px]">
-                <ForgeFieldLabel label="Plataforma Server">
+                <ForgeFieldLabel label={t("Plataforma Server", "Server platform")}>
                   <ForgeSelect
                     value={uc.serverPlatform}
                     onChange={(e) => patchUc({ serverPlatform: e.target.value })}
@@ -241,7 +274,7 @@ export const UnrealView: React.FC<{
                     <option value="Win64">Win64</option>
                   </ForgeSelect>
                 </ForgeFieldLabel>
-                <ForgeFieldLabel label="Config Server">
+                <ForgeFieldLabel label={t("Config Server", "Server config")}>
                   <ForgeSelect
                     value={uc.serverConfiguration}
                     onChange={(e) =>
@@ -254,15 +287,15 @@ export const UnrealView: React.FC<{
                     <option value="Development">Development</option>
                   </ForgeSelect>
                 </ForgeFieldLabel>
-                <ForgeFieldLabel label="Target Server">
+                <ForgeFieldLabel label={t("Target Server", "Server target")}>
                   {serverTargets.length > 0 ? (
                     <ForgeSelect
                       value={uc.serverTargetName || serverTargets[0].name}
                       onChange={(e) => patchUc({ serverTargetName: e.target.value })}
                     >
-                      {serverTargets.map((t) => (
-                        <option key={t.name} value={t.name}>
-                          {t.name}
+                      {serverTargets.map((tg) => (
+                        <option key={tg.name} value={tg.name}>
+                          {tg.name}
                         </option>
                       ))}
                     </ForgeSelect>
@@ -278,13 +311,13 @@ export const UnrealView: React.FC<{
             )}
           </ForgeCard>
 
-          {/* Card 2: Conteúdo e cook */}
+          {/* Card 2 */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Conteúdo e cook
+              {t("Conteúdo e cook", "Content and cooking")}
             </h2>
 
-            <ForgeFieldLabel label="Modo de preparação">
+            <ForgeFieldLabel label={t("Modo de preparação", "Build pipeline mode")}>
               <ForgeSelect
                 value={cookPrepLabel}
                 onChange={(e) => {
@@ -308,19 +341,34 @@ export const UnrealView: React.FC<{
                   }
                 }}
               >
-                <option value="full">By the Book · Build + Cook + Stage + Archive</option>
-                <option value="nocook">Sem Cook (reutilizar conteúdo pronto)</option>
-                <option value="custom">Etapas personalizadas (Parâmetros avançados)</option>
+                <option value="full">
+                  By the Book · Build + Cook + Stage + Archive
+                </option>
+                <option value="nocook">
+                  {t(
+                    "Sem Cook (reutilizar conteúdo pronto)",
+                    "No Cook (reuse pre-cooked content)"
+                  )}
+                </option>
+                <option value="custom">
+                  {t(
+                    "Etapas personalizadas (Parâmetros avançados)",
+                    "Custom steps (Advanced parameters)"
+                  )}
+                </option>
               </ForgeSelect>
             </ForgeFieldLabel>
 
-            <ForgeFieldLabel label="Mapas incluídos">
+            <ForgeFieldLabel label={t("Mapas incluídos", "Included maps")}>
               <ForgeTextField value={mapsSummary} readOnly />
             </ForgeFieldLabel>
 
             <div className="flex items-center gap-[10px]">
               <ForgeButton onClick={() => onNavigate("maps")}>
-                Escolher mapas ({inspection?.maps.length ?? 0} disponíveis)
+                {t(
+                  `Escolher mapas (${inspection?.maps.length ?? 0} disponíveis)`,
+                  `Pick maps (${inspection?.maps.length ?? 0} available)`
+                )}
               </ForgeButton>
             </div>
 
@@ -328,38 +376,53 @@ export const UnrealView: React.FC<{
               <ForgeRadio
                 selected={uc.mapSelectionMode === "selected"}
                 onSelect={() => patchUc({ mapSelectionMode: "selected" })}
-                label="Apenas mapas selecionados (-MapsToCook)"
+                label={t(
+                  "Apenas mapas selecionados (-MapsToCook)",
+                  "Selected maps only (-MapsToCook)"
+                )}
               />
               <ForgeRadio
                 selected={uc.mapSelectionMode === "maps_only"}
                 onSelect={() => patchUc({ mapSelectionMode: "maps_only" })}
-                label="Mapas selecionados sem assets extras (-MapsOnly)"
+                label={t(
+                  "Mapas selecionados sem assets extras (-MapsOnly)",
+                  "Selected maps without extra assets (-MapsOnly)"
+                )}
               />
               <ForgeRadio
                 selected={uc.mapSelectionMode === "cook_all"}
                 onSelect={() => patchUc({ mapSelectionMode: "cook_all" })}
-                label="Todo o conteúdo do projeto (-CookAll)"
+                label={t(
+                  "Todo o conteúdo do projeto (-CookAll)",
+                  "All project content (-CookAll)"
+                )}
               />
               <ForgeRadio
                 selected={uc.mapSelectionMode === "ini_default"}
                 onSelect={() => patchUc({ mapSelectionMode: "ini_default" })}
-                label="Seguir lista padrão do DefaultEngine.ini"
+                label={t(
+                  "Seguir lista padrão do DefaultEngine.ini",
+                  "Follow DefaultEngine.ini map list"
+                )}
               />
             </div>
 
-            <ForgeFieldLabel label="Culturas / localização (-cookcultures)">
+            <ForgeFieldLabel label={t("Culturas / localização (-cookcultures)", "Cultures / localization (-cookcultures)")}>
               <ForgeTextField
                 value={uc.culturesToCook}
                 onChange={(e) => patchUc({ culturesToCook: e.target.value })}
-                placeholder="Ex: pt-BR+en (vazio = padrão do projeto)"
+                placeholder={t(
+                  "Ex: pt-BR+en (vazio = padrão do projeto)",
+                  "e.g. pt-BR+en (empty = project default)"
+                )}
               />
             </ForgeFieldLabel>
           </ForgeCard>
 
-          {/* Card 3: Empacotamento */}
+          {/* Card 3 */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Empacotamento
+              {t("Empacotamento", "Packaging")}
             </h2>
 
             <div className="flex items-center justify-between">
@@ -379,31 +442,31 @@ export const UnrealView: React.FC<{
 
             <div className="flex items-center justify-between">
               <span className="text-[12px] text-[var(--label-secondary)]">
-                Compressão de pacotes (-compressed)
+                {t("Compressão de pacotes (-compressed)", "Package compression (-compressed)")}
               </span>
               <ForgeSwitch
                 checked={uc.compressed}
                 onChange={(v) => patchUc({ compressed: v })}
-                onText="Ativada"
-                offText="Desativada"
+                onText={t("Ativada", "Enabled")}
+                offText={t("Desativada", "Disabled")}
               />
             </div>
 
             <div className="flex items-center justify-between">
               <span className="text-[12px] text-[var(--label-secondary)]">
-                Pré-requisitos (-prereqs)
+                {t("Pré-requisitos (-prereqs)", "Prerequisites (-prereqs)")}
               </span>
               <ForgeSwitch
                 checked={uc.prereqs}
                 onChange={(v) => patchUc({ prereqs: v })}
-                onText="Incluir"
-                offText="Omitir"
+                onText={t("Incluir", "Include")}
+                offText={t("Omitir", "Omit")}
               />
             </div>
 
             <div className="flex items-center justify-between">
               <span className="text-[12px] text-[var(--label-secondary)]">
-                Remover símbolos de debug (-nodebuginfo)
+                {t("Remover símbolos de debug (-nodebuginfo)", "Strip debug symbols (-nodebuginfo)")}
               </span>
               <ForgeSwitch
                 checked={uc.noDebugInfo}
@@ -412,33 +475,39 @@ export const UnrealView: React.FC<{
             </div>
 
             <ForgeKeyValue
-              label="Separar símbolos PDB (-separatedebuginfo)"
-              value={uc.separateDebugInfo ? "Salvar fora do pacote" : "Desativado"}
+              label={t("Separar símbolos PDB (-separatedebuginfo)", "Separate PDB symbols (-separatedebuginfo)")}
+              value={
+                uc.separateDebugInfo
+                  ? t("Salvar fora do pacote", "Save outside package")
+                  : t("Desativado", "Disabled")
+              }
             />
           </ForgeCard>
 
-          {/* Card 4: Compilação e automação */}
+          {/* Card 4 */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Compilação e automação
+              {t("Compilação e automação", "Compilation and automation")}
             </h2>
 
             <ForgeKeyValue
               label="Build / Cook / Stage / Package / Archive"
-              value={[
-                uc.stepBuild && "Build",
-                uc.stepCook && "Cook",
-                uc.stepStage && "Stage",
-                uc.stepPackage && "Package",
-                uc.stepArchive && "Archive",
-              ]
-                .filter(Boolean)
-                .join(" · ") || "Nenhuma"}
+              value={
+                [
+                  uc.stepBuild && "Build",
+                  uc.stepCook && "Cook",
+                  uc.stepStage && "Stage",
+                  uc.stepPackage && "Package",
+                  uc.stepArchive && "Archive",
+                ]
+                  .filter(Boolean)
+                  .join(" · ") || t("Nenhuma", "None")
+              }
             />
 
             <div className="flex items-center justify-between">
               <span className="text-[12px] text-[var(--label-secondary)]">
-                Cook incremental (-iterativecooking)
+                {t("Cook incremental (-iterativecooking)", "Incremental cook (-iterativecooking)")}
               </span>
               <ForgeSwitch
                 checked={uc.incrementalCook}
@@ -448,13 +517,13 @@ export const UnrealView: React.FC<{
 
             <div className="flex items-center justify-between">
               <span className="text-[12px] text-[var(--label-secondary)]">
-                Compilação limpa (-Clean)
+                {t("Compilação limpa (-Clean)", "Clean build (-Clean)")}
               </span>
               <ForgeSwitch
                 checked={uc.clean}
                 onChange={(v) => patchUc({ clean: v })}
-                onText="Ativada"
-                offText="Desativada"
+                onText={t("Ativada", "Enabled")}
+                offText={t("Desativada", "Disabled")}
               />
             </div>
 
@@ -469,7 +538,7 @@ export const UnrealView: React.FC<{
             </div>
 
             <ForgeKeyValue
-              label="Execução sem UI / UTF-8"
+              label={t("Execução sem UI / UTF-8", "Headless / UTF-8 flags")}
               value={`${uc.unattended ? "-unattended" : ""} ${
                 uc.utf8Output ? "-utf8output" : ""
               }`}
@@ -477,16 +546,18 @@ export const UnrealView: React.FC<{
 
             <div className="pt-[2px] flex flex-wrap gap-[8px]">
               <ForgeButton onClick={applySteamPreset}>
-                Aplicar preset Steam (Shipping)
+                {t("Aplicar preset Steam (Shipping)", "Apply Steam preset (Shipping)")}
               </ForgeButton>
               <ForgeButton onClick={() => onNavigate("advanced")}>
-                Parâmetros avançados e comandos
+                {t("Parâmetros avançados e comandos", "Advanced parameters and flags")}
               </ForgeButton>
             </div>
 
             <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-              Opções disponíveis dependem da engine e dos SDKs instalados. O UBT
-              compila; o UAT orquestra o pacote.
+              {t(
+                "Opções disponíveis dependem da engine e dos SDKs instalados. O UBT compila; o UAT orquestra o pacote.",
+                "Available flags depend on installed engine and SDKs. UBT compiles binaries; UAT orchestrates packaging."
+              )}
             </p>
           </ForgeCard>
         </div>
@@ -495,13 +566,18 @@ export const UnrealView: React.FC<{
           <ForgeCallout tone="yellow">
             <div className="flex flex-wrap items-center justify-between gap-[8px]">
               <span>
-                A flag <strong>-SkipCookingEditorContent</strong> está ativada e pode
-                causar erro de Cook (<em>NeverCook</em>) quando Blueprints, Widgets ou
-                plugins (ex.: Landmass) referenciam recursos de{" "}
-                <code>/Engine/Editor*</code>.
+                {isEn ? (
+                  <>
+                    <strong>-SkipCookingEditorContent</strong> is enabled and may cause Cook failures (<em>NeverCook</em>) when Blueprints, Widgets, or plugins (e.g. Landmass) reference <code>/Engine/Editor*</code> assets.
+                  </>
+                ) : (
+                  <>
+                    A flag <strong>-SkipCookingEditorContent</strong> está ativada e pode causar erro de Cook (<em>NeverCook</em>) quando Blueprints, Widgets ou plugins (ex.: Landmass) referenciam recursos de <code>/Engine/Editor*</code>.
+                  </>
+                )}
               </span>
               <ForgeButton onClick={applySteamPreset}>
-                Aplicar preset Steam (corrigir)
+                {t("Aplicar preset Steam (corrigir)", "Apply Steam preset (fix)")}
               </ForgeButton>
             </div>
           </ForgeCallout>
@@ -509,17 +585,23 @@ export const UnrealView: React.FC<{
 
         <ForgeCallout tone="accent">
           {uc.incrementalCook
-            ? "Cook incremental reutiliza intermediários compatíveis para reduzir o tempo das próximas compilações."
-            : "Cook limpo completo será usado na geração dos assets caso intermediários antigos sejam descartados."}
+            ? t(
+                "Cook incremental reutiliza intermediários compatíveis para reduzir o tempo das próximas compilações.",
+                "Incremental cooking reuses compatible intermediates to speed up subsequent builds."
+              )
+            : t(
+                "Cook limpo completo será usado na geração dos assets caso intermediários antigos sejam descartados.",
+                "A full clean cook will process assets from scratch whenever intermediate caches are skipped."
+              )}
         </ForgeCallout>
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     PERFIL LOCAL`}
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
       >
-        <ForgeButton onClick={() => onNavigate("version")}>Voltar</ForgeButton>
+        <ForgeButton onClick={() => onNavigate("version")}>{t("Voltar", "Back")}</ForgeButton>
         <ForgeButton variant="primary" onClick={() => onNavigate("output")}>
-          Configurar saída
+          {t("Configurar saída", "Configure output")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>
@@ -539,6 +621,7 @@ export const MapsPickerView: React.FC<{
   onReinspectProject,
   onNavigate,
 }) => {
+  const { t } = useI18n();
   const [search, setSearch] = useState("");
   const [originFilter, setOriginFilter] = useState<"all" | "game" | "plugins">("all");
   const uc = profile.unrealConfig;
@@ -582,37 +665,48 @@ export const MapsPickerView: React.FC<{
   const defaultGameMap =
     allMaps.find((m) => m.isDefaultGameMap)?.packagePath ||
     allMaps[0]?.packagePath ||
-    "Nenhum detectado";
+    t("Nenhum detectado", "None detected");
 
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb="WORKSPACE   /   UNREAL ENGINE   /   SELEÇÃO DE MAPAS"
-        rightMeta={`${profile.name}     ·     Alterações salvas localmente`}
-        title="Só os mundos que importam."
-        subtitle="Selecione os mapas que serão preparados para esta distribuição."
+        breadcrumb={t(
+          "WORKSPACE   /   UNREAL ENGINE   /   SELEÇÃO DE MAPAS",
+          "WORKSPACE   /   UNREAL ENGINE   /   MAP SELECTION"
+        )}
+        rightMeta={`${profile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
+        title={t("Só os mundos que importam.", "Only the maps that matter.")}
+        subtitle={t(
+          "Selecione os mapas que serão preparados para esta distribuição.",
+          "Choose which levels will be cooked and staged in this build."
+        )}
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
         <div className="grid grid-cols-1 md:grid-cols-[1fr_280px] gap-[12px]">
-          <ForgeFieldLabel label="Buscar mapas no projeto">
+          <ForgeFieldLabel label={t("Buscar mapas no projeto", "Search maps in project")}>
             <ForgeSearchField
               value={search}
               onChange={setSearch}
-              placeholder="Buscar por nome ou caminho…"
+              placeholder={t("Buscar por nome ou caminho…", "Search by name or path…")}
             />
           </ForgeFieldLabel>
 
-          <ForgeFieldLabel label="Origem do conteúdo">
+          <ForgeFieldLabel label={t("Origem do conteúdo", "Content origin")}>
             <ForgeSelect
               value={originFilter}
               onChange={(e) =>
                 setOriginFilter(e.target.value as "all" | "game" | "plugins")
               }
             >
-              <option value="all">Projeto + plugins habilitados</option>
-              <option value="game">Somente /Game</option>
-              <option value="plugins">Somente Plugins</option>
+              <option value="all">
+                {t("Projeto + plugins habilitados", "Project + enabled plugins")}
+              </option>
+              <option value="game">{t("Somente /Game", "/Game only")}</option>
+              <option value="plugins">{t("Somente Plugins", "Plugins only")}</option>
             </ForgeSelect>
           </ForgeFieldLabel>
         </div>
@@ -620,11 +714,16 @@ export const MapsPickerView: React.FC<{
         <div className="flex flex-wrap items-center justify-between gap-[10px]">
           <div className="flex flex-wrap items-center gap-[8px]">
             <ForgeStatusBadge tone="accent">
-              {uc.selectedMaps.length} de {allMaps.length} mapas selecionados
+              {t(
+                `${uc.selectedMaps.length} de ${allMaps.length} mapas selecionados`,
+                `${uc.selectedMaps.length} of ${allMaps.length} maps selected`
+              )}
             </ForgeStatusBadge>
-            <ForgeStatusBadge tone="neutral">Arquivos .umap</ForgeStatusBadge>
             <ForgeStatusBadge tone="neutral">
-              Atualizado a partir do disco
+              {t("Arquivos .umap", ".umap files")}
+            </ForgeStatusBadge>
+            <ForgeStatusBadge tone="neutral">
+              {t("Atualizado a partir do disco", "Synced from disk")}
             </ForgeStatusBadge>
           </div>
 
@@ -633,7 +732,7 @@ export const MapsPickerView: React.FC<{
               size="sm"
               onClick={() => setSelectedMaps(allMaps.map((m) => m.packagePath))}
             >
-              Selecionar todos
+              {t("Selecionar todos", "Select all")}
             </ForgeButton>
             <ForgeButton
               size="sm"
@@ -643,38 +742,38 @@ export const MapsPickerView: React.FC<{
                 )
               }
             >
-              Apenas /Game
+              {t("Apenas /Game", "/Game only")}
             </ForgeButton>
             <ForgeButton size="sm" onClick={() => setSelectedMaps([], "ini_default")}>
-              Usar DefaultEngine.ini
+              {t("Usar DefaultEngine.ini", "Use DefaultEngine.ini")}
             </ForgeButton>
             <ForgeButton size="sm" onClick={onReinspectProject}>
-              Reescanear disco
+              {t("Reescanear disco", "Rescan disk")}
             </ForgeButton>
           </div>
         </div>
 
         <ForgeCard className="px-[16px] py-[6px]">
           <div className="grid grid-cols-[80px_180px_1fr_160px] gap-[12px] py-[10px] border-b border-[var(--divider)] text-[10px] leading-[13px] text-[var(--label-secondary)] uppercase">
-            <span>INCLUIR</span>
-            <span>MAPA</span>
-            <span>CAMINHO NO PROJETO</span>
-            <span>TIPO</span>
+            <span>{t("INCLUIR", "INCLUDE")}</span>
+            <span>{t("MAPA", "MAP")}</span>
+            <span>{t("CAMINHO NO PROJETO", "PROJECT PATH")}</span>
+            <span>{t("TIPO", "TYPE")}</span>
           </div>
 
           <div className="max-h-[300px] overflow-y-auto divide-y divide-[var(--divider)]">
             {filteredMaps.map((m) => {
               const checked = uc.selectedMaps.includes(m.packagePath);
               const kindLabel = m.isDefaultGameMap
-                ? "Inicial (Default)"
+                ? t("Inicial (Default)", "Startup (Default)")
                 : m.isEditorStartupMap
                 ? "Editor Startup"
                 : m.pluginName
                 ? `Plugin · ${m.pluginName}`
                 : m.packagePath.includes("/Developers/")
-                ? "Desenvolvimento"
+                ? t("Desenvolvimento", "Development")
                 : m.packagePath.includes("/Test")
-                ? "Teste"
+                ? t("Teste", "Test")
                 : "Gameplay";
 
               return (
@@ -697,7 +796,10 @@ export const MapsPickerView: React.FC<{
 
             {filteredMaps.length === 0 && (
               <p className="py-[16px] text-[12px] text-[var(--label-secondary)]">
-                Nenhum arquivo .umap encontrado em Content/ ou Plugins/.
+                {t(
+                  "Nenhum arquivo .umap encontrado em Content/ ou Plugins/.",
+                  "No .umap files found in Content/ or Plugins/."
+                )}
               </p>
             )}
           </div>
@@ -706,21 +808,23 @@ export const MapsPickerView: React.FC<{
         <div className="grid grid-cols-1 md:grid-cols-2 gap-[12px]">
           <ForgeCard className="flex flex-col gap-[8px]">
             <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Dependências incluídas
+              {t("Dependências incluídas", "Included dependencies")}
             </h3>
             <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-              Assets referenciados pelos mapas são preparados automaticamente pelo
-              cooker. Incluir um mapa não limita o pacote apenas ao arquivo .umap.
+              {t(
+                "Assets referenciados pelos mapas são preparados automaticamente pelo cooker. Incluir um mapa não limita o pacote apenas ao arquivo .umap.",
+                "Assets referenced by selected maps are automatically cooked. Picking a map keeps all required blueprints, textures, and shaders."
+              )}
             </p>
           </ForgeCard>
 
           <ForgeCard className="flex flex-col gap-[8px]">
             <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Mapa de entrada
+              {t("Mapa de entrada", "Entry map")}
             </h3>
             <ForgeKeyValue label="GameDefaultMap (INI)" value={defaultGameMap} />
             <p className="text-[11px] text-[var(--label-secondary)]">
-              Modo atual:{" "}
+              {t("Modo atual", "Current mode")}:{" "}
               {uc.mapSelectionMode === "selected"
                 ? `-MapsToCook="${uc.selectedMaps.join("+") || "—"}"`
                 : uc.mapSelectionMode}
@@ -730,11 +834,14 @@ export const MapsPickerView: React.FC<{
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     PERFIL LOCAL`}
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
       >
-        <ForgeButton onClick={() => onNavigate("unreal")}>Voltar</ForgeButton>
+        <ForgeButton onClick={() => onNavigate("unreal")}>{t("Voltar", "Back")}</ForgeButton>
         <ForgeButton variant="primary" onClick={() => onNavigate("unreal")}>
-          Aplicar {uc.selectedMaps.length} mapas
+          {t(
+            `Aplicar ${uc.selectedMaps.length} mapas`,
+            `Apply ${uc.selectedMaps.length} maps`
+          )}
         </ForgeButton>
       </ForgeFooterBar>
     </div>
@@ -767,6 +874,7 @@ export const AdvancedUnrealView: React.FC<{
   onSaveAndBack,
   onNavigate,
 }) => {
+  const { t, isEn } = useI18n();
   const [search, setSearch] = useState("");
   const [pakPassInput, setPakPassInput] = useState("");
   const uc = profile.unrealConfig;
@@ -797,56 +905,69 @@ export const AdvancedUnrealView: React.FC<{
   };
 
   const toggles: { key: keyof BuildProfile["unrealConfig"]; label: string; flag: string }[] = [
-    { key: "stepBuild", label: "Etapa -build (Compilar binários)", flag: "-build" },
-    { key: "stepCook", label: "Etapa -cook (Cozinhar assets)", flag: "-cook" },
-    { key: "stepStage", label: "Etapa -stage (Preparar staging)", flag: "-stage" },
-    { key: "stepPackage", label: "Etapa -package (Empacotar)", flag: "-package" },
-    { key: "stepArchive", label: "Etapa -archive (Exportar saída)", flag: "-archive" },
+    { key: "stepBuild", label: t("Etapa -build (Compilar binários)", "Stage -build (Compile binaries)"), flag: "-build" },
+    { key: "stepCook", label: t("Etapa -cook (Cozinhar assets)", "Stage -cook (Cook content)"), flag: "-cook" },
+    { key: "stepStage", label: t("Etapa -stage (Preparar staging)", "Stage -stage (Stage files)"), flag: "-stage" },
+    { key: "stepPackage", label: t("Etapa -package (Empacotar)", "Stage -package (Package build)"), flag: "-package" },
+    { key: "stepArchive", label: t("Etapa -archive (Exportar saída)", "Stage -archive (Archive output)"), flag: "-archive" },
     { key: "fastCook", label: "Fast Cook (-fastcook)", flag: "-fastcook" },
-    { key: "iterativeDeploy", label: "Deploy iterativo (-iterativedeploy)", flag: "-iterativedeploy" },
-    { key: "noCleanStage", label: "Preservar Staging (-NoCleanStage)", flag: "-NoCleanStage" },
-    { key: "makeBinaryConfig", label: "Config binária (-MakeBinaryConfig)", flag: "-MakeBinaryConfig" },
-    { key: "noBootstrapExe", label: "Sem Bootstrap Exe (-NoBootstrapExe)", flag: "-NoBootstrapExe" },
-    { key: "crashReporter", label: "Incluir Crash Reporter (-CrashReporter)", flag: "-CrashReporter" },
-    { key: "separateDebugInfo", label: "Separar DebugInfo (-separatedebuginfo)", flag: "-separatedebuginfo" },
-    { key: "mapFile", label: "Gerar .map File (-mapfile)", flag: "-mapfile" },
-    { key: "skipCookingEditorContent", label: "Pular Editor Content (-SkipCookingEditorContent)", flag: "-SkipCookingEditorContent" },
-    { key: "ignoreCookErrors", label: "Ignorar erros de Cook (-IgnoreCookErrors)", flag: "-IgnoreCookErrors" },
-    { key: "ignoreLightMapErrors", label: "Ignorar erros de Lightmap (-IgnoreLightMapErrors)", flag: "-IgnoreLightMapErrors" },
+    { key: "iterativeDeploy", label: t("Deploy iterativo (-iterativedeploy)", "Iterative deploy (-iterativedeploy)"), flag: "-iterativedeploy" },
+    { key: "noCleanStage", label: t("Preservar Staging (-NoCleanStage)", "Preserve Staging (-NoCleanStage)"), flag: "-NoCleanStage" },
+    { key: "makeBinaryConfig", label: t("Config binária (-MakeBinaryConfig)", "Binary config (-MakeBinaryConfig)"), flag: "-MakeBinaryConfig" },
+    { key: "noBootstrapExe", label: t("Sem Bootstrap Exe (-NoBootstrapExe)", "No Bootstrap Exe (-NoBootstrapExe)"), flag: "-NoBootstrapExe" },
+    { key: "crashReporter", label: t("Incluir Crash Reporter (-CrashReporter)", "Include Crash Reporter (-CrashReporter)"), flag: "-CrashReporter" },
+    { key: "separateDebugInfo", label: t("Separar DebugInfo (-separatedebuginfo)", "Separate DebugInfo (-separatedebuginfo)"), flag: "-separatedebuginfo" },
+    { key: "mapFile", label: t("Gerar .map File (-mapfile)", "Generate .map File (-mapfile)"), flag: "-mapfile" },
+    { key: "skipCookingEditorContent", label: t("Pular Editor Content (-SkipCookingEditorContent)", "Skip Editor Content (-SkipCookingEditorContent)"), flag: "-SkipCookingEditorContent" },
+    { key: "ignoreCookErrors", label: t("Ignorar erros de Cook (-IgnoreCookErrors)", "Ignore Cook Errors (-IgnoreCookErrors)"), flag: "-IgnoreCookErrors" },
+    { key: "ignoreLightMapErrors", label: t("Ignorar erros de Lightmap (-IgnoreLightMapErrors)", "Ignore Lightmap Errors (-IgnoreLightMapErrors)"), flag: "-IgnoreLightMapErrors" },
     { key: "cookPartialGc", label: "Cook Partial GC (-CookPartialGC)", flag: "-CookPartialGC" },
-    { key: "noxge", label: "Desabilitar IncrediBuild (-noxge)", flag: "-noxge" },
-    { key: "unattended", label: "Modo não assistido (-unattended)", flag: "-unattended" },
-    { key: "utf8Output", label: "Logs UTF-8 (-utf8output)", flag: "-utf8output" },
+    { key: "noxge", label: t("Desabilitar IncrediBuild (-noxge)", "Disable IncrediBuild (-noxge)"), flag: "-noxge" },
+    { key: "unattended", label: t("Modo não assistido (-unattended)", "Unattended mode (-unattended)"), flag: "-unattended" },
+    { key: "utf8Output", label: t("Logs UTF-8 (-utf8output)", "UTF-8 output logs (-utf8output)"), flag: "-utf8output" },
   ];
 
   const filteredToggles = useMemo(() => {
     if (!search.trim()) return toggles;
     const q = search.toLowerCase();
     return toggles.filter(
-      (t) => t.label.toLowerCase().includes(q) || t.flag.toLowerCase().includes(q)
+      (item) =>
+        item.label.toLowerCase().includes(q) || item.flag.toLowerCase().includes(q)
     );
-  }, [search]);
+  }, [search, toggles]);
 
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb="WORKSPACE   /   AUTOMAÇÃO AVANÇADA"
-        rightMeta={`${profile.name}     ·     Alterações salvas localmente`}
-        title="O controle que seu projeto precisa."
-        subtitle="Todas as flags do Unreal Automation Tool e UnrealBuildTool com prévia antes de executar."
+        breadcrumb={t(
+          "WORKSPACE   /   AUTOMAÇÃO AVANÇADA",
+          "WORKSPACE   /   ADVANCED AUTOMATION"
+        )}
+        rightMeta={`${profile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
+        title={t(
+          "O controle que seu projeto precisa.",
+          "The precision control your project needs."
+        )}
+        subtitle={t(
+          "Todas as flags do Unreal Automation Tool e UnrealBuildTool com prévia antes de executar.",
+          "Full Unreal Automation Tool and UnrealBuildTool flags with live command preview."
+        )}
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
         <div className="grid grid-cols-1 md:grid-cols-[1fr_280px] gap-[12px]">
-          <ForgeFieldLabel label="Consultar opções da engine">
+          <ForgeFieldLabel label={t("Consultar opções da engine", "Filter engine flags")}>
             <ForgeSearchField
               value={search}
               onChange={setSearch}
-              placeholder="Buscar opção, flag UAT ou descrição…"
+              placeholder={t("Buscar opção, flag UAT ou descrição…", "Search flag, UAT option, or label…")}
             />
           </ForgeFieldLabel>
 
-          <ForgeFieldLabel label="Escopo">
+          <ForgeFieldLabel label={t("Escopo", "Scope")}>
             <ForgeTextField
               readOnly
               value={`${profile.name} · UE ${activeEngine?.version || "auto"}`}
@@ -858,7 +979,7 @@ export const AdvancedUnrealView: React.FC<{
           {/* Toggles card */}
           <ForgeCard className="flex flex-col gap-[10px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Etapas e flags UAT / Cooker
+              {t("Etapas e flags UAT / Cooker", "UAT / Cooker stages and flags")}
             </h2>
 
             <div className="max-h-[300px] overflow-y-auto flex flex-col gap-[8px] pr-[4px]">
@@ -876,7 +997,7 @@ export const AdvancedUnrealView: React.FC<{
           {/* Args & Crypto card */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Argumentos adicionais e segurança
+              {t("Argumentos adicionais e segurança", "Additional arguments and security")}
             </h2>
 
             <ForgeFieldLabel label="Preset i18n (-i18npreset)">
@@ -884,7 +1005,7 @@ export const AdvancedUnrealView: React.FC<{
                 value={uc.i18nPreset}
                 onChange={(e) => patchUc({ i18nPreset: e.target.value })}
               >
-                <option value="">Padrão do projeto</option>
+                <option value="">{t("Padrão do projeto", "Project default")}</option>
                 <option value="English">English</option>
                 <option value="All">All</option>
                 <option value="EFIGS">EFIGS</option>
@@ -892,54 +1013,63 @@ export const AdvancedUnrealView: React.FC<{
               </ForgeSelect>
             </ForgeFieldLabel>
 
-            <ForgeFieldLabel label="Argumentos UBT (-UbtArgs)">
+            <ForgeFieldLabel label={t("Argumentos UBT (-UbtArgs)", "UBT arguments (-UbtArgs)")}>
               <ForgeTextField
                 value={uc.ubtArgs}
                 onChange={(e) => patchUc({ ubtArgs: e.target.value })}
-                placeholder="Ex: -MaxParallelActions=8"
+                placeholder={t("Ex: -MaxParallelActions=8", "e.g. -MaxParallelActions=8")}
               />
             </ForgeFieldLabel>
 
-            <ForgeFieldLabel label="Opções UAT / Build (-AdditionalBuildOptions)">
+            <ForgeFieldLabel label={t("Opções UAT / Build (-AdditionalBuildOptions)", "UAT / Build options (-AdditionalBuildOptions)")}>
               <ForgeTextField
                 value={uc.additionalBuildOptions}
                 onChange={(e) => patchUc({ additionalBuildOptions: e.target.value })}
-                placeholder="Opções extras de Build"
+                placeholder={t("Opções extras de Build", "Extra build flags")}
               />
             </ForgeFieldLabel>
 
-            <ForgeFieldLabel label="Opções do Cooker (-AdditionalCookerOptions)">
+            <ForgeFieldLabel label={t("Opções do Cooker (-AdditionalCookerOptions)", "Cooker options (-AdditionalCookerOptions)")}>
               <ForgeTextField
                 value={uc.additionalCookerOptions}
                 onChange={(e) => patchUc({ additionalCookerOptions: e.target.value })}
-                placeholder="Ex: -CookSinglePackage"
+                placeholder={t("Ex: -CookSinglePackage", "e.g. -CookSinglePackage")}
               />
             </ForgeFieldLabel>
 
-            <ForgeFieldLabel label="Linha de comando do executável (-cmdline)">
+            <ForgeFieldLabel label={t("Linha de comando do executável (-cmdline)", "Executable command line (-cmdline)")}>
               <ForgeTextField
                 value={uc.cmdline}
                 onChange={(e) => patchUc({ cmdline: e.target.value })}
-                placeholder="Ex: -Messaging"
+                placeholder={t("Ex: -Messaging", "e.g. -Messaging")}
               />
             </ForgeFieldLabel>
 
-            <ForgeFieldLabel label="Chave de assinatura .pak (-signpak)">
+            <ForgeFieldLabel label={t("Chave de assinatura .pak (-signpak)", ".pak signing key (-signpak)")}>
               <ForgeTextField
                 value={uc.signPakKeyFile}
                 onChange={(e) => patchUc({ signPakKeyFile: e.target.value })}
-                placeholder="Caminho para CryptoKeys.json"
-                actionLabel="Procurar…"
+                placeholder={t("Caminho para CryptoKeys.json", "Path to CryptoKeys.json")}
+                actionLabel={t("Procurar…", "Browse…")}
                 onAction={() => onPickKeyFile("signPakKeyFile")}
               />
             </ForgeFieldLabel>
 
             <ForgeFieldLabel
-              label="Senha da chave (armazenada apenas localmente no DPAPI)"
+              label={t(
+                "Senha da chave (armazenada apenas localmente no DPAPI)",
+                "Key password (stored locally in DPAPI vault only)"
+              )}
               hint={
                 secretsStatus.hasPakSignPassword
-                  ? "Senha salva com segurança no cofre DPAPI."
-                  : "Opcional — omitida em logs e exportações JSON."
+                  ? t(
+                      "Senha salva com segurança no cofre DPAPI.",
+                      "Password securely saved in DPAPI vault."
+                    )
+                  : t(
+                      "Opcional — omitida em logs e exportações JSON.",
+                      "Optional — omitted from logs and JSON exports."
+                    )
               }
             >
               <ForgeTextField
@@ -947,9 +1077,11 @@ export const AdvancedUnrealView: React.FC<{
                 value={pakPassInput}
                 onChange={(e) => setPakPassInput(e.target.value)}
                 placeholder={
-                  secretsStatus.hasPakSignPassword ? "•••••••• (configurada)" : "Inserir senha…"
+                  secretsStatus.hasPakSignPassword
+                    ? t("•••••••• (configurada)", "•••••••• (configured)")
+                    : t("Inserir senha…", "Enter password…")
                 }
-                actionLabel="Salvar"
+                actionLabel={t("Salvar", "Save")}
                 actionDisabled={!pakPassInput.trim()}
                 onAction={() => {
                   onUpdatePakSignPassword(pakPassInput);
@@ -963,13 +1095,20 @@ export const AdvancedUnrealView: React.FC<{
         {/* Live command preview */}
         <ForgeCard className="flex flex-col gap-[8px]">
           <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-            Prévia para inspeção · comando gerado
+            {t("Prévia para inspeção · comando gerado", "Command preview · generated RunUAT command")}
           </h3>
           <pre className="rounded-[8px] bg-[var(--surface-code)] border border-[var(--divider)] p-[14px] font-mono-code text-[11px] leading-[16px] text-[var(--profile-ink)] whitespace-pre-wrap break-all max-h-[160px] overflow-y-auto">
-            {uatPreviewCmd || "Selecione um projeto e uma engine para visualizar o comando RunUAT.bat."}
+            {uatPreviewCmd ||
+              t(
+                "Selecione um projeto e uma engine para visualizar o comando RunUAT.bat.",
+                "Select a project and engine to preview the generated RunUAT.bat command."
+              )}
           </pre>
           <p className="text-[12px] text-[var(--label-secondary)]">
-            A sintaxe final é gerada para a engine instalada. Senhas e tokens nunca aparecem nesta prévia.
+            {t(
+              "A sintaxe final é gerada para a engine instalada. Senhas e tokens nunca aparecem nesta prévia.",
+              "Final syntax adapts to your installed engine version. Passwords and tokens are never shown here."
+            )}
           </p>
         </ForgeCard>
 
@@ -977,31 +1116,45 @@ export const AdvancedUnrealView: React.FC<{
           <ForgeCallout tone="yellow">
             <div className="flex flex-wrap items-center justify-between gap-[8px]">
               <span>
-                A flag <strong>-SkipCookingEditorContent</strong> está ativada e pode
-                causar erro de Cook (<em>NeverCook</em>) quando Blueprints, Widgets ou
-                plugins (ex.: Landmass) referenciam recursos de{" "}
-                <code>/Engine/Editor*</code>.
+                {isEn ? (
+                  <>
+                    <strong>-SkipCookingEditorContent</strong> is enabled and may cause Cook failures (<em>NeverCook</em>) when Blueprints, Widgets, or plugins (e.g. Landmass) reference <code>/Engine/Editor*</code> assets.
+                  </>
+                ) : (
+                  <>
+                    A flag <strong>-SkipCookingEditorContent</strong> está ativada e pode causar erro de Cook (<em>NeverCook</em>) quando Blueprints, Widgets ou plugins (ex.: Landmass) referenciam recursos de <code>/Engine/Editor*</code>.
+                  </>
+                )}
               </span>
               <ForgeButton onClick={applySteamPreset}>
-                Aplicar preset Steam (corrigir)
+                {t("Aplicar preset Steam (corrigir)", "Apply Steam preset (fix)")}
               </ForgeButton>
             </div>
           </ForgeCallout>
         )}
 
         <ForgeCallout tone="accent">
-          Alterações avançadas afetam apenas este perfil. Restaurar padrões não altera o projeto original nem apaga artefatos.
+          {t(
+            "Alterações avançadas afetam apenas este perfil. Restaurar padrões não altera o projeto original nem apaga artefatos.",
+            "Advanced tweaks apply only to this profile. Resetting defaults never touches your project source or deletes artifacts."
+          )}
         </ForgeCallout>
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     PERFIL LOCAL`}
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
       >
-        <ForgeButton onClick={onResetDefaults}>Restaurar padrões</ForgeButton>
-        <ForgeButton onClick={applySteamPreset}>Preset Steam (Shipping)</ForgeButton>
-        <ForgeButton onClick={() => onNavigate("unreal")}>Voltar ao Unreal</ForgeButton>
+        <ForgeButton onClick={onResetDefaults}>
+          {t("Restaurar padrões", "Reset defaults")}
+        </ForgeButton>
+        <ForgeButton onClick={applySteamPreset}>
+          {t("Preset Steam (Shipping)", "Steam preset (Shipping)")}
+        </ForgeButton>
+        <ForgeButton onClick={() => onNavigate("unreal")}>
+          {t("Voltar ao Unreal", "Back to Unreal")}
+        </ForgeButton>
         <ForgeButton variant="primary" onClick={onSaveAndBack}>
-          Salvar opções
+          {t("Salvar opções", "Save options")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>

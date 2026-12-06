@@ -1,4 +1,5 @@
 import React from "react";
+import { useI18n } from "../i18n";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -58,6 +59,7 @@ export const OnboardingView: React.FC<{
   onImportProfile,
   onCompleteOnboarding,
 }) => {
+  const { t } = useI18n();
   const activeEngine = resolveEngineForProfile(
     profile,
     engines,
@@ -69,20 +71,31 @@ export const OnboardingView: React.FC<{
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb="WORKSPACE   /   PRIMEIRO ACESSO"
-        rightMeta="CONFIGURAÇÃO INICIAL"
-        title="Seu próximo build começa aqui."
-        subtitle="Configure seu ambiente uma vez. Troque de projeto sem recomeçar."
+        breadcrumb={t(
+          "WORKSPACE   /   PRIMEIRO ACESSO",
+          "WORKSPACE   /   FIRST RUN"
+        )}
+        rightMeta={t("CONFIGURAÇÃO INICIAL", "INITIAL SETUP")}
+        title={t(
+          "Seu próximo build começa aqui.",
+          "Your next build starts here."
+        )}
+        subtitle={t(
+          "Configure seu ambiente uma vez. Troque de projeto sem recomeçar.",
+          "Configure your environment once. Switch projects without starting over."
+        )}
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[18px]">
         <div className="flex items-center gap-[10px]">
-          <ForgeStatusBadge tone="accent">01 &nbsp; Projeto</ForgeStatusBadge>
+          <ForgeStatusBadge tone="accent">
+            {t("01 \u00a0 Projeto", "01 \u00a0 Project")}
+          </ForgeStatusBadge>
           <ForgeStatusBadge tone={activeEngine ? "green" : "neutral"}>
-            02 &nbsp; Ambiente
+            {t("02 \u00a0 Ambiente", "02 \u00a0 Environment")}
           </ForgeStatusBadge>
           <ForgeStatusBadge tone={gitStatus?.isGitRepo ? "green" : "neutral"}>
-            03 &nbsp; Integrações
+            {t("03 \u00a0 Integrações", "03 \u00a0 Integrations")}
           </ForgeStatusBadge>
         </div>
 
@@ -90,59 +103,91 @@ export const OnboardingView: React.FC<{
           <ForgeCard className="flex flex-col gap-[14px]">
             <div>
               <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                Um perfil. Todas as configurações.
+                {t(
+                  "Um perfil. Todas as configurações.",
+                  "One profile. Every configuration."
+                )}
               </h2>
               <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] mt-[4px]">
-                O perfil reúne origem, build e distribuição de um projeto.
+                {t(
+                  "O perfil reúne origem, build e distribuição de um projeto.",
+                  "A profile brings together source control, build, and distribution for a project."
+                )}
               </p>
             </div>
 
-            <ForgeFieldLabel label="Nome do perfil">
+            <ForgeFieldLabel label={t("Nome do perfil", "Profile name")}>
               <ForgeTextField
                 value={profile.name}
                 onChange={(e) =>
                   onChangeProfile({ ...profile, name: e.target.value })
                 }
-                placeholder="Ex: Orbit / Windows"
+                placeholder={t("Ex: MeuJogo / Windows", "e.g. MyGame / Windows")}
               />
             </ForgeFieldLabel>
 
             <ForgeFieldLabel
-              label="Arquivo do projeto (.uproject)"
-              hint="O projeto precisa estar disponível localmente."
+              label={t("Arquivo do projeto (.uproject)", "Project file (.uproject)")}
+              hint={t(
+                "O projeto precisa estar disponível localmente.",
+                "The project must be available locally on disk."
+              )}
             >
               <ForgeTextField
                 value={profile.uprojectPath}
                 onChange={(e) =>
                   onChangeProfile({ ...profile, uprojectPath: e.target.value })
                 }
-                placeholder="D:\Projects\MeuJogo\MeuJogo.uproject"
-                actionLabel="Procurar…"
+                placeholder={t(
+                  "D:\\Projects\\MeuJogo\\MeuJogo.uproject",
+                  "D:\\Projects\\MyGame\\MyGame.uproject"
+                )}
+                actionLabel={t("Procurar…", "Browse…")}
                 onAction={onBrowseUproject}
               />
             </ForgeFieldLabel>
 
             <ForgeFieldLabel
-              label="Pasta da engine"
+              label={t("Pasta da engine", "Engine folder")}
               hint={
                 activeEngine
-                  ? `Associação: UE ${
-                      inspection?.engineAssociation || "—"
-                    } · Versão local detectada: ${activeEngine.version}`
-                  : "Clique em Detectar instalações ou adicione nas Configurações."
+                  ? t(
+                      `Associação: UE ${
+                        inspection?.engineAssociation || "—"
+                      } · Versão local detectada: ${activeEngine.version}`,
+                      `Association: UE ${
+                        inspection?.engineAssociation || "—"
+                      } · Detected local version: ${activeEngine.version}`
+                    )
+                  : t(
+                      "Clique em Detectar instalações ou adicione nas Configurações.",
+                      "Click Detect installations or add it in Settings."
+                    )
               }
             >
               <ForgeTextField
                 value={activeEngine?.installDir || profile.engineIdOverride || ""}
                 readOnly
-                placeholder="Nenhuma Unreal Engine detectada"
-                actionLabel={busy ? "Detectando…" : "Detectar instalações"}
+                placeholder={t(
+                  "Nenhuma Unreal Engine detectada",
+                  "No Unreal Engine detected"
+                )}
+                actionLabel={
+                  busy
+                    ? t("Detectando…", "Detecting…")
+                    : t("Detectar instalações", "Detect installations")
+                }
                 actionDisabled={busy}
                 onAction={onRescanEnv}
               />
             </ForgeFieldLabel>
 
-            <ForgeFieldLabel label="Repositório GitHub (detectado pelo Git local)">
+            <ForgeFieldLabel
+              label={t(
+                "Repositório GitHub (detectado pelo Git local)",
+                "GitHub repository (detected from local Git)"
+              )}
+            >
               <ForgeTextField
                 value={
                   gitStatus?.githubOwnerRepo
@@ -150,71 +195,93 @@ export const OnboardingView: React.FC<{
                     : gitStatus?.remoteUrl || ""
                 }
                 readOnly
-                placeholder="Será detectado automaticamente ao selecionar o .uproject"
+                placeholder={t(
+                  "Será detectado automaticamente ao selecionar o .uproject",
+                  "Will be detected automatically after selecting .uproject"
+                )}
               />
             </ForgeFieldLabel>
           </ForgeCard>
 
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Seu computador, seu controle.
+              {t("Seu computador, seu controle.", "Your machine, your control.")}
             </h2>
             <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-              O aplicativo executará as ferramentas instaladas na sua máquina.
+              {t(
+                "O aplicativo executará as ferramentas instaladas na sua máquina.",
+                "The app runs the tools already installed on your workstation."
+              )}
             </p>
 
             <div className="flex flex-col gap-[10px] py-[4px]">
               <ForgeKeyValue
                 label="Engine"
-                value={activeEngine ? `UE ${activeEngine.version}` : "Não detectada"}
+                value={
+                  activeEngine
+                    ? `UE ${activeEngine.version}`
+                    : t("Não detectada", "Not detected")
+                }
               />
               <ForgeKeyValue
-                label="Projeto"
-                value={inspection?.displayName || "Aguardando .uproject"}
+                label={t("Projeto", "Project")}
+                value={
+                  inspection?.displayName ||
+                  t("Aguardando .uproject", "Waiting for .uproject")
+                }
               />
               <ForgeKeyValue
-                label="SDK de plataforma"
+                label={t("SDK de plataforma", "Platform SDK")}
                 value="Windows SDK"
               />
               <ForgeKeyValue
-                label="IDE preferida"
-                value={preferredIde?.name || "Detecção automática"}
+                label={t("IDE preferida", "Preferred IDE")}
+                value={preferredIde?.name || t("Detecção automática", "Auto detect")}
               />
             </div>
 
             <div>
               <ForgeStatusBadge tone={activeEngine ? "green" : "neutral"}>
-                {activeEngine ? "Ambiente detectado localmente" : "Aguardando inspeção"}
+                {activeEngine
+                  ? t("Ambiente detectado localmente", "Environment detected locally")
+                  : t("Aguardando inspeção", "Waiting for inspection")}
               </ForgeStatusBadge>
             </div>
 
             <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-              Perfis, histórico e rascunhos persistem localmente. Credenciais ficam
-              protegidas no cofre DPAPI do Windows e nunca acompanham o JSON.
+              {t(
+                "Perfis, histórico e rascunhos persistem localmente. Credenciais ficam protegidas no cofre DPAPI do Windows e nunca acompanham o JSON.",
+                "Profiles, history, and drafts are saved locally. Credentials stay encrypted in Windows DPAPI and are never included in JSON exports."
+              )}
             </p>
 
             <div className="pt-[2px]">
               <ForgeButton onClick={onImportProfile}>
-                Importar perfil JSON
+                {t("Importar perfil JSON", "Import JSON profile")}
               </ForgeButton>
             </div>
           </ForgeCard>
         </div>
 
         <ForgeCallout tone="accent">
-          SDK Steam é opcional no primeiro acesso. Você pode configurar a distribuição depois.
+          {t(
+            "SDK Steam é opcional no primeiro acesso. Você pode configurar a distribuição depois.",
+            "Steam SDK is optional during initial setup. You can configure Steam distribution later."
+          )}
         </ForgeCallout>
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${(profile.name || "NOVO PERFIL").toUpperCase()}     ·     PERFIL LOCAL`}
+        leftMeta={`${(
+          profile.name || t("NOVO PERFIL", "NEW PROFILE")
+        ).toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
       >
         <ForgeButton
           variant="primary"
           disabled={!profile.uprojectPath.trim()}
           onClick={onCompleteOnboarding}
         >
-          Criar perfil e continuar
+          {t("Criar perfil e continuar", "Create profile and continue")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>
@@ -252,6 +319,7 @@ export const OverviewView: React.FC<{
   onSelectBuildDetails,
   onOpenReviewWithScope,
 }) => {
+  const { t, lang } = useI18n();
   const activeEngine = resolveEngineForProfile(
     profile,
     engines,
@@ -273,10 +341,19 @@ export const OverviewView: React.FC<{
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb="WORKSPACE   /   VISÃO GERAL"
-        rightMeta={`${profile.name}     ·     Alterações salvas localmente`}
-        title="Seu centro de entrega."
-        subtitle="Um perfil configurado executa o pipeline completo sem abrir editores ou linhas de comando."
+        breadcrumb={t(
+          "WORKSPACE   /   VISÃO GERAL",
+          "WORKSPACE   /   OVERVIEW"
+        )}
+        rightMeta={`${profile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
+        title={t("Seu centro de entrega.", "Your release hub.")}
+        subtitle={t(
+          "Um perfil configurado executa o pipeline completo sem abrir editores ou linhas de comando.",
+          "A configured profile runs the full pipeline without opening editors or command prompts."
+        )}
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
@@ -285,7 +362,7 @@ export const OverviewView: React.FC<{
           <div className="flex items-start justify-between gap-[12px]">
             <div className="flex flex-col gap-[4px] min-w-0">
               <span className="text-[10px] leading-[13px] text-[var(--profile-ink)] uppercase tracking-[0.04em]">
-                PROJETO ATIVO
+                {t("PROJETO ATIVO", "ACTIVE PROJECT")}
               </span>
               <h2 className="text-[17px] leading-[22px] font-semibold text-[var(--label-primary)] truncate">
                 {profile.name}
@@ -293,10 +370,10 @@ export const OverviewView: React.FC<{
             </div>
             <ForgeStatusBadge tone={isRunning ? "cyan" : inspection ? "green" : "yellow"}>
               {isRunning
-                ? "Pipeline em execução"
+                ? t("Pipeline em execução", "Pipeline running")
                 : inspection
-                ? "Pronto para iniciar"
-                : "Selecione um .uproject"}
+                ? t("Pronto para iniciar", "Ready to run")
+                : t("Selecione um .uproject", "Select a .uproject")}
             </ForgeStatusBadge>
           </div>
 
@@ -306,7 +383,7 @@ export const OverviewView: React.FC<{
             {profile.unrealConfig.platform} {profile.unrealConfig.configuration} &nbsp;·&nbsp;{" "}
             {profile.steamConfig.appId
               ? `Steam App ${profile.steamConfig.appId}`
-              : "Steam opcional"}
+              : t("Steam opcional", "Steam optional")}
           </p>
 
           <div className="flex flex-wrap items-center gap-[8px] pt-[2px]">
@@ -314,7 +391,7 @@ export const OverviewView: React.FC<{
               disabled={!profile.uprojectPath || !activeEngine}
               onClick={onOpenUnrealEditor}
             >
-              Abrir na Unreal
+              {t("Abrir na Unreal", "Open in Unreal")}
             </ForgeButton>
 
             {preferredIde ? (
@@ -322,11 +399,12 @@ export const OverviewView: React.FC<{
                 disabled={!profile.uprojectPath}
                 onClick={() => onOpenIde(preferredIde.id)}
               >
-                Abrir no {preferredIde.name.replace("JetBrains ", "")}
+                {t("Abrir no", "Open in")}{" "}
+                {preferredIde.name.replace("JetBrains ", "")}
               </ForgeButton>
             ) : (
               <ForgeButton onClick={() => onNavigate("settings")}>
-                Configurar IDE
+                {t("Configurar IDE", "Configure IDE")}
               </ForgeButton>
             )}
 
@@ -335,18 +413,18 @@ export const OverviewView: React.FC<{
               onClick={() => onRunPipelineMode("compile_cpp")}
               title={
                 inspection?.hasCppSource
-                  ? "Compilar target C++ via Build.bat"
-                  : "Projeto sem pasta Source/ C++"
+                  ? t("Compilar target C++ via Build.bat", "Compile C++ target via Build.bat")
+                  : t("Projeto sem pasta Source/ C++", "Project has no C++ Source/ folder")
               }
             >
-              Compilar C++
+              {t("Compilar C++", "Compile C++")}
             </ForgeButton>
 
             <ForgeButton
               disabled={isRunning || !profile.uprojectPath}
               onClick={() => onRunPipelineMode("generate_project_files")}
             >
-              Gerar arquivos de projeto
+              {t("Gerar arquivos de projeto", "Generate project files")}
             </ForgeButton>
           </div>
         </ForgeCard>
@@ -355,21 +433,24 @@ export const OverviewView: React.FC<{
         <div className="grid grid-cols-3 gap-[12px]">
           <ForgeCard className="flex flex-col gap-[8px]">
             <span className="text-[10px] leading-[13px] text-[var(--label-secondary)] uppercase">
-              ÚLTIMA BUILD
+              {t("ÚLTIMA BUILD", "LATEST BUILD")}
             </span>
             <p className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
               {latestBuild ? `#${latestBuild.buildNumber}` : `#${profile.versionConfig.buildNumber}`}
             </p>
             <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] truncate">
               {latestBuild
-                ? `${latestBuild.version} · ${formatRelativePtBr(latestBuild.finishedAt)}`
-                : `Próxima: ${versionStr} · sem histórico`}
+                ? `${latestBuild.version} · ${formatRelativePtBr(latestBuild.finishedAt, lang)}`
+                : t(
+                    `Próxima: ${versionStr} · sem histórico`,
+                    `Next: ${versionStr} · no history`
+                  )}
             </p>
           </ForgeCard>
 
           <ForgeCard className="flex flex-col gap-[8px]">
             <span className="text-[10px] leading-[13px] text-[var(--label-secondary)] uppercase">
-              STATUS
+              {t("STATUS", "STATUS")}
             </span>
             <p
               className={`text-[22px] leading-[26px] font-bold ${
@@ -382,34 +463,41 @@ export const OverviewView: React.FC<{
             >
               {latestBuild
                 ? latestBuild.status === "success"
-                  ? "Concluída"
+                  ? t("Concluída", "Completed")
                   : latestBuild.status === "failed"
-                  ? "Falhou"
-                  : "Cancelada"
-                : "Configurado"}
+                  ? t("Falhou", "Failed")
+                  : t("Cancelada", "Cancelled")
+                : t("Configurado", "Configured")}
             </p>
             <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] truncate">
               {latestBuild
-                ? `${latestBuild.steamUploaded ? "Build e upload" : "Build local"} · ${
-                    latestBuild.steamBranch || latestBuild.gitBranch
-                  }`
-                : `Pronto para v${versionStr}`}
+                ? `${
+                    latestBuild.steamUploaded
+                      ? t("Build e upload", "Build & upload")
+                      : t("Build local", "Local build")
+                  } · ${latestBuild.steamBranch || latestBuild.gitBranch}`
+                : t(`Pronto para v${versionStr}`, `Ready for v${versionStr}`)}
             </p>
           </ForgeCard>
 
           <ForgeCard className="flex flex-col gap-[8px]">
             <span className="text-[10px] leading-[13px] text-[var(--label-secondary)] uppercase">
-              ARMAZENAMENTO
+              {t("ARMAZENAMENTO", "STORAGE")}
             </span>
             <p className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
-              {diskInfo ? formatBytes(diskInfo.trackedBuildsBytes) : "—"}
+              {diskInfo ? formatBytes(diskInfo.trackedBuildsBytes, lang) : "—"}
             </p>
             <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] truncate">
               {diskInfo
-                ? `${localBuildsCount} ${
-                    localBuildsCount === 1 ? "build local" : "builds locais"
-                  } · ${formatBytes(diskInfo.freeBytes)} livres`
-                : "Calculando espaço do volume…"}
+                ? t(
+                    `${localBuildsCount} ${
+                      localBuildsCount === 1 ? "build local" : "builds locais"
+                    } · ${formatBytes(diskInfo.freeBytes, lang)} livres`,
+                    `${localBuildsCount} local ${
+                      localBuildsCount === 1 ? "build" : "builds"
+                    } · ${formatBytes(diskInfo.freeBytes, lang)} free`
+                  )
+                : t("Calculando espaço do volume…", "Calculating drive space…")}
             </p>
           </ForgeCard>
         </div>
@@ -419,10 +507,13 @@ export const OverviewView: React.FC<{
           <ForgeCard className="flex flex-col gap-[10px] justify-between">
             <div className="flex flex-col gap-[8px]">
               <span className="text-[11px] leading-[14px] font-semibold text-[var(--profile-ink)]">
-                01 / ORIGEM
+                {t("01 / ORIGEM", "01 / SOURCE")}
               </span>
               <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-                Atualize o repositório sem gerar uma build.
+                {t(
+                  "Atualize o repositório sem gerar uma build.",
+                  "Update the repository without compiling a build."
+                )}
               </p>
             </div>
             <div>
@@ -430,7 +521,7 @@ export const OverviewView: React.FC<{
                 disabled={isRunning || !gitStatus?.isGitRepo}
                 onClick={() => onRunPipelineMode("git_only")}
               >
-                Sincronizar GitHub
+                {t("Sincronizar GitHub", "Sync GitHub")}
               </ForgeButton>
             </div>
           </ForgeCard>
@@ -441,7 +532,10 @@ export const OverviewView: React.FC<{
                 02 / BUILD
               </span>
               <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-                Use o commit selecionado, sem enviar à Steam.
+                {t(
+                  "Use o commit selecionado, sem enviar à Steam.",
+                  "Build the selected commit without uploading to Steam."
+                )}
               </p>
             </div>
             <div>
@@ -449,7 +543,7 @@ export const OverviewView: React.FC<{
                 disabled={!profile.uprojectPath}
                 onClick={() => onOpenReviewWithScope("build")}
               >
-                Somente gerar build
+                {t("Somente gerar build", "Build only")}
               </ForgeButton>
             </div>
           </ForgeCard>
@@ -457,17 +551,20 @@ export const OverviewView: React.FC<{
           <ForgeCard className="flex flex-col gap-[10px] justify-between">
             <div className="flex flex-col gap-[8px]">
               <span className="text-[11px] leading-[14px] font-semibold text-[var(--profile-ink)]">
-                03 / DISTRIBUIÇÃO
+                {t("03 / DISTRIBUIÇÃO", "03 / DISTRIBUTION")}
               </span>
               <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-                Envie um artefato existente, sem recompilar.
+                {t(
+                  "Envie um artefato existente, sem recompilar.",
+                  "Upload an existing build artifact without recompiling."
+                )}
               </p>
             </div>
             <div>
               <ForgeButton
                 onClick={() => onOpenReviewWithScope("upload")}
               >
-                Somente enviar à Steam
+                {t("Somente enviar à Steam", "Upload to Steam only")}
               </ForgeButton>
             </div>
           </ForgeCard>
@@ -476,14 +573,14 @@ export const OverviewView: React.FC<{
         {/* Recent Activity */}
         <div className="flex items-center justify-between pt-[4px]">
           <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-            Última atividade
+            {t("Última atividade", "Recent activity")}
           </h3>
           <button
             type="button"
             onClick={() => onNavigate("history")}
             className="text-[12px] leading-[15px] font-semibold text-[var(--profile-ink)] hover:underline cursor-pointer"
           >
-            Ver histórico completo →
+            {t("Ver histórico completo →", "View full history →")}
           </button>
         </div>
 
@@ -505,10 +602,10 @@ export const OverviewView: React.FC<{
                     }
                   >
                     {latestBuild.status === "success"
-                      ? "Concluída"
+                      ? t("Concluída", "Completed")
                       : latestBuild.status === "failed"
-                      ? "Falhou"
-                      : "Cancelada"}
+                      ? t("Falhou", "Failed")
+                      : t("Cancelada", "Cancelled")}
                   </ForgeStatusBadge>
                 </div>
                 <p className="text-[12px] text-[var(--label-secondary)] truncate">
@@ -518,16 +615,19 @@ export const OverviewView: React.FC<{
                 </p>
               </div>
               <ForgeButton onClick={() => onSelectBuildDetails(latestBuild)}>
-                Abrir detalhes
+                {t("Abrir detalhes", "Open details")}
               </ForgeButton>
             </>
           ) : (
             <div className="flex items-center justify-between w-full">
               <p className="text-[12px] text-[var(--label-secondary)]">
-                Nenhuma execução registrada para este perfil ainda.
+                {t(
+                  "Nenhuma execução registrada para este perfil ainda.",
+                  "No runs recorded for this profile yet."
+                )}
               </p>
               <ForgeButton onClick={() => onNavigate("source")}>
-                Configurar origem
+                {t("Configurar origem", "Configure source")}
               </ForgeButton>
             </div>
           )}
@@ -535,10 +635,10 @@ export const OverviewView: React.FC<{
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     PERFIL LOCAL`}
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
       >
         <ForgeButton onClick={() => onNavigate("source")}>
-          Editar perfil
+          {t("Editar perfil", "Edit profile")}
         </ForgeButton>
         <ForgeButton
           variant="primary"
@@ -546,7 +646,9 @@ export const OverviewView: React.FC<{
             isRunning ? onNavigate("run") : onOpenReviewWithScope("full")
           }
         >
-          {isRunning ? "Ver execução em andamento" : "Executar pipeline…"}
+          {isRunning
+            ? t("Ver execução em andamento", "View running pipeline")
+            : t("Executar pipeline…", "Run pipeline…")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>

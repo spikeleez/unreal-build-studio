@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from "react";
+import { useI18n } from "../i18n";
 import type {
   ArtifactCleanupResult,
   BuildHistoryEntry,
@@ -40,6 +41,7 @@ export const CleanupConfirmModal: React.FC<{
   latestSuccessfulId,
   onCleaned,
 }) => {
+  const { t, lang } = useI18n();
   const items = diskInfo?.items ?? [];
   const removableItems = useMemo(
     () => items.filter((it) => !it.pinned && it.historyId !== latestSuccessfulId),
@@ -89,29 +91,37 @@ export const CleanupConfirmModal: React.FC<{
   return (
     <ForgeModal open={open} onClose={onClose} maxWidth="max-w-[560px]">
       <span className="text-[10px] leading-[13px] text-[var(--profile-ink)] uppercase">
-        ARMAZENAMENTO / {profileName.toUpperCase()}
+        {t("ARMAZENAMENTO", "STORAGE")} / {profileName.toUpperCase()}
       </span>
       <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
-        Liberar {formatBytes(totalToFree)} de espaço?
+        {t(
+          `Liberar ${formatBytes(totalToFree, lang)} de espaço?`,
+          `Free ${formatBytes(totalToFree, lang)} of disk space?`
+        )}
       </h2>
       <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-        A limpeza remove somente os artefatos locais selecionados (pastas e ZIPs).
-        Esta ação não pode ser desfeita.
+        {t(
+          "A limpeza remove somente os artefatos locais selecionados (pastas e ZIPs). Esta ação não pode ser desfeita.",
+          "Cleanup removes only the selected local artifacts (folders and ZIP files). This action cannot be undone."
+        )}
       </p>
 
       <ForgeCard className="flex flex-col gap-[10px] max-h-[240px] overflow-y-auto">
         {items.length === 0 && (
           <p className="text-[12px] text-[var(--label-secondary)]">
-            Nenhuma pasta de build encontrada no disco para este volume.
+            {t(
+              "Nenhuma pasta de build encontrada no disco para este volume.",
+              "No build folders found on disk for this drive."
+            )}
           </p>
         )}
 
         {items.map((it) => {
           const isProtected = it.pinned || it.historyId === latestSuccessfulId;
           const badgeText = it.pinned
-            ? "Fixada"
+            ? t("Fixada", "Pinned")
             : it.historyId === latestSuccessfulId
-            ? "Em uso"
+            ? t("Em uso", "In use")
             : null;
           const isChecked = selectedIds.includes(it.historyId);
 
@@ -133,7 +143,7 @@ export const CleanupConfirmModal: React.FC<{
                 />
               )}
               <span className="font-semibold text-[var(--label-primary)] shrink-0">
-                {isProtected ? "Preservada" : formatBytes(it.sizeBytes)}
+                {isProtected ? t("Preservada", "Preserved") : formatBytes(it.sizeBytes, lang)}
               </span>
             </div>
           );
@@ -141,31 +151,42 @@ export const CleanupConfirmModal: React.FC<{
       </ForgeCard>
 
       <ForgeCallout tone="accent">
-        O histórico, os logs e as builds enviadas à Steam não serão removidos.
+        {t(
+          "O histórico, os logs e as builds enviadas à Steam não serão removidos.",
+          "Build history, logs, and builds already uploaded to Steam will not be removed."
+        )}
       </ForgeCallout>
 
       {removableItems.length > 0 && (
         <ForgeCheckbox
           checked={understood}
           onChange={setUnderstood}
-          label="Entendo que as pastas e os ZIPs selecionados serão excluídos definitivamente."
+          label={t(
+            "Entendo que as pastas e os ZIPs selecionados serão excluídos definitivamente.",
+            "I understand that the selected folders and ZIP files will be permanently deleted."
+          )}
         />
       )}
 
       {error && <ForgeCallout tone="red">{error}</ForgeCallout>}
 
       <div className="flex items-center justify-end gap-[10px] pt-[4px]">
-        <ForgeButton onClick={onClose}>Manter arquivos</ForgeButton>
+        <ForgeButton onClick={onClose}>{t("Manter arquivos", "Keep files")}</ForgeButton>
         <ForgeButton
           variant="danger"
           disabled={cleaning || selectedIds.length === 0 || !understood}
           onClick={() => void handleConfirm()}
         >
           {cleaning
-            ? "Excluindo…"
-            : `Excluir ${selectedIds.length} ${
-                selectedIds.length === 1 ? "build local" : "builds locais"
-              }`}
+            ? t("Excluindo…", "Deleting…")
+            : t(
+                `Excluir ${selectedIds.length} ${
+                  selectedIds.length === 1 ? "build local" : "builds locais"
+                }`,
+                `Delete ${selectedIds.length} local ${
+                  selectedIds.length === 1 ? "build" : "builds"
+                }`
+              )}
         </ForgeButton>
       </div>
     </ForgeModal>
@@ -199,6 +220,7 @@ export const OutputDiskView: React.FC<{
   onOpenCleanupModal,
   onNavigate,
 }) => {
+  const { t, lang } = useI18n();
   const oc = profile.outputConfig;
   const uc = profile.unrealConfig;
 
@@ -223,33 +245,45 @@ export const OutputDiskView: React.FC<{
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb="WORKSPACE   /   SAÍDA E ARMAZENAMENTO"
-        rightMeta={`${profile.name}     ·     Alterações salvas localmente`}
-        title="Espaço para a próxima entrega."
-        subtitle="Defina onde salvar, o que preservar e quando compactar."
+        breadcrumb={t(
+          "WORKSPACE   /   SAÍDA E ARMAZENAMENTO",
+          "WORKSPACE   /   OUTPUT & STORAGE"
+        )}
+        rightMeta={`${profile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
+        title={t(
+          "Espaço para a próxima entrega.",
+          "Room for your next release."
+        )}
+        subtitle={t(
+          "Defina onde salvar, o que preservar e quando compactar.",
+          "Configure output paths, retention policy, and optional ZIP packaging."
+        )}
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
-          {/* Card 1: Onde sua build vai morar */}
+          {/* Card 1 */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Onde sua build vai morar
+              {t("Onde sua build vai morar", "Where your build will live")}
             </h2>
 
-            <ForgeFieldLabel label="Pasta de saída">
+            <ForgeFieldLabel label={t("Pasta de saída", "Output directory")}>
               <ForgeTextField
                 value={oc.outputRootDir}
                 onChange={(e) => patchOc({ outputRootDir: e.target.value })}
-                placeholder="D:\Builds\MeuJogo"
-                actionLabel="Procurar…"
+                placeholder={t("D:\\Builds\\MeuJogo", "D:\\Builds\\MyGame")}
+                actionLabel={t("Procurar…", "Browse…")}
                 onAction={onPickOutputRoot}
               />
             </ForgeFieldLabel>
 
             <ForgeFieldLabel
-              label="Nome da pasta (padrão)"
-              hint={`Prévia: ${previewOutDir || "—"}`}
+              label={t("Nome da pasta (padrão)", "Folder pattern")}
+              hint={`${t("Prévia", "Preview")}: ${previewOutDir || "—"}`}
             >
               <ForgeTextField
                 value={oc.folderNamePattern}
@@ -258,7 +292,7 @@ export const OutputDiskView: React.FC<{
               />
             </ForgeFieldLabel>
 
-            <ForgeFieldLabel label="Tokens disponíveis">
+            <ForgeFieldLabel label={t("Tokens disponíveis", "Available tokens")}>
               <div className="flex flex-wrap gap-[6px]">
                 {[
                   "{ProjectName}",
@@ -284,7 +318,7 @@ export const OutputDiskView: React.FC<{
               </div>
             </ForgeFieldLabel>
 
-            <ForgeFieldLabel label="Cook incremental">
+            <ForgeFieldLabel label={t("Cook incremental", "Incremental cook")}>
               <ForgeSelect
                 value={uc.incrementalCook ? "inc" : "clean"}
                 onChange={(e) =>
@@ -292,35 +326,56 @@ export const OutputDiskView: React.FC<{
                 }
               >
                 <option value="inc">
-                  Ativado · Reutilizar intermediários compatíveis
+                  {t(
+                    "Ativado · Reutilizar intermediários compatíveis",
+                    "Enabled · Reuse compatible intermediate files"
+                  )}
                 </option>
-                <option value="clean">Desativado · Cook completo a cada execução</option>
+                <option value="clean">
+                  {t(
+                    "Desativado · Cook completo a cada execução",
+                    "Disabled · Clean cook every run"
+                  )}
+                </option>
               </ForgeSelect>
             </ForgeFieldLabel>
           </ForgeCard>
 
-          {/* Card 2: Política de armazenamento */}
+          {/* Card 2 */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Mantenha o espaço sob controle
+              {t("Mantenha o espaço sob controle", "Keep disk usage under control")}
             </h2>
 
             <div className="flex flex-col gap-[8px] py-[2px]">
               <ForgeKeyValue
-                label="Usado pelas builds rastreadas"
-                value={diskInfo ? formatBytes(diskInfo.trackedBuildsBytes) : "Calculando…"}
+                label={t("Usado pelas builds rastreadas", "Used by tracked builds")}
+                value={
+                  diskInfo
+                    ? formatBytes(diskInfo.trackedBuildsBytes, lang)
+                    : t("Calculando…", "Calculating…")
+                }
               />
               <ForgeKeyValue
-                label="Espaço livre no volume"
-                value={diskInfo ? formatBytes(diskInfo.freeBytes) : "Calculando…"}
+                label={t("Espaço livre no volume", "Free space on drive")}
+                value={
+                  diskInfo
+                    ? formatBytes(diskInfo.freeBytes, lang)
+                    : t("Calculando…", "Calculating…")
+                }
               />
               <ForgeKeyValue
-                label="Builds encontradas em disco"
-                value={`${diskInfo?.items.length ?? 0} pasta(s)`}
+                label={t("Builds encontradas em disco", "Builds found on disk")}
+                value={t(
+                  `${diskInfo?.items.length ?? 0} pasta(s)`,
+                  `${diskInfo?.items.length ?? 0} folder(s)`
+                )}
               />
             </div>
 
-            <ForgeFieldLabel label="Retenção automática após sucesso">
+            <ForgeFieldLabel
+              label={t("Retenção automática após sucesso", "Auto retention after success")}
+            >
               <ForgeSelect
                 value={oc.retentionPolicy}
                 onChange={(e) =>
@@ -329,16 +384,25 @@ export const OutputDiskView: React.FC<{
                   })
                 }
               >
-                <option value="keep_last_n">Manter as últimas N builds locais</option>
-                <option value="replace_previous">
-                  Substituir build anterior (economia máxima)
+                <option value="keep_last_n">
+                  {t("Manter as últimas N builds locais", "Keep the last N local builds")}
                 </option>
-                <option value="keep_all">Manter todas as builds</option>
+                <option value="replace_previous">
+                  {t(
+                    "Substituir build anterior (economia máxima)",
+                    "Replace previous build (maximum space saving)"
+                  )}
+                </option>
+                <option value="keep_all">
+                  {t("Manter todas as builds", "Keep all builds")}
+                </option>
               </ForgeSelect>
             </ForgeFieldLabel>
 
             {oc.retentionPolicy === "keep_last_n" && (
-              <ForgeFieldLabel label="Quantidade máxima de builds mantidas">
+              <ForgeFieldLabel
+                label={t("Quantidade máxima de builds mantidas", "Max builds to keep")}
+              >
                 <ForgeTextField
                   type="number"
                   min={1}
@@ -352,20 +416,22 @@ export const OutputDiskView: React.FC<{
             )}
 
             <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-              Builds fixadas no histórico e a última build válida são preservadas
-              contra exclusão automática.
+              {t(
+                "Builds fixadas no histórico e a última build válida são preservadas contra exclusão automática.",
+                "Builds pinned in history and the latest valid build are always protected from auto-cleanup."
+              )}
             </p>
           </ForgeCard>
 
-          {/* Card 3: Compactar ao concluir */}
+          {/* Card 3 */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Compactar ao concluir
+              {t("Compactar ao concluir", "Compress after build")}
             </h2>
 
             <div className="flex items-center justify-between">
               <span className="text-[12px] text-[var(--label-secondary)]">
-                Gerar arquivo .zip automaticamente
+                {t("Gerar arquivo .zip automaticamente", "Automatically create .zip archive")}
               </span>
               <ForgeSwitch
                 checked={oc.createZip}
@@ -373,7 +439,7 @@ export const OutputDiskView: React.FC<{
               />
             </div>
 
-            <ForgeFieldLabel label="Nome do arquivo .zip">
+            <ForgeFieldLabel label={t("Nome do arquivo .zip", ".zip filename pattern")}>
               <ForgeTextField
                 value={oc.zipNamePattern}
                 onChange={(e) => patchOc({ zipNamePattern: e.target.value })}
@@ -382,77 +448,105 @@ export const OutputDiskView: React.FC<{
             </ForgeFieldLabel>
 
             <ForgeFieldLabel
-              label="Destino do .zip (vazio = mesma pasta raiz)"
-              hint={previewZipPath ? `Prévia ZIP: ${previewZipPath}` : undefined}
+              label={t(
+                "Destino do .zip (vazio = mesma pasta raiz)",
+                ".zip destination (empty = same output root)"
+              )}
+              hint={
+                previewZipPath
+                  ? `${t("Prévia ZIP", "ZIP preview")}: ${previewZipPath}`
+                  : undefined
+              }
             >
               <ForgeTextField
                 value={oc.zipOutputDir}
                 onChange={(e) => patchOc({ zipOutputDir: e.target.value })}
-                placeholder="Mesma pasta de saída"
-                actionLabel="Procurar…"
+                placeholder={t("Mesma pasta de saída", "Same output directory")}
+                actionLabel={t("Procurar…", "Browse…")}
                 onAction={onPickZipDir}
               />
             </ForgeFieldLabel>
 
-            <ForgeKeyValue label="Pasta original" value="Sempre preservada" />
+            <ForgeKeyValue
+              label={t("Pasta original", "Original folder")}
+              value={t("Sempre preservada", "Always preserved")}
+            />
 
             <div className="flex items-center gap-[8px]">
               <ForgeButton
                 disabled={isRunning || !previewOutDir}
                 onClick={onRunZipOnly}
               >
-                Compactar pasta existente agora
+                {t("Compactar pasta existente agora", "Zip existing folder now")}
               </ForgeButton>
             </div>
           </ForgeCard>
 
-          {/* Card 4: Prévia de limpeza */}
+          {/* Card 4 */}
           <ForgeCard className="flex flex-col gap-[12px] justify-between">
             <div className="flex flex-col gap-[10px]">
               <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                Limpeza e armazenamento local
+                {t("Limpeza e armazenamento local", "Cleanup and local storage")}
               </h2>
               <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
                 {removableCount > 0
-                  ? `${removableCount} ${
-                      removableCount === 1
-                        ? "pasta antiga disponível"
-                        : "pastas antigas disponíveis"
-                    } para revisão e limpeza manual. Histórico e logs serão sempre mantidos.`
-                  : "Nenhuma build descartável acumulada no momento."}
+                  ? t(
+                      `${removableCount} ${
+                        removableCount === 1
+                          ? "pasta antiga disponível"
+                          : "pastas antigas disponíveis"
+                      } para revisão e limpeza manual. Histórico e logs serão sempre mantidos.`,
+                      `${removableCount} older ${
+                        removableCount === 1 ? "folder available" : "folders available"
+                      } for manual review and cleanup. History and logs are always kept.`
+                    )
+                  : t(
+                      "Nenhuma build descartável acumulada no momento.",
+                      "No disposable local builds accumulated right now."
+                    )}
               </p>
-              <ForgeStatusBadge tone={diskInfo && diskInfo.freeBytes < 50 * 1024 ** 3 ? "yellow" : "accent"}>
+              <ForgeStatusBadge
+                tone={diskInfo && diskInfo.freeBytes < 50 * 1024 ** 3 ? "yellow" : "accent"}
+              >
                 {diskInfo
-                  ? `${formatBytes(diskInfo.freeBytes)} livres em ${diskInfo.rootPath}`
-                  : "Verificando volume…"}
+                  ? t(
+                      `${formatBytes(diskInfo.freeBytes, lang)} livres em ${diskInfo.rootPath}`,
+                      `${formatBytes(diskInfo.freeBytes, lang)} free on ${diskInfo.rootPath}`
+                    )
+                  : t("Verificando volume…", "Checking drive…")}
               </ForgeStatusBadge>
             </div>
 
             <div className="flex flex-wrap items-center gap-[8px]">
               <ForgeButton onClick={onOpenCleanupModal}>
-                Revisar builds armazenadas…
+                {t("Revisar builds armazenadas…", "Review stored builds…")}
               </ForgeButton>
               <ForgeButton
                 disabled={!oc.outputRootDir}
                 onClick={() => void api.openFolderInExplorer(oc.outputRootDir)}
               >
-                Abrir pasta no Explorer
+                {t("Abrir pasta no Explorer", "Open folder in Explorer")}
               </ForgeButton>
             </div>
           </ForgeCard>
         </div>
 
         <ForgeCallout tone="accent">
-          O ZIP é adicional: a pasta original da build nunca é apagada ao compactar.
+          {t(
+            "O ZIP é adicional: a pasta original da build nunca é apagada ao compactar.",
+            "The ZIP archive is optional and additive: the original build folder is never deleted after compression."
+          )}
         </ForgeCallout>
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     PERFIL LOCAL`}
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
       >
-        <ForgeButton onClick={() => onNavigate("unreal")}>Voltar</ForgeButton>
+        <ForgeButton onClick={() => onNavigate("unreal")}>
+          {t("Voltar", "Back")}
+        </ForgeButton>
         <ForgeButton variant="primary" onClick={() => onNavigate("steam")}>
-          Configurar Steam
+          {t("Configurar Steam", "Configure Steam")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>

@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from "react";
+import { useI18n } from "../i18n";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -67,6 +68,7 @@ export const ReviewView: React.FC<{
   onStartExecution,
   onNavigate,
 }) => {
+  const { t, lang } = useI18n();
   const [confirmUpload, setConfirmUpload] = useState(true);
   const activeEngine = resolveEngineForProfile(
     profile,
@@ -99,34 +101,55 @@ export const ReviewView: React.FC<{
 
   const heroTitle =
     scope === "build"
-      ? "Gere a build. Pare por aqui."
+      ? t("Gere a build. Pare por aqui.", "Generate the build. Stop there.")
       : scope === "upload"
-      ? "Suba o artefato pronto para a Steam."
-      : "Uma última conferência.";
+      ? t("Suba o artefato pronto para a Steam.", "Upload the ready artifact to Steam.")
+      : t("Uma última conferência.", "One final check.");
   const heroSubtitle =
     scope === "build"
-      ? "Esta execução não acessa o SDK Steam e não altera nenhuma branch de distribuição."
+      ? t(
+          "Esta execução não acessa o SDK Steam e não altera nenhuma branch de distribuição.",
+          "This execution will not touch the Steam SDK or alter any distribution branch."
+        )
       : scope === "upload"
-      ? "Envia a pasta selecionada sem recompilar a Unreal Engine."
-      : "Revise o escopo antes de reservar a versão e iniciar a execução.";
+      ? t(
+          "Envia a pasta selecionada sem recompilar a Unreal Engine.",
+          "Uploads the selected folder without recompiling Unreal Engine."
+        )
+      : t(
+          "Revise o escopo antes de reservar a versão e iniciar a execução.",
+          "Review the execution scope before reserving the build number and starting."
+        );
 
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
         breadcrumb={
           scope === "build"
-            ? "WORKSPACE   /   REVISÃO SOMENTE BUILD"
+            ? t(
+                "WORKSPACE   /   REVISÃO SOMENTE BUILD",
+                "WORKSPACE   /   BUILD-ONLY REVIEW"
+              )
             : scope === "upload"
-            ? "WORKSPACE   /   REVISÃO SOMENTE UPLOAD"
-            : "WORKSPACE   /   REVISÃO DA PIPELINE"
+            ? t(
+                "WORKSPACE   /   REVISÃO SOMENTE UPLOAD",
+                "WORKSPACE   /   UPLOAD-ONLY REVIEW"
+              )
+            : t(
+                "WORKSPACE   /   REVISÃO DA PIPELINE",
+                "WORKSPACE   /   PIPELINE REVIEW"
+              )
         }
-        rightMeta={`${profile.name}     ·     Alterações salvas localmente`}
+        rightMeta={`${profile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
         title={heroTitle}
         subtitle={heroSubtitle}
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
-        {/* Scope Switcher Cards (09 / 22 / 23) */}
+        {/* Scope Switcher Cards */}
         <div className="grid grid-cols-3 gap-[12px]">
           <button
             type="button"
@@ -138,10 +161,10 @@ export const ReviewView: React.FC<{
             }`}
           >
             <span className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              {scope === "full" ? "◉" : "○"} &nbsp;Pipeline completa
+              {scope === "full" ? "◉" : "○"} &nbsp;{t("Pipeline completa", "Full pipeline")}
             </span>
             <span className="text-[12px] text-[var(--label-secondary)]">
-              Sincronizar → Build → ZIP → Steam
+              {t("Sincronizar → Build → ZIP → Steam", "Sync → Build → ZIP → Steam")}
             </span>
           </button>
 
@@ -155,10 +178,10 @@ export const ReviewView: React.FC<{
             }`}
           >
             <span className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              {scope === "build" ? "◉" : "○"} &nbsp;Somente build
+              {scope === "build" ? "◉" : "○"} &nbsp;{t("Somente build", "Build only")}
             </span>
             <span className="text-[12px] text-[var(--label-secondary)]">
-              Sincronizar → Build → ZIP
+              {t("Sincronizar → Build → ZIP", "Sync → Build → ZIP")}
             </span>
           </button>
 
@@ -172,10 +195,10 @@ export const ReviewView: React.FC<{
             }`}
           >
             <span className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              {scope === "upload" ? "◉" : "○"} &nbsp;Somente upload
+              {scope === "upload" ? "◉" : "○"} &nbsp;{t("Somente upload", "Upload only")}
             </span>
             <span className="text-[12px] text-[var(--label-secondary)]">
-              Artefato existente → Steam
+              {t("Artefato existente → Steam", "Existing artifact → Steam")}
             </span>
           </button>
         </div>
@@ -185,10 +208,10 @@ export const ReviewView: React.FC<{
           {scope === "upload" ? (
             <ForgeCard className="flex flex-col gap-[12px]">
               <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                Origem dos arquivos
+                {t("Origem dos arquivos", "Artifact source")}
               </h2>
               <ForgeKeyValue
-                label="Build selecionada"
+                label={t("Build selecionada", "Selected build")}
                 value={
                   fallbackHistoryArtifact
                     ? `#${fallbackHistoryArtifact.buildNumber} · ${fallbackHistoryArtifact.version}`
@@ -196,56 +219,62 @@ export const ReviewView: React.FC<{
                 }
               />
               <ForgeKeyValue
-                label="Origem registrada"
+                label={t("Origem registrada", "Recorded source")}
                 value={`${branch} @ ${shortSha}`}
               />
               <ForgeKeyValue
-                label="Pasta do artefato"
-                value={effectiveUploadPath || "Nenhuma selecionada"}
+                label={t("Pasta do artefato", "Artifact folder")}
+                value={effectiveUploadPath || t("Nenhuma selecionada", "None selected")}
               />
-              <ForgeKeyValue label="Pacote" value="Pasta original (sem recompilar)" />
+              <ForgeKeyValue
+                label={t("Pacote", "Package")}
+                value={t("Pasta original (sem recompilar)", "Existing folder (no recompile)")}
+              />
               <div className="pt-[2px]">
                 <ForgeButton onClick={onPickExistingUploadDir}>
-                  Escolher outra pasta no disco…
+                  {t("Escolher outra pasta no disco…", "Pick another folder on disk…")}
                 </ForgeButton>
               </div>
             </ForgeCard>
           ) : (
             <ForgeCard className="flex flex-col gap-[12px]">
               <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                01 / Origem e build
+                {t("01 / Origem e build", "01 / Source and build")}
               </h2>
-              <ForgeKeyValue label="Perfil" value={profile.name} />
-              <ForgeKeyValue label="Referência" value={`${branch} @ ${shortSha}`} />
+              <ForgeKeyValue label={t("Perfil", "Profile")} value={profile.name} />
               <ForgeKeyValue
-                label="Versão ao iniciar"
+                label={t("Referência", "Reference")}
+                value={`${branch} @ ${shortSha}`}
+              />
+              <ForgeKeyValue
+                label={t("Versão ao iniciar", "Version on start")}
                 value={`${versionStr} · #${profile.versionConfig.buildNumber}`}
               />
               <ForgeKeyValue
-                label="Engine / configuração"
+                label={t("Engine / configuração", "Engine / configuration")}
                 value={`UE ${activeEngine?.version || "—"} · ${
                   profile.unrealConfig.configuration
                 }`}
               />
               <ForgeKeyValue
-                label="Destino / mapas"
+                label={t("Destino / mapas", "Platform / maps")}
                 value={`${profile.unrealConfig.platform} · ${
-                  profile.unrealConfig.selectedMaps.length || "INI padrão"
+                  profile.unrealConfig.selectedMaps.length || t("INI padrão", "Default INI")
                 }`}
               />
               <ForgeKeyValue
-                label="Empacotamento"
+                label={t("Empacotamento", "Packaging")}
                 value={[
                   profile.unrealConfig.pak && "Pak",
                   profile.unrealConfig.iostore && "Io Store",
-                  profile.unrealConfig.compressed && "Comprimido",
+                  profile.unrealConfig.compressed && t("Comprimido", "Compressed"),
                 ]
                   .filter(Boolean)
                   .join(" + ")}
               />
               <div className="pt-[2px]">
                 <ForgeButton onClick={() => onNavigate("unreal")}>
-                  Editar configuração da build
+                  {t("Editar configuração da build", "Edit build settings")}
                 </ForgeButton>
               </div>
             </ForgeCard>
@@ -255,47 +284,56 @@ export const ReviewView: React.FC<{
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
               {scope === "build"
-                ? "02 / Saída local e ZIP"
+                ? t("02 / Saída local e ZIP", "02 / Local output & ZIP")
                 : scope === "upload"
-                ? "Distribuição na Steam"
-                : "02 / Saída e distribuição"}
+                ? t("Distribuição na Steam", "Steam distribution")
+                : t("02 / Saída e distribuição", "02 / Output & distribution")}
             </h2>
             {scope !== "upload" && (
               <>
-                <ForgeKeyValue label="Pasta de destino" value={previewOutDir || "—"} />
                 <ForgeKeyValue
-                  label="ZIP adicional"
+                  label={t("Pasta de destino", "Destination folder")}
+                  value={previewOutDir || "—"}
+                />
+                <ForgeKeyValue
+                  label={t("ZIP adicional", "Additional ZIP")}
                   value={
                     profile.outputConfig.createZip
-                      ? "Sim · Preservar pasta"
-                      : "Desativado"
+                      ? t("Sim · Preservar pasta", "Yes · Preserve folder")
+                      : t("Desativado", "Disabled")
                   }
                 />
                 <ForgeKeyValue
-                  label="Espaço livre"
-                  value={diskInfo ? formatBytes(diskInfo.freeBytes) : "—"}
+                  label={t("Espaço livre", "Free space")}
+                  value={diskInfo ? formatBytes(diskInfo.freeBytes, lang) : "—"}
                 />
               </>
             )}
 
             {scope === "build" ? (
-              <ForgeKeyValue label="Envio Steam" value="Desativado neste modo" />
+              <ForgeKeyValue
+                label={t("Envio Steam", "Steam upload")}
+                value={t("Desativado neste modo", "Disabled in this mode")}
+              />
             ) : (
               <>
                 <ForgeKeyValue
                   label="Steam AppID"
-                  value={profile.steamConfig.appId || "Não configurado"}
+                  value={
+                    profile.steamConfig.appId || t("Não configurado", "Not configured")
+                  }
                 />
                 <ForgeKeyValue
                   label="Depots"
                   value={enabledDepots.map((d) => d.depotId || d.label).join(", ") || "—"}
                 />
                 <ForgeKeyValue
-                  label="Ativar na branch beta"
+                  label={t("Ativar na branch beta", "Set live on beta branch")}
                   value={
                     profile.steamConfig.previewOnly
-                      ? "Preview dry-run (não envia)"
-                      : profile.steamConfig.setLiveBranch || "Não ativar branch"
+                      ? t("Preview dry-run (não envia)", "Preview dry-run (no upload)")
+                      : profile.steamConfig.setLiveBranch ||
+                        t("Não ativar branch", "Do not set branch live")
                   }
                 />
               </>
@@ -305,7 +343,9 @@ export const ReviewView: React.FC<{
               <ForgeButton
                 onClick={() => onNavigate(scope === "build" ? "output" : "steam")}
               >
-                {scope === "build" ? "Editar saída / ZIP" : "Editar destino Steam"}
+                {scope === "build"
+                  ? t("Editar saída / ZIP", "Edit output / ZIP")
+                  : t("Editar destino Steam", "Edit Steam target")}
               </ForgeButton>
             </div>
           </ForgeCard>
@@ -315,28 +355,35 @@ export const ReviewView: React.FC<{
         <ForgeCard className="flex flex-col gap-[12px]">
           <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
             {scope === "upload"
-              ? "Somente distribuição"
-              : "Verificações antes de executar"}
+              ? t("Somente distribuição", "Distribution only")
+              : t("Verificações antes de executar", "Pre-flight checks")}
           </h3>
 
           <div className="flex flex-wrap items-center gap-[8px]">
             {scope !== "upload" && (
               <>
                 <ForgeStatusBadge tone={hasUproject ? "green" : "red"}>
-                  {hasUproject ? "✓ Projeto .uproject válido" : "✕ Projeto ausente"}
+                  {hasUproject
+                    ? t("✓ Projeto .uproject válido", "✓ Valid .uproject")
+                    : t("✕ Projeto ausente", "✕ Missing project")}
                 </ForgeStatusBadge>
                 <ForgeStatusBadge tone={hasEngine ? "green" : "red"}>
                   {hasEngine
-                    ? `✓ UE ${activeEngine?.version} compatível`
-                    : "✕ Unreal Engine não encontrada"}
+                    ? t(
+                        `✓ UE ${activeEngine?.version} compatível`,
+                        `✓ UE ${activeEngine?.version} ready`
+                      )
+                    : t("✕ Unreal Engine não encontrada", "✕ Unreal Engine not found")}
                 </ForgeStatusBadge>
                 <ForgeStatusBadge tone={gitStatus?.isGitRepo ? "green" : "yellow"}>
                   {gitStatus?.isGitRepo
-                    ? "✓ Repositório Git acessível"
-                    : "! Sem repositório Git (build local)"}
+                    ? t("✓ Repositório Git acessível", "✓ Git repository accessible")
+                    : t("! Sem repositório Git (build local)", "! No Git repository (local build)")}
                 </ForgeStatusBadge>
                 <ForgeStatusBadge tone={hasSpace ? "green" : "yellow"}>
-                  {hasSpace ? "✓ Espaço disponível" : "! Pouco espaço livre"}
+                  {hasSpace
+                    ? t("✓ Espaço disponível", "✓ Disk space available")
+                    : t("! Pouco espaço livre", "! Low free disk space")}
                 </ForgeStatusBadge>
               </>
             )}
@@ -344,8 +391,11 @@ export const ReviewView: React.FC<{
             {scope !== "build" && profile.steamConfig.enabledInPipeline && (
               <ForgeStatusBadge tone={hasSteamReady ? "green" : "red"}>
                 {hasSteamReady
-                  ? "✓ Steam SDK e Depots prontos"
-                  : "✕ Configure SDK Steam, AppID e Depots"}
+                  ? t("✓ Steam SDK e Depots prontos", "✓ Steam SDK and Depots ready")
+                  : t(
+                      "✕ Configure SDK Steam, AppID e Depots",
+                      "✕ Configure Steam SDK, AppID & Depots"
+                    )}
               </ForgeStatusBadge>
             )}
           </div>
@@ -354,28 +404,33 @@ export const ReviewView: React.FC<{
             <ForgeCheckbox
               checked={confirmUpload}
               onChange={setConfirmUpload}
-              label={`Confirmo o envio e eventual ativação na branch "${
-                profile.steamConfig.setLiveBranch || "sem branch"
-              }".`}
+              label={t(
+                `Confirmo o envio e eventual ativação na branch "${
+                  profile.steamConfig.setLiveBranch || "sem branch"
+                }".`,
+                `I confirm uploading and promoting to branch "${
+                  profile.steamConfig.setLiveBranch || "no live branch"
+                }".`
+              )}
             />
           )}
         </ForgeCard>
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     PERFIL LOCAL`}
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
       >
-        <ForgeButton onClick={() => onNavigate("steam")}>Voltar</ForgeButton>
+        <ForgeButton onClick={() => onNavigate("steam")}>{t("Voltar", "Back")}</ForgeButton>
         <ForgeButton
           variant="primary"
           disabled={!canStart}
           onClick={onStartExecution}
         >
           {scope === "build"
-            ? "Iniciar build local"
+            ? t("Iniciar build local", "Start local build")
             : scope === "upload"
-            ? "Iniciar upload na Steam"
-            : "Iniciar pipeline completo"}
+            ? t("Iniciar upload na Steam", "Start Steam upload")
+            : t("Iniciar pipeline completo", "Start full pipeline")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>
@@ -387,31 +442,47 @@ export const CancelConfirmModal: React.FC<{
   onClose: () => void;
   buildNumber: number;
   onConfirmCancel: () => void;
-}> = ({ open, onClose, buildNumber, onConfirmCancel }) => (
-  <ForgeModal open={open} onClose={onClose} maxWidth="max-w-[500px]">
-    <span className="text-[10px] leading-[13px] text-[var(--yellow)] uppercase">
-      EXECUÇÃO #{buildNumber}
-    </span>
-    <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
-      Cancelar esta execução?
-    </h2>
-    <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-      A árvore de processos ativos (RunUAT / SteamCMD) será encerrada com
-      segurança pelo Windows Job Object e os arquivos já gerados permanecem preservados.
-    </p>
-    <ForgeCard className="flex flex-col gap-[10px]">
-      <ForgeKeyValue label={`Versão #${buildNumber}`} value="Não será incrementada" />
-      <ForgeKeyValue label="Pasta e ZIP" value="Preservados no disco" />
-      <ForgeKeyValue label="Envio incompleto" value="Não ativa a branch beta" />
-    </ForgeCard>
-    <div className="flex items-center justify-end gap-[10px] pt-[4px]">
-      <ForgeButton onClick={onClose}>Continuar execução</ForgeButton>
-      <ForgeButton variant="danger" onClick={onConfirmCancel}>
-        Cancelar pipeline
-      </ForgeButton>
-    </div>
-  </ForgeModal>
-);
+}> = ({ open, onClose, buildNumber, onConfirmCancel }) => {
+  const { t } = useI18n();
+  return (
+    <ForgeModal open={open} onClose={onClose} maxWidth="max-w-[500px]">
+      <span className="text-[10px] leading-[13px] text-[var(--yellow)] uppercase">
+        {t("EXECUÇÃO", "EXECUTION")} #{buildNumber}
+      </span>
+      <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
+        {t("Cancelar esta execução?", "Cancel this execution?")}
+      </h2>
+      <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
+        {t(
+          "A árvore de processos ativos (RunUAT / SteamCMD) será encerrada com segurança pelo Windows Job Object e os arquivos já gerados permanecem preservados.",
+          "The active process tree (RunUAT / SteamCMD) will be safely terminated via Windows Job Object while existing output files remain preserved."
+        )}
+      </p>
+      <ForgeCard className="flex flex-col gap-[10px]">
+        <ForgeKeyValue
+          label={`${t("Versão", "Version")} #${buildNumber}`}
+          value={t("Não será incrementada", "Will not be incremented")}
+        />
+        <ForgeKeyValue
+          label={t("Pasta e ZIP", "Folder & ZIP")}
+          value={t("Preservados no disco", "Preserved on disk")}
+        />
+        <ForgeKeyValue
+          label={t("Envio incompleto", "Incomplete upload")}
+          value={t("Não ativa a branch beta", "Does not activate beta branch")}
+        />
+      </ForgeCard>
+      <div className="flex items-center justify-end gap-[10px] pt-[4px]">
+        <ForgeButton onClick={onClose}>
+          {t("Continuar execução", "Continue running")}
+        </ForgeButton>
+        <ForgeButton variant="danger" onClick={onConfirmCancel}>
+          {t("Cancelar pipeline", "Cancel pipeline")}
+        </ForgeButton>
+      </div>
+    </ForgeModal>
+  );
+};
 
 export const ExecutionLogsView: React.FC<{
   profile: BuildProfile;
@@ -438,6 +509,7 @@ export const ExecutionLogsView: React.FC<{
   onRequestCancel,
   onNavigate,
 }) => {
+  const { t } = useI18n();
   const [levelFilter, setLevelFilter] = useState<string>("all");
   const [search, setSearch] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -471,7 +543,11 @@ export const ExecutionLogsView: React.FC<{
     scope === "build"
       ? ["Checkout", "Compile", "Cook", "Package", "ZIP"]
       : scope === "upload"
-      ? ["Validar artefato", "SteamCMD", "Upload SteamPipe"]
+      ? [
+          t("Validar artefato", "Validate artifact"),
+          "SteamCMD",
+          "SteamPipe Upload",
+        ]
       : ["Checkout", "Compile", "Cook", "Package", "ZIP", "SteamPipe"];
 
   const logLevelColor = (lvl: string) => {
@@ -495,27 +571,42 @@ export const ExecutionLogsView: React.FC<{
       <ForgePageHeader
         breadcrumb={
           scope === "build"
-            ? "WORKSPACE   /   EXECUÇÃO SOMENTE BUILD"
-            : "WORKSPACE   /   EXECUÇÃO E LOGS"
+            ? t(
+                "WORKSPACE   /   EXECUÇÃO SOMENTE BUILD",
+                "WORKSPACE   /   BUILD-ONLY EXECUTION"
+              )
+            : t(
+                "WORKSPACE   /   EXECUÇÃO E LOGS",
+                "WORKSPACE   /   EXECUTION & LOGS"
+              )
         }
-        rightMeta={`${profile.name}     ·     Alterações salvas localmente`}
-        title="Sua entrega, em movimento."
-        subtitle="Logs contínuos do Git, Unreal Automation Tool e SteamPipe em tempo real."
+        rightMeta={`${profile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
+        title={t("Sua entrega, em movimento.", "Your release in motion.")}
+        subtitle={t(
+          "Logs contínuos do Git, Unreal Automation Tool e SteamPipe em tempo real.",
+          "Live streaming output from Git, Unreal Automation Tool, and SteamPipe."
+        )}
       />
 
       <div className="flex-1 min-h-0 overflow-hidden px-[40px] pb-[20px] flex flex-col gap-[14px]">
         {hasSteamGuardPrompt && (
           <ForgeCallout tone="yellow" className="flex items-center justify-between">
             <span>
-              O SteamCMD está aguardando autenticação Steam Guard para prosseguir com o upload.
+              {t(
+                "O SteamCMD está aguardando autenticação Steam Guard para prosseguir com o upload.",
+                "SteamCMD is waiting for Steam Guard authentication to resume upload."
+              )}
             </span>
             <ForgeButton size="sm" variant="primary" onClick={() => onNavigate("steam_guard")}>
-              Inserir código Steam Guard →
+              {t("Inserir código Steam Guard →", "Enter Steam Guard code →")}
             </ForgeButton>
           </ForgeCallout>
         )}
 
-        {/* Progresso Card */}
+        {/* Progress Card */}
         <ForgeCard className="flex flex-col gap-[10px] shrink-0">
           <div className="flex items-start justify-between gap-[12px]">
             <div className="flex flex-col gap-[4px]">
@@ -524,7 +615,8 @@ export const ExecutionLogsView: React.FC<{
                 {profile.versionConfig.buildNumber}
               </h2>
               <p className="text-[12px] text-[var(--label-secondary)]">
-                {progress?.message || "Aguardando atualização do processo…"}
+                {progress?.message ||
+                  t("Aguardando atualização do processo…", "Waiting for process output…")}
               </p>
             </div>
             <ForgeStatusBadge
@@ -539,12 +631,12 @@ export const ExecutionLogsView: React.FC<{
               }
             >
               {isRunning
-                ? "EM EXECUÇÃO"
+                ? t("EM EXECUÇÃO", "RUNNING")
                 : progress?.status === "success"
-                ? "CONCLUÍDA"
+                ? t("CONCLUÍDA", "COMPLETED")
                 : progress?.status === "failed"
-                ? "FALHOU"
-                : "FINALIZADA"}
+                ? t("FALHOU", "FAILED")
+                : t("FINALIZADA", "FINISHED")}
             </ForgeStatusBadge>
           </div>
 
@@ -579,12 +671,12 @@ export const ExecutionLogsView: React.FC<{
 
           <div className="grid grid-cols-2 gap-[12px]">
             <ForgeKeyValue
-              label="Tempo decorrido"
+              label={t("Tempo decorrido", "Elapsed time")}
               value={formatDurationSecs(elapsedSecs)}
             />
             <ForgeKeyValue
-              label="Etapa atual"
-              value={`${progress?.stage || "Preparando"} (${percent}%)`}
+              label={t("Etapa atual", "Current stage")}
+              value={`${progress?.stage || t("Preparando", "Preparing")} (${percent}%)`}
             />
           </div>
         </ForgeCard>
@@ -593,7 +685,7 @@ export const ExecutionLogsView: React.FC<{
         <div className="flex-1 min-h-0 rounded-[12px] border border-[var(--divider)] bg-[var(--surface-code)] px-[18px] py-[14px] flex flex-col gap-[10px]">
           <div className="flex flex-wrap items-center justify-between gap-[10px] shrink-0">
             <span className="text-[11px] font-semibold text-[var(--profile-ink)] uppercase tracking-[0.04em]">
-              LOG AO VIVO ({filteredLogs.length})
+              {t("LOG AO VIVO", "LIVE LOG")} ({filteredLogs.length})
             </span>
 
             <div className="flex flex-wrap items-center gap-[8px]">
@@ -602,17 +694,19 @@ export const ExecutionLogsView: React.FC<{
                 onChange={(e) => setLevelFilter(e.target.value)}
                 className="!h-[28px] !text-[11px] !w-[140px]"
               >
-                <option value="all">Todos os níveis</option>
-                <option value="error">Somente erros</option>
-                <option value="warn">Somente avisos ({warnCount})</option>
-                <option value="stage">Somente etapas</option>
-                <option value="cmd">Comandos</option>
+                <option value="all">{t("Todos os níveis", "All levels")}</option>
+                <option value="error">{t("Somente erros", "Errors only")}</option>
+                <option value="warn">
+                  {t(`Somente avisos (${warnCount})`, `Warnings only (${warnCount})`)}
+                </option>
+                <option value="stage">{t("Somente etapas", "Stages only")}</option>
+                <option value="cmd">{t("Comandos", "Commands")}</option>
               </ForgeSelect>
 
               <ForgeSearchField
                 value={search}
                 onChange={setSearch}
-                placeholder="Filtrar logs…"
+                placeholder={t("Filtrar logs…", "Filter logs…")}
                 className="!h-[28px] !w-[180px]"
               />
 
@@ -620,11 +714,12 @@ export const ExecutionLogsView: React.FC<{
                 size="sm"
                 onClick={() => onToggleAutoScroll(!autoScroll)}
               >
-                Rolagem: {autoScroll ? "Ligada" : "Desligada"}
+                {t("Rolagem", "Scroll")}:{" "}
+                {autoScroll ? t("Ligada", "On") : t("Desligada", "Off")}
               </ForgeButton>
 
               <ForgeButton size="sm" onClick={onExportLogs}>
-                Exportar .txt
+                {t("Exportar .txt", "Export .txt")}
               </ForgeButton>
             </div>
           </div>
@@ -645,7 +740,10 @@ export const ExecutionLogsView: React.FC<{
             ))}
             {filteredLogs.length === 0 && (
               <p className="text-[var(--label-secondary)] py-[12px]">
-                Nenhum evento de log correspondente ao filtro atual.
+                {t(
+                  "Nenhum evento de log correspondente ao filtro atual.",
+                  "No log events match the current filter."
+                )}
               </p>
             )}
           </div>
@@ -654,17 +752,19 @@ export const ExecutionLogsView: React.FC<{
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${
-          isRunning ? "EM EXECUÇÃO" : "FINALIZADA"
+          isRunning ? t("EM EXECUÇÃO", "RUNNING") : t("FINALIZADA", "FINISHED")
         }`}
       >
-        <ForgeButton onClick={() => onNavigate("overview")}>Voltar ao painel</ForgeButton>
+        <ForgeButton onClick={() => onNavigate("overview")}>
+          {t("Voltar ao painel", "Back to dashboard")}
+        </ForgeButton>
         {isRunning ? (
           <ForgeButton variant="danger" onClick={onRequestCancel}>
-            Cancelar execução…
+            {t("Cancelar execução…", "Cancel execution…")}
           </ForgeButton>
         ) : (
           <ForgeButton variant="primary" onClick={() => onNavigate("history")}>
-            Ver no histórico
+            {t("Ver no histórico", "View in history")}
           </ForgeButton>
         )}
       </ForgeFooterBar>
@@ -677,77 +777,117 @@ export const CancelledView: React.FC<{
   lastCancelledEntry: BuildHistoryEntry | null;
   onNavigate: (s: ScreenId) => void;
   onOpenReviewUpload: () => void;
-}> = ({ profile, lastCancelledEntry, onNavigate, onOpenReviewUpload }) => (
-  <div className="flex flex-col h-full min-h-0">
-    <ForgePageHeader
-      breadcrumb="WORKSPACE   /   EXECUÇÃO CANCELADA"
-      rightMeta={`${profile.name}     ·     Alterações salvas localmente`}
-      title="Execução encerrada com segurança."
-      subtitle="As etapas concluídas e os artefatos locais já gravados foram preservados."
-    />
+}> = ({ profile, lastCancelledEntry, onNavigate, onOpenReviewUpload }) => {
+  const { t, lang } = useI18n();
+  return (
+    <div className="flex flex-col h-full min-h-0">
+      <ForgePageHeader
+        breadcrumb={t(
+          "WORKSPACE   /   EXECUÇÃO CANCELADA",
+          "WORKSPACE   /   EXECUTION CANCELLED"
+        )}
+        rightMeta={`${profile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
+        title={t("Execução encerrada com segurança.", "Execution safely stopped.")}
+        subtitle={t(
+          "As etapas concluídas e os artefatos locais já gravados foram preservados.",
+          "Completed steps and local artifacts already written to disk were preserved."
+        )}
+      />
 
-    <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
-      <ForgeCard className="flex flex-col gap-[8px]">
-        <span className="text-[11px] font-semibold text-[var(--yellow)] uppercase">
-          CANCELADA PELO USUÁRIO
-        </span>
-        <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
-          Build #{lastCancelledEntry?.buildNumber || profile.versionConfig.buildNumber} ·
-          Encerrada{" "}
-          {lastCancelledEntry ? `às ${formatDatePtBr(lastCancelledEntry.finishedAt)}` : ""}
-        </h2>
-        <p className="text-[12px] text-[var(--label-secondary)]">
-          Nenhuma branch de distribuição da Steam foi alterada após o cancelamento.
-        </p>
-      </ForgeCard>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px]">
-        <ForgeCard className="flex flex-col gap-[10px]">
-          <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-            Você não perde o que já ficou pronto.
-          </h3>
-          <ForgeKeyValue
-            label="Pasta de saída"
-            value={lastCancelledEntry?.outputPath ? "Preservada" : "Sem artefato final"}
-          />
-          <ForgeKeyValue
-            label="Arquivo ZIP"
-            value={lastCancelledEntry?.zipPath ? "Disponível" : "Não gerado"}
-          />
-          <ForgeKeyValue label="Logs e metadados" value="Preservados no histórico" />
-          <ForgeKeyValue
-            label="Status"
-            value="Registrada como cancelada"
-          />
+      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+        <ForgeCard className="flex flex-col gap-[8px]">
+          <span className="text-[11px] font-semibold text-[var(--yellow)] uppercase">
+            {t("CANCELADA PELO USUÁRIO", "CANCELLED BY USER")}
+          </span>
+          <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
+            Build #{lastCancelledEntry?.buildNumber || profile.versionConfig.buildNumber} ·{" "}
+            {t("Encerrada", "Stopped")}{" "}
+            {lastCancelledEntry
+              ? `${t("às", "at")} ${formatDatePtBr(lastCancelledEntry.finishedAt, lang)}`
+              : ""}
+          </h2>
+          <p className="text-[12px] text-[var(--label-secondary)]">
+            {t(
+              "Nenhuma branch de distribuição da Steam foi alterada após o cancelamento.",
+              "No Steam distribution branches were touched after cancellation."
+            )}
+          </p>
         </ForgeCard>
 
-        <ForgeCard className="flex flex-col gap-[12px] justify-between">
-          <div className="flex flex-col gap-[6px]">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px]">
+          <ForgeCard className="flex flex-col gap-[10px]">
             <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Continue quando fizer sentido.
+              {t(
+                "Você não perde o que já ficou pronto.",
+                "You keep everything already built."
+              )}
             </h3>
-            <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-              Se o pacote local já estiver pronto, você pode enviar apenas o upload para a Steam ou inspecionar os logs completos.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-[8px]">
-            <ForgeButton variant="primary" onClick={onOpenReviewUpload}>
-              Enviar artefato existente
-            </ForgeButton>
-            <ForgeButton onClick={() => onNavigate("run")}>Ver logs completos</ForgeButton>
-          </div>
-        </ForgeCard>
-      </div>
-    </div>
+            <ForgeKeyValue
+              label={t("Pasta de saída", "Output directory")}
+              value={
+                lastCancelledEntry?.outputPath
+                  ? t("Preservada", "Preserved")
+                  : t("Sem artefato final", "No final artifact")
+              }
+            />
+            <ForgeKeyValue
+              label={t("Arquivo ZIP", "ZIP archive")}
+              value={
+                lastCancelledEntry?.zipPath
+                  ? t("Disponível", "Available")
+                  : t("Não gerado", "Not generated")
+              }
+            />
+            <ForgeKeyValue
+              label={t("Logs e metadados", "Logs & metadata")}
+              value={t("Preservados no histórico", "Preserved in history")}
+            />
+            <ForgeKeyValue
+              label={t("Status", "Status")}
+              value={t("Registrada como cancelada", "Recorded as cancelled")}
+            />
+          </ForgeCard>
 
-    <ForgeFooterBar leftMeta={`${profile.name.toUpperCase()}     ·     PERFIL LOCAL`}>
-      <ForgeButton onClick={() => onNavigate("source")}>Preparar nova build</ForgeButton>
-      <ForgeButton variant="primary" onClick={() => onNavigate("overview")}>
-        Voltar ao painel
-      </ForgeButton>
-    </ForgeFooterBar>
-  </div>
-);
+          <ForgeCard className="flex flex-col gap-[12px] justify-between">
+            <div className="flex flex-col gap-[6px]">
+              <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
+                {t("Continue quando fizer sentido.", "Resume whenever ready.")}
+              </h3>
+              <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
+                {t(
+                  "Se o pacote local já estiver pronto, você pode enviar apenas o upload para a Steam ou inspecionar os logs completos.",
+                  "If the local package is already complete, you can run a Steam upload only or inspect the full logs."
+                )}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-[8px]">
+              <ForgeButton variant="primary" onClick={onOpenReviewUpload}>
+                {t("Enviar artefato existente", "Upload existing artifact")}
+              </ForgeButton>
+              <ForgeButton onClick={() => onNavigate("run")}>
+                {t("Ver logs completos", "View full logs")}
+              </ForgeButton>
+            </div>
+          </ForgeCard>
+        </div>
+      </div>
+
+      <ForgeFooterBar
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
+      >
+        <ForgeButton onClick={() => onNavigate("source")}>
+          {t("Preparar nova build", "Prepare new build")}
+        </ForgeButton>
+        <ForgeButton variant="primary" onClick={() => onNavigate("overview")}>
+          {t("Voltar ao painel", "Back to dashboard")}
+        </ForgeButton>
+      </ForgeFooterBar>
+    </div>
+  );
+};
 
 export const FailureResumeView: React.FC<{
   profile: BuildProfile;
@@ -766,6 +906,7 @@ export const FailureResumeView: React.FC<{
   onRetryUploadOnly,
   onNavigate,
 }) => {
+  const { t } = useI18n();
   const errorLines = logs
     .filter((l) => l.level === "error" || l.level === "warn")
     .slice(-6);
@@ -773,22 +914,40 @@ export const FailureResumeView: React.FC<{
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb="WORKSPACE   /   FALHA E RETOMADA"
-        rightMeta={`${profile.name}     ·     Alterações salvas localmente`}
-        title="Um problema. Não um recomeço."
-        subtitle="Revise a causa registrada e retome ou ajuste apenas a etapa que falhou."
+        breadcrumb={t(
+          "WORKSPACE   /   FALHA E RETOMADA",
+          "WORKSPACE   /   FAILURE & RESUME"
+        )}
+        rightMeta={`${profile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
+        title={t("Um problema. Não um recomeço.", "A setback, not a reset.")}
+        subtitle={t(
+          "Revise a causa registrada e retome ou ajuste apenas a etapa que falhou.",
+          "Inspect the logged failure and resume or tweak only the failing step."
+        )}
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
         <div className="rounded-[12px] border border-[var(--red)]/35 bg-[var(--tint-red)] px-[22px] py-[20px] flex flex-col gap-[10px]">
           <div>
-            <ForgeStatusBadge tone="red">FALHA NA EXECUÇÃO</ForgeStatusBadge>
+            <ForgeStatusBadge tone="red">
+              {t("FALHA NA EXECUÇÃO", "EXECUTION FAILED")}
+            </ForgeStatusBadge>
           </div>
           <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
-            {errorMessage || "A execução encontrou um erro e foi interrompida."}
+            {errorMessage ||
+              t(
+                "A execução encontrou um erro e foi interrompida.",
+                "Execution encountered an error and stopped."
+              )}
           </h2>
           <p className="text-[12px] text-[var(--label-secondary)]">
-            Seus logs e quaisquer artefatos parciais gerados anteriormente foram preservados.
+            {t(
+              "Seus logs e quaisquer artefatos parciais gerados anteriormente foram preservados.",
+              "Your logs and any previously produced local artifacts were preserved."
+            )}
           </p>
         </div>
 
@@ -798,38 +957,58 @@ export const FailureResumeView: React.FC<{
               Build #{lastFailedEntry?.buildNumber || profile.versionConfig.buildNumber} · Checkpoint
             </h3>
             <ForgeKeyValue
-              label="Perfil"
+              label={t("Perfil", "Profile")}
               value={lastFailedEntry?.profileName || profile.name}
             />
             <ForgeKeyValue
-              label="Etapas executadas"
-              value={lastFailedEntry?.stagesExecuted.join(" → ") || "Em andamento"}
+              label={t("Etapas executadas", "Executed stages")}
+              value={
+                lastFailedEntry?.stagesExecuted.join(" → ") ||
+                t("Em andamento", "In progress")
+              }
             />
             <ForgeKeyValue
-              label="Duração até a falha"
+              label={t("Duração até a falha", "Duration before failure")}
               value={
                 lastFailedEntry ? formatDurationSecs(lastFailedEntry.durationSecs) : "—"
               }
             />
             <ForgeKeyValue
-              label="Branch de destino Steam"
-              value="Não alterada"
+              label={t("Branch de destino Steam", "Steam target branch")}
+              value={t("Não alterada", "Unchanged")}
             />
           </ForgeCard>
 
           <ForgeCard className="flex flex-col gap-[10px]">
             <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              O que fazer agora
+              {t("O que fazer agora", "What to do next")}
             </h3>
             <div className="text-[12px] leading-[18px] text-[var(--label-secondary)] flex flex-col">
-              <span>1. Leia as últimas linhas de erro abaixo.</span>
-              <span>2. Valide SDKs, Steam Guard ou parâmetros da engine.</span>
-              <span>3. Se a build já gerou saída, use &ldquo;Repetir somente upload&rdquo;.</span>
+              <span>
+                {t(
+                  "1. Leia as últimas linhas de erro abaixo.",
+                  "1. Check the latest error lines below."
+                )}
+              </span>
+              <span>
+                {t(
+                  "2. Valide SDKs, Steam Guard ou parâmetros da engine.",
+                  "2. Verify SDK paths, Steam Guard session, or engine flags."
+                )}
+              </span>
+              <span>
+                {t(
+                  "3. Se a build já gerou saída, use “Repetir somente upload”.",
+                  "3. If a build folder already exists, use “Retry upload only”."
+                )}
+              </span>
             </div>
             <div className="flex flex-wrap items-center gap-[8px] pt-[4px]">
-              <ForgeButton onClick={() => onNavigate("run")}>Ver log completo</ForgeButton>
+              <ForgeButton onClick={() => onNavigate("run")}>
+                {t("Ver log completo", "View full log")}
+              </ForgeButton>
               <ForgeButton onClick={onExportLogs}>
-                Exportar diagnóstico .txt
+                {t("Exportar diagnóstico .txt", "Export diagnostic .txt")}
               </ForgeButton>
             </div>
           </ForgeCard>
@@ -838,7 +1017,7 @@ export const FailureResumeView: React.FC<{
         {errorLines.length > 0 && (
           <ForgeCard className="flex flex-col gap-[8px]">
             <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Últimas linhas relevantes
+              {t("Últimas linhas relevantes", "Latest relevant lines")}
             </h3>
             <div className="rounded-[8px] bg-[var(--surface-code)] border border-[var(--divider)] p-[12px] font-mono-code text-[11px] leading-[16px] flex flex-col gap-[4px]">
               {errorLines.map((l, idx) => (
@@ -856,16 +1035,21 @@ export const FailureResumeView: React.FC<{
         )}
 
         <ForgeCallout tone="yellow">
-          Credenciais e tokens continuam protegidos no cofre do Windows e nunca entram no arquivo de diagnóstico exportado.
+          {t(
+            "Credenciais e tokens continuam protegidos no cofre do Windows e nunca entram no arquivo de diagnóstico exportado.",
+            "Credentials and tokens stay encrypted in Windows DPAPI and are never written to exported log files."
+          )}
         </ForgeCallout>
       </div>
 
-      <ForgeFooterBar leftMeta={`${profile.name.toUpperCase()}     ·     PERFIL LOCAL`}>
+      <ForgeFooterBar
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
+      >
         <ForgeButton onClick={() => onNavigate("steam")}>
-          Revisar configuração Steam
+          {t("Revisar configuração Steam", "Review Steam settings")}
         </ForgeButton>
         <ForgeButton variant="primary" onClick={onRetryUploadOnly}>
-          Tentar novamente / Retomar
+          {t("Tentar novamente / Retomar", "Retry / Resume")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>

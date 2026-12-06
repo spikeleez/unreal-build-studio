@@ -100,6 +100,15 @@ pub enum ThemeMode {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub enum AppLanguage {
+    #[default]
+    #[serde(rename = "pt-BR")]
+    PtBr,
+    #[serde(rename = "en")]
+    En,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum UpdateChannel {
     #[default]
@@ -485,6 +494,8 @@ pub struct GlobalSettings {
     pub max_history_entries: usize,
     #[serde(default)]
     pub theme: ThemeMode,
+    #[serde(default)]
+    pub language: AppLanguage,
     #[serde(default = "default_true")]
     pub confirm_before_exit_while_running: bool,
     #[serde(default = "default_true")]

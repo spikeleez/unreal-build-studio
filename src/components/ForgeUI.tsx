@@ -8,6 +8,7 @@ import type {
   ThemeMode,
 } from "../types/models";
 import { formatBytes, getAccentMeta, resolveEngineForProfile } from "../utils/format";
+import { useI18n } from "../i18n";
 import windowIconUrl from "../assets/window-icon.png";
 
 export type ScreenId =
@@ -183,30 +184,33 @@ export const ForgeSearchField: React.FC<{
   onChange: (v: string) => void;
   placeholder?: string;
   className?: string;
-}> = ({ value, onChange, placeholder = "Buscar…", className = "" }) => (
-  <div
-    className={`flex h-[36px] w-full items-center gap-[8px] rounded-[9px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[12px] shadow-[var(--shadow-control)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
-  >
-    <Search className="w-[14px] h-[14px] text-[var(--label-secondary)] shrink-0" />
-    <input
-      type="text"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      placeholder={placeholder}
-      className="flex-1 min-w-0 bg-transparent text-[12px] leading-[15px] text-[var(--label-primary)] placeholder:text-[var(--label-secondary)] outline-none"
-    />
-    {value && (
-      <button
-        type="button"
-        onClick={() => onChange("")}
-        className="text-[var(--label-secondary)] hover:text-[var(--label-primary)] cursor-pointer p-[2px]"
-        title="Limpar busca"
-      >
-        <X className="w-[12px] h-[12px]" />
-      </button>
-    )}
-  </div>
-);
+}> = ({ value, onChange, placeholder, className = "" }) => {
+  const { t } = useI18n();
+  return (
+    <div
+      className={`flex h-[36px] w-full items-center gap-[8px] rounded-[9px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[12px] shadow-[var(--shadow-control)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
+    >
+      <Search className="w-[14px] h-[14px] text-[var(--label-secondary)] shrink-0" />
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder ?? t("Buscar…", "Search…")}
+        className="flex-1 min-w-0 bg-transparent text-[12px] leading-[15px] text-[var(--label-primary)] placeholder:text-[var(--label-secondary)] outline-none"
+      />
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          className="text-[var(--label-secondary)] hover:text-[var(--label-primary)] cursor-pointer p-[2px]"
+          title={t("Limpar busca", "Clear search")}
+        >
+          <X className="w-[12px] h-[12px]" />
+        </button>
+      )}
+    </div>
+  );
+};
 
 export const ForgeSelect: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>> = ({
   className = "",
@@ -235,34 +239,39 @@ export const ForgeSwitch: React.FC<{
   checked,
   onChange,
   showStateText = true,
-  onText = "Ativado",
-  offText = "Desativado",
+  onText,
+  offText,
   disabled = false,
-}) => (
-  <div className="inline-flex items-center gap-[10px] shrink-0">
-    {showStateText && (
-      <span className="text-[12px] leading-[15px] font-semibold text-[var(--label-primary)]">
-        {checked ? onText : offText}
-      </span>
-    )}
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-[24px] w-[46px] shrink-0 items-center rounded-full p-[2px] transition-colors cursor-pointer disabled:opacity-45 ${
-        checked ? "bg-[var(--profile-accent)]" : "bg-[var(--switch-track-off)]"
-      }`}
-    >
-      <span
-        className={`inline-block h-[20px] w-[20px] rounded-full bg-[var(--switch-knob)] shadow-sm transition-transform ${
-          checked ? "translate-x-[22px]" : "translate-x-0"
+}) => {
+  const { t } = useI18n();
+  const onLbl = onText ?? t("Ativado", "Enabled");
+  const offLbl = offText ?? t("Desativado", "Disabled");
+  return (
+    <div className="inline-flex items-center gap-[10px] shrink-0">
+      {showStateText && (
+        <span className="text-[12px] leading-[15px] font-semibold text-[var(--label-primary)]">
+          {checked ? onLbl : offLbl}
+        </span>
+      )}
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className={`relative inline-flex h-[24px] w-[46px] shrink-0 items-center rounded-full p-[2px] transition-colors cursor-pointer disabled:opacity-45 ${
+          checked ? "bg-[var(--profile-accent)]" : "bg-[var(--switch-track-off)]"
         }`}
-      />
-    </button>
-  </div>
-);
+      >
+        <span
+          className={`inline-block h-[20px] w-[20px] rounded-full bg-[var(--switch-knob)] shadow-sm transition-transform ${
+            checked ? "translate-x-[22px]" : "translate-x-0"
+          }`}
+        />
+      </button>
+    </div>
+  );
+};
 
 export const ForgeCheckbox: React.FC<{
   checked: boolean;
@@ -370,13 +379,13 @@ export const ForgeTitleBar: React.FC<{
   return (
     <header
       data-tauri-drag-region
-      className="no-select h-[40px] w-full shrink-0 bg-[var(--fill-tertiary)] border-b border-[var(--divider)] flex items-center justify-between pl-[16px] pr-[8px] text-[var(--label-secondary)]"
+      className="no-select h-[40px] w-full shrink-0 bg-[var(--fill-tertiary)] border-b border-[var(--divider)] flex items-center justify-between pl-[14px] pr-[8px] text-[var(--label-secondary)]"
     >
-      <div data-tauri-drag-region className="flex items-center gap-[9px]">
+      <div data-tauri-drag-region className="flex items-center gap-[10px]">
         <img
           src={windowIconUrl}
           alt=""
-          className="w-[15px] h-[15px] object-contain shrink-0 pointer-events-none"
+          className="w-[20px] h-[20px] object-contain shrink-0 pointer-events-none"
           draggable={false}
         />
         <span
@@ -400,7 +409,7 @@ export const ForgeTitleBar: React.FC<{
         <button
           type="button"
           onClick={() => void handleMinimize()}
-          title="Minimizar"
+          title={useI18n().t("Minimizar", "Minimize")}
           className="h-full w-[40px] flex items-center justify-center text-[12px] text-[var(--label-secondary)] hover:bg-[var(--fill-primary)] hover:text-[var(--label-primary)] transition-colors cursor-pointer"
         >
           —
@@ -408,7 +417,11 @@ export const ForgeTitleBar: React.FC<{
         <button
           type="button"
           onClick={() => void handleToggleMaximize()}
-          title={isMaximized ? "Restaurar" : "Maximizar"}
+          title={
+            isMaximized
+              ? useI18n().t("Restaurar", "Restore")
+              : useI18n().t("Maximizar", "Maximize")
+          }
           className="h-full w-[40px] flex items-center justify-center text-[12px] text-[var(--label-secondary)] hover:bg-[var(--fill-primary)] hover:text-[var(--label-primary)] transition-colors cursor-pointer"
         >
           {isMaximized ? "❐" : "□"}
@@ -416,7 +429,7 @@ export const ForgeTitleBar: React.FC<{
         <button
           type="button"
           onClick={onRequestClose}
-          title="Fechar"
+          title={useI18n().t("Fechar", "Close")}
           className="h-full w-[42px] flex items-center justify-center text-[14px] text-[var(--label-secondary)] hover:bg-[#ff4245] hover:text-white transition-colors cursor-pointer"
         >
           ×
@@ -429,17 +442,18 @@ export const ForgeTitleBar: React.FC<{
 interface NavEntry {
   id: ScreenId;
   num: string;
-  label: string;
+  pt: string;
+  en: string;
 }
 
 const PRIMARY_NAV: NavEntry[] = [
-  { id: "overview", num: "01", label: "Visão geral" },
-  { id: "source", num: "02", label: "Código-fonte" },
-  { id: "version", num: "03", label: "Versionamento" },
-  { id: "unreal", num: "04", label: "Unreal Engine" },
-  { id: "output", num: "05", label: "Saída e arquivos" },
-  { id: "steam", num: "06", label: "Steam" },
-  { id: "history", num: "07", label: "Histórico" },
+  { id: "overview", num: "01", pt: "Visão geral", en: "Overview" },
+  { id: "source", num: "02", pt: "Código-fonte", en: "Source code" },
+  { id: "version", num: "03", pt: "Versionamento", en: "Versioning" },
+  { id: "unreal", num: "04", pt: "Unreal Engine", en: "Unreal Engine" },
+  { id: "output", num: "05", pt: "Saída e arquivos", en: "Output & files" },
+  { id: "steam", num: "06", pt: "Steam", en: "Steam" },
+  { id: "history", num: "07", pt: "Histórico", en: "History" },
 ];
 
 export const ForgeSidebar: React.FC<{
@@ -471,6 +485,7 @@ export const ForgeSidebar: React.FC<{
   appVersion,
   dirtyDraft,
 }) => {
+  const { t } = useI18n();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuAnchorRef = useRef<HTMLDivElement>(null);
 
@@ -508,16 +523,7 @@ export const ForgeSidebar: React.FC<{
   };
 
   return (
-    <aside className="no-select w-[224px] h-full shrink-0 bg-[var(--fill-tertiary)] border-r border-[var(--divider)] flex flex-col gap-[12px] pt-[24px] pb-[20px] px-[18px]">
-      <div className="flex flex-col">
-        <p className="text-[30px] leading-[1.35] font-semibold tracking-tight text-[var(--label-primary)]">
-          forge
-        </p>
-        <p className="text-[10px] leading-[13px] font-normal text-[var(--profile-ink)] tracking-[0.03em]">
-          BUILD. SHIP. REPEAT.
-        </p>
-      </div>
-
+    <aside className="no-select w-[224px] h-full shrink-0 bg-[var(--fill-tertiary)] border-r border-[var(--divider)] flex flex-col gap-[12px] pt-[18px] pb-[20px] px-[18px]">
       {/* Active Profile Card + Popover Menu (27 · Menu de perfis) */}
       <div className="relative" ref={menuAnchorRef}>
         <button
@@ -527,13 +533,13 @@ export const ForgeSidebar: React.FC<{
         >
           <span className="h-[8px] w-[8px] rounded-full bg-[var(--profile-accent)] shrink-0" />
           <span className="w-full truncate text-[12px] leading-[15px] font-semibold text-[var(--label-primary)]">
-            {activeProfile?.name || "Nenhum perfil ativo"}
+            {activeProfile?.name || t("Nenhum perfil ativo", "No active profile")}
           </span>
           <span className="w-full flex items-center justify-between text-[11px] leading-[14px] text-[var(--label-secondary)]">
             <span className="truncate">
               {activeProfile
                 ? `${activeProfile.unrealConfig.configuration} · UE ${activeEngineLabel}`
-                : "Crie seu primeiro projeto"}
+                : t("Crie seu primeiro projeto", "Create your first project")}
             </span>
             <ChevronDown className="w-[12px] h-[12px] shrink-0" />
           </span>
@@ -545,7 +551,7 @@ export const ForgeSidebar: React.FC<{
             style={{ backdropFilter: "blur(24px)" }}
           >
             <p className="px-[8px] py-[4px] text-[10px] leading-[13px] uppercase tracking-[0.04em] text-[var(--label-secondary)]">
-              PERFIS LOCAIS ({profiles.length})
+              {t(`PERFIS LOCAIS (${profiles.length})`, `LOCAL PROFILES (${profiles.length})`)}
             </p>
             <div className="max-h-[240px] overflow-y-auto flex flex-col gap-[2px]">
               {profiles.map((p) => {
@@ -596,7 +602,7 @@ export const ForgeSidebar: React.FC<{
               className="w-full rounded-[8px] px-[10px] py-[7px] flex items-center gap-[8px] text-[12px] font-semibold text-[var(--profile-ink)] hover:bg-[var(--fill-tertiary)] cursor-pointer"
             >
               <Plus className="w-[13px] h-[13px]" />
-              Novo perfil
+              {t("Novo perfil", "New profile")}
             </button>
             <button
               type="button"
@@ -606,7 +612,7 @@ export const ForgeSidebar: React.FC<{
               }}
               className="w-full rounded-[8px] px-[10px] py-[7px] text-left text-[12px] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-tertiary)] cursor-pointer"
             >
-              Gerenciar perfis de projeto…
+              {t("Gerenciar perfis de projeto…", "Manage project profiles…")}
             </button>
           </div>
         )}
@@ -639,7 +645,7 @@ export const ForgeSidebar: React.FC<{
                   active ? "text-[var(--profile-ink)]" : "text-[var(--label-primary)]"
                 }`}
               >
-                {item.label}
+                {t(item.pt, item.en)}
               </span>
             </button>
           );
@@ -647,8 +653,8 @@ export const ForgeSidebar: React.FC<{
       </nav>
 
       {/* Bottom Management + Theme Switcher + Storage */}
-      <div className="mt-auto flex flex-col gap-[14px] pt-[10px]">
-        <div className="flex flex-col gap-[10px] px-[4px]">
+      <div className="mt-auto flex flex-col pt-[12px]">
+        <div className="flex flex-col gap-[10px] px-[4px] pb-[18px]">
           <button
             type="button"
             onClick={() => onNavigate("profiles")}
@@ -658,7 +664,7 @@ export const ForgeSidebar: React.FC<{
                 : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
             }`}
           >
-            Perfis de projeto
+            {t("Perfis de projeto", "Project profiles")}
           </button>
           <button
             type="button"
@@ -669,14 +675,14 @@ export const ForgeSidebar: React.FC<{
                 : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
             }`}
           >
-            Configurações
+            {t("Configurações", "Settings")}
           </button>
         </div>
 
         {/* APARÊNCIA segmented switcher */}
-        <div className="flex flex-col gap-[6px]">
-          <span className="text-[10px] leading-[13px] text-[var(--label-secondary)]">
-            APARÊNCIA
+        <div className="flex flex-col gap-[8px] pt-[16px] pb-[16px] border-t border-[var(--divider)]">
+          <span className="text-[10px] leading-[13px] tracking-[0.04em] text-[var(--label-secondary)] px-[2px]">
+            {t("APARÊNCIA", "APPEARANCE")}
           </span>
           <div className="h-[36px] w-full rounded-[18px] bg-[var(--segmented-bg)] p-[4px] flex items-center gap-[4px]">
             <button
@@ -688,7 +694,7 @@ export const ForgeSidebar: React.FC<{
                   : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
               }`}
             >
-              Claro
+              {t("Claro", "Light")}
             </button>
             <button
               type="button"
@@ -699,7 +705,7 @@ export const ForgeSidebar: React.FC<{
                   : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
               }`}
             >
-              Escuro
+              {t("Escuro", "Dark")}
             </button>
           </div>
         </div>
@@ -707,20 +713,28 @@ export const ForgeSidebar: React.FC<{
         <button
           type="button"
           onClick={() => onNavigate("output")}
-          className="flex flex-col gap-[4px] pt-[6px] border-t border-[var(--divider)] text-left cursor-pointer"
+          className="flex flex-col gap-[4px] pt-[12px] border-t border-[var(--divider)] text-left cursor-pointer"
         >
           <span
             className={`text-[10px] leading-[13px] ${
               dirtyDraft ? "text-[var(--yellow)]" : "text-[var(--profile-ink)]"
             }`}
           >
-            ● &nbsp;{dirtyDraft ? "Salvando alterações…" : "Armazenamento local"}
+            ● &nbsp;
+            {dirtyDraft
+              ? t("Salvando alterações…", "Saving changes…")
+              : t("Armazenamento local", "Local storage")}
           </span>
           <span className="text-[10px] leading-[13px] text-[var(--label-secondary)] truncate w-full">
             {diskInfo && diskInfo.freeBytes > 0
-              ? `${formatBytes(diskInfo.trackedBuildsBytes)} usados · ${formatBytes(
-                  diskInfo.freeBytes
-                )} livres`
+              ? t(
+                  `${formatBytes(diskInfo.trackedBuildsBytes)} usados · ${formatBytes(
+                    diskInfo.freeBytes
+                  )} livres`,
+                  `${formatBytes(diskInfo.trackedBuildsBytes)} used · ${formatBytes(
+                    diskInfo.freeBytes
+                  )} free`
+                )
               : `v${appVersion}  /  Windows 11`}
           </span>
         </button>

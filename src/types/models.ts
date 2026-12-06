@@ -17,6 +17,7 @@ export type ProfileAccentColor =
   | "yellow"
   | "cyan";
 export type ThemeMode = "dark" | "light";
+export type AppLanguage = "pt-BR" | "en";
 export type UpdateChannel = "stable" | "beta";
 export type CloseBehavior = "ask" | "tray" | "exit";
 
@@ -325,6 +326,7 @@ export interface TrayProfileSummary {
 
 export interface TraySnapshot {
   theme: ThemeMode;
+  language?: AppLanguage;
   accentColor: ProfileAccentColor;
   isRunning: boolean;
   canRunActions: boolean;
@@ -357,6 +359,7 @@ export interface TrayNotificationPayload {
   body: string;
   screenTarget: string;
   theme: ThemeMode;
+  language?: AppLanguage;
   accentColor: ProfileAccentColor;
 }
 
@@ -372,6 +375,7 @@ export interface GlobalSettings {
   autoScrollLogs: boolean;
   maxHistoryEntries: number;
   theme?: ThemeMode;
+  language?: AppLanguage;
   confirmBeforeExitWhileRunning?: boolean;
   notifyOnComplete?: boolean;
   updateChannel?: UpdateChannel;

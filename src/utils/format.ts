@@ -1,4 +1,5 @@
 import type {
+  AppLanguage,
   BuildProfile,
   EngineInstallation,
   GitHubRepoSummary,
@@ -9,26 +10,35 @@ import type {
 export interface AccentMeta {
   id: ProfileAccentColor;
   label: string;
+  labelEn: string;
   hex: string;
   darkTextOnAccent: boolean;
 }
 
 export const PROFILE_ACCENTS: AccentMeta[] = [
-  { id: "mint", label: "Mint", hex: "#00dac3", darkTextOnAccent: true },
-  { id: "blue", label: "Azul", hex: "#0091ff", darkTextOnAccent: false },
-  { id: "indigo", label: "Índigo", hex: "#6d7cff", darkTextOnAccent: false },
-  { id: "purple", label: "Roxo", hex: "#db34f2", darkTextOnAccent: false },
-  { id: "pink", label: "Rosa", hex: "#ff375f", darkTextOnAccent: false },
-  { id: "orange", label: "Laranja", hex: "#ff9230", darkTextOnAccent: true },
-  { id: "yellow", label: "Amarelo", hex: "#ffd600", darkTextOnAccent: true },
-  { id: "cyan", label: "Ciano", hex: "#3cd3fe", darkTextOnAccent: true },
+  { id: "mint", label: "Mint", labelEn: "Mint", hex: "#00dac3", darkTextOnAccent: true },
+  { id: "blue", label: "Azul", labelEn: "Blue", hex: "#0091ff", darkTextOnAccent: false },
+  { id: "indigo", label: "Índigo", labelEn: "Indigo", hex: "#6d7cff", darkTextOnAccent: false },
+  { id: "purple", label: "Roxo", labelEn: "Purple", hex: "#db34f2", darkTextOnAccent: false },
+  { id: "pink", label: "Rosa", labelEn: "Pink", hex: "#ff375f", darkTextOnAccent: false },
+  { id: "orange", label: "Laranja", labelEn: "Orange", hex: "#ff9230", darkTextOnAccent: true },
+  { id: "yellow", label: "Amarelo", labelEn: "Yellow", hex: "#ffd600", darkTextOnAccent: true },
+  { id: "cyan", label: "Ciano", labelEn: "Cyan", hex: "#3cd3fe", darkTextOnAccent: true },
 ];
 
 export function getAccentMeta(id?: ProfileAccentColor): AccentMeta {
   return PROFILE_ACCENTS.find((a) => a.id === id) ?? PROFILE_ACCENTS[0];
 }
 
-export function formatBytes(bytes: number): string {
+export function getAccentLabel(
+  id?: ProfileAccentColor,
+  lang: AppLanguage = "pt-BR"
+): string {
+  const meta = getAccentMeta(id);
+  return lang === "en" ? meta.labelEn : meta.label;
+}
+
+export function formatBytes(bytes: number, lang: AppLanguage = "pt-BR"): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
   let value = bytes;
@@ -37,7 +47,12 @@ export function formatBytes(bytes: number): string {
     value /= 1024;
     idx += 1;
   }
-  const formatted = idx >= 2 ? value.toFixed(1).replace(".", ",") : value.toFixed(0);
+  const formatted =
+    idx >= 2
+      ? lang === "en"
+        ? value.toFixed(1)
+        : value.toFixed(1).replace(".", ",")
+      : value.toFixed(0);
   return `${formatted} ${units[idx]}`;
 }
 
@@ -52,47 +67,49 @@ export function formatDurationSecs(secs: number): string {
   return `${mins}m ${String(rem).padStart(2, "0")}s`;
 }
 
-export function formatDatePtBr(iso?: string): string {
+export function formatDatePtBr(iso?: string, lang: AppLanguage = "pt-BR"): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat("pt-BR", {
+  const formatted = new Intl.DateTimeFormat(lang === "en" ? "en-US" : "pt-BR", {
     day: "2-digit",
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
-  })
-    .format(d)
-    .replace(" de ", " ")
-    .replace(".", "");
+  }).format(d);
+  return lang === "en" ? formatted : formatted.replace(" de ", " ").replace(".", "");
 }
 
-export function formatDateShortDay(iso?: string): string {
+export function formatDateShortDay(iso?: string, lang: AppLanguage = "pt-BR"): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return new Intl.DateTimeFormat("pt-BR", {
+  const formatted = new Intl.DateTimeFormat(lang === "en" ? "en-US" : "pt-BR", {
     day: "2-digit",
     month: "short",
     year: "numeric",
-  })
-    .format(d)
-    .replace(/ de /g, " ")
-    .replace(".", "");
+  }).format(d);
+  return lang === "en" ? formatted : formatted.replace(/ de /g, " ").replace(".", "");
 }
 
-export function formatRelativePtBr(iso?: string): string {
-  if (!iso) return "sem registros";
+export function formatRelativePtBr(iso?: string, lang: AppLanguage = "pt-BR"): string {
+  if (!iso) return lang === "en" ? "no records" : "sem registros";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
   const diffMs = Date.now() - d.getTime();
   const mins = Math.max(0, Math.floor(diffMs / 60000));
-  if (mins < 1) return "agora";
-  if (mins < 60) return `há ${mins} min`;
+  if (mins < 1) return lang === "en" ? "just now" : "agora";
+  if (mins < 60) return lang === "en" ? `${mins}m ago` : `há ${mins} min`;
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `há ${hours} ${hours === 1 ? "hora" : "horas"}`;
+  if (hours < 24) {
+    return lang === "en"
+      ? `${hours}h ago`
+      : `há ${hours} ${hours === 1 ? "hora" : "horas"}`;
+  }
   const days = Math.floor(hours / 24);
-  return `há ${days} ${days === 1 ? "dia" : "dias"}`;
+  return lang === "en"
+    ? `${days} ${days === 1 ? "day" : "days"} ago`
+    : `há ${days} ${days === 1 ? "dia" : "dias"}`;
 }
 
 export function formatVersionString(profile: BuildProfile): string {

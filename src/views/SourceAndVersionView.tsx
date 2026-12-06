@@ -1,4 +1,5 @@
 import React from "react";
+import { useI18n } from "../i18n";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -36,12 +37,13 @@ const PipelineStepTabs: React.FC<{
   activeStep: number;
   onNavigate: (s: ScreenId) => void;
 }> = ({ activeStep, onNavigate }) => {
+  const { t } = useI18n();
   const steps: { num: string; label: string; target: ScreenId }[] = [
-    { num: "01", label: "Origem", target: "source" },
-    { num: "02", label: "Versão", target: "version" },
+    { num: "01", label: t("Origem", "Source"), target: "source" },
+    { num: "02", label: t("Versão", "Version"), target: "version" },
     { num: "03", label: "Build", target: "unreal" },
     { num: "04", label: "Steam", target: "steam" },
-    { num: "05", label: "Revisão", target: "review" },
+    { num: "05", label: t("Revisão", "Review"), target: "review" },
   ];
   return (
     <div className="flex flex-wrap items-center gap-[8px]">
@@ -106,6 +108,7 @@ export const SourceView: React.FC<{
   onPickWorktreeDir,
   onNavigate,
 }) => {
+  const { t, lang } = useI18n();
   const { gitConfig } = profile;
   const detectedDefault =
     ghSummary?.defaultBranch?.trim() || gitStatus?.defaultBranch?.trim() || "";
@@ -136,49 +139,67 @@ export const SourceView: React.FC<{
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb="WORKSPACE   /   CÓDIGO-FONTE"
-        rightMeta={`${profile.name}     ·     Alterações salvas localmente`}
-        title="Escolha o ponto de partida."
-        subtitle="Repositório, branch e commit ficam registrados em cada execução."
+        breadcrumb={t(
+          "WORKSPACE   /   CÓDIGO-FONTE",
+          "WORKSPACE   /   SOURCE CONTROL"
+        )}
+        rightMeta={`${profile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
+        title={t("Escolha o ponto de partida.", "Choose the starting point.")}
+        subtitle={t(
+          "Repositório, branch e commit ficam registrados em cada execução.",
+          "Repository, branch, and commit are recorded on every execution."
+        )}
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[18px]">
         <PipelineStepTabs activeStep={1} onNavigate={onNavigate} />
 
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-[12px] items-start">
-          {/* Left card: Repositório */}
+          {/* Left card */}
           <ForgeCard className="flex flex-col gap-[14px]">
             <div>
               <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                Repositório
+                {t("Repositório", "Repository")}
               </h2>
               <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] mt-[4px]">
-                A origem será fixada pelo SHA no início da execução.
+                {t(
+                  "A origem será fixada pelo SHA no início da execução.",
+                  "The source revision is pinned by commit SHA when execution starts."
+                )}
               </p>
             </div>
 
-            <ForgeFieldLabel label="Projeto Unreal (.uproject)">
+            <ForgeFieldLabel label={t("Projeto Unreal (.uproject)", "Unreal project (.uproject)")}>
               <ForgeTextField
                 value={profile.uprojectPath}
                 onChange={(e) =>
                   onChangeProfile({ ...profile, uprojectPath: e.target.value })
                 }
-                placeholder="D:\Projects\Jogo\Jogo.uproject"
-                actionLabel="Procurar…"
+                placeholder={t("D:\\Projects\\Jogo\\Jogo.uproject", "D:\\Projects\\Game\\Game.uproject")}
+                actionLabel={t("Procurar…", "Browse…")}
                 onAction={onBrowseUproject}
               />
             </ForgeFieldLabel>
 
             <ForgeFieldLabel
-              label="Repositório"
+              label={t("Repositório", "Repository")}
               hint={
                 gitStatus?.isGitRepo
-                  ? `Raiz local: ${gitStatus.repoRoot}${
+                  ? `${t("Raiz local", "Local root")}: ${gitStatus.repoRoot}${
                       gitStatus.isDirty
-                        ? ` · ${gitStatus.dirtyFilesCount} alteração(ões) pendente(s)`
-                        : " · Working tree limpo"
+                        ? t(
+                            ` · ${gitStatus.dirtyFilesCount} alteração(ões) pendente(s)`,
+                            ` · ${gitStatus.dirtyFilesCount} pending change(s)`
+                          )
+                        : t(" · Working tree limpo", " · Clean working tree")
                     }`
-                  : "Pasta do .uproject não está em um repositório Git."
+                  : t(
+                      "Pasta do .uproject não está em um repositório Git.",
+                      "The .uproject directory is not inside a Git repository."
+                    )
               }
             >
               <ForgeTextField
@@ -186,17 +207,17 @@ export const SourceView: React.FC<{
                   gitStatus?.githubOwnerRepo ||
                   gitStatus?.remoteUrl ||
                   inspection?.gitRepoRoot ||
-                  "Não conectado a um repositório Git"
+                  t("Não conectado a um repositório Git", "Not connected to a Git repository")
                 }
                 readOnly
-                actionLabel="Atualizar"
+                actionLabel={t("Atualizar", "Refresh")}
                 actionDisabled={fetchingGit}
                 onAction={onRefreshGit}
               />
             </ForgeFieldLabel>
 
             <div className="grid grid-cols-2 gap-[12px]">
-              <ForgeFieldLabel label="Selecionar por">
+              <ForgeFieldLabel label={t("Selecionar por", "Target mode")}>
                 <ForgeSelect
                   value={gitConfig.targetMode}
                   onChange={(e) => {
@@ -223,11 +244,14 @@ export const SourceView: React.FC<{
                 >
                   <option value="default_branch">
                     {detectedDefault
-                      ? `Branch padrão (${detectedDefault})`
-                      : "Branch padrão (detectar do Git)"}
+                      ? t(
+                          `Branch padrão (${detectedDefault})`,
+                          `Default branch (${detectedDefault})`
+                        )
+                      : t("Branch padrão (detectar do Git)", "Default branch (auto-detect)")}
                   </option>
-                  <option value="branch">Branch específica</option>
-                  <option value="commit">Commit específico (SHA)</option>
+                  <option value="branch">{t("Branch específica", "Specific branch")}</option>
+                  <option value="commit">{t("Commit específico (SHA)", "Specific commit (SHA)")}</option>
                 </ForgeSelect>
               </ForgeFieldLabel>
 
@@ -245,12 +269,13 @@ export const SourceView: React.FC<{
                     <>
                       {hasMissingExplicitBranch && (
                         <option value={gitConfig.targetBranch.trim()}>
-                          {gitConfig.targetBranch.trim()} (não encontrada)
+                          {gitConfig.targetBranch.trim()}{" "}
+                          {t("(não encontrada)", "(not found)")}
                         </option>
                       )}
                       {uniqueBranches.map(([cleanName, b]) => (
                         <option key={b.fullName} value={cleanName}>
-                          {cleanName} {b.isCurrent ? "(atual)" : ""}
+                          {cleanName} {b.isCurrent ? t("(atual)", "(current)") : ""}
                         </option>
                       ))}
                     </>
@@ -263,18 +288,28 @@ export const SourceView: React.FC<{
               <ForgeCallout tone="yellow">
                 <div className="flex flex-wrap items-center justify-between gap-[8px]">
                   <span>
-                    A branch configurada (<strong>{gitConfig.targetBranch}</strong>) não
-                    existe neste repositório.{" "}
+                    {t("A branch configurada", "Configured branch")} (
+                    <strong>{gitConfig.targetBranch}</strong>){" "}
+                    {t("não existe neste repositório.", "does not exist in this repository.")}{" "}
                     {detectedDefault
-                      ? `A branch padrão detectada é "${detectedDefault}".`
-                      : "Selecione uma branch existente ou use a detecção automática."}
+                      ? t(
+                          `A branch padrão detectada é "${detectedDefault}".`,
+                          `Detected default branch is "${detectedDefault}".`
+                        )
+                      : t(
+                          "Selecione uma branch existente ou use a detecção automática.",
+                          "Select an existing branch or use automatic detection."
+                        )}
                   </span>
                   <ForgeButton
                     onClick={() => onSelectBranchOrMode("default_branch", "")}
                   >
                     {detectedDefault
-                      ? `Usar branch padrão (${detectedDefault})`
-                      : "Usar branch padrão"}
+                      ? t(
+                          `Usar branch padrão (${detectedDefault})`,
+                          `Use default branch (${detectedDefault})`
+                        )
+                      : t("Usar branch padrão", "Use default branch")}
                   </ForgeButton>
                 </div>
               </ForgeCallout>
@@ -312,35 +347,46 @@ export const SourceView: React.FC<{
                 disabled={fetchingGit || !gitStatus?.isGitRepo}
                 onClick={onFetchRemote}
               >
-                {fetchingGit ? "Sincronizando remotas…" : "Atualizar branches"}
+                {fetchingGit
+                  ? t("Sincronizando remotas…", "Fetching remotes…")
+                  : t("Atualizar branches", "Refresh branches")}
               </ForgeButton>
               <ForgeButton
                 disabled={isRunning || !gitStatus?.isGitRepo}
                 onClick={onSyncNow}
               >
-                Sincronizar agora
+                {t("Sincronizar agora", "Sync now")}
               </ForgeButton>
             </div>
 
             <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-              Branch padrão: {detectedDefault || "não detectada"} ·{" "}
+              {t("Branch padrão", "Default branch")}:{" "}
+              {detectedDefault || t("não detectada", "not detected")} ·{" "}
               {ghSummary
-                ? `${ghSummary.openPrs.length} PR(s) abertos no GitHub`
-                : "Inclui branches remotas e tags."}
+                ? t(
+                    `${ghSummary.openPrs.length} PR(s) abertos no GitHub`,
+                    `${ghSummary.openPrs.length} open PR(s) on GitHub`
+                  )
+                : t(
+                    "Inclui branches remotas e tags.",
+                    "Includes remote branches and tags."
+                  )}
             </p>
           </ForgeCard>
 
-          {/* Right card: Checkout seguro / isolado */}
+          {/* Right card */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Checkout isolado
+              {t("Checkout isolado", "Isolated checkout")}
             </h2>
             <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-              A build pode usar um worktree separado para que seu projeto e
-              alterações locais não sejam descartados.
+              {t(
+                "A build pode usar um worktree separado para que seu projeto e alterações locais não sejam descartados.",
+                "Builds can use a separate worktree so your active editor workspace and local edits are untouched."
+              )}
             </p>
 
-            <ForgeFieldLabel label="Modo de checkout">
+            <ForgeFieldLabel label={t("Modo de checkout", "Checkout mode")}>
               <ForgeSelect
                 value={gitConfig.syncMode}
                 onChange={(e) =>
@@ -354,16 +400,22 @@ export const SourceView: React.FC<{
                 }
               >
                 <option value="isolated_worktree">
-                  Git Worktree isolada (Recomendado)
+                  {t(
+                    "Git Worktree isolada (Recomendado)",
+                    "Isolated Git Worktree (Recommended)"
+                  )}
                 </option>
                 <option value="direct_safe">
-                  Checkout direto seguro no repositório
+                  {t(
+                    "Checkout direto seguro no repositório",
+                    "Safe direct checkout in repository"
+                  )}
                 </option>
               </ForgeSelect>
             </ForgeFieldLabel>
 
             {gitConfig.syncMode === "isolated_worktree" ? (
-              <ForgeFieldLabel label="Diretório do worktree">
+              <ForgeFieldLabel label={t("Diretório do worktree", "Worktree directory")}>
                 <ForgeTextField
                   value={gitConfig.worktreePath}
                   onChange={(e) =>
@@ -373,12 +425,17 @@ export const SourceView: React.FC<{
                     })
                   }
                   placeholder={defaultWorktreeRoot}
-                  actionLabel="Procurar…"
+                  actionLabel={t("Procurar…", "Browse…")}
                   onAction={onPickWorktreeDir}
                 />
               </ForgeFieldLabel>
             ) : (
-              <ForgeFieldLabel label="Se houver alterações locais (dirty tree)">
+              <ForgeFieldLabel
+                label={t(
+                  "Se houver alterações locais (dirty tree)",
+                  "If uncommitted changes exist (dirty tree)"
+                )}
+              >
                 <ForgeSelect
                   value={gitConfig.dirtyPolicy}
                   onChange={(e) =>
@@ -391,8 +448,12 @@ export const SourceView: React.FC<{
                     })
                   }
                 >
-                  <option value="abort">Abortar por segurança</option>
-                  <option value="auto_stash">Auto-Stash temporário e restaurar</option>
+                  <option value="abort">
+                    {t("Abortar por segurança", "Abort for safety")}
+                  </option>
+                  <option value="auto_stash">
+                    {t("Auto-Stash temporário e restaurar", "Temporary Auto-Stash and restore")}
+                  </option>
                 </ForgeSelect>
               </ForgeFieldLabel>
             )}
@@ -406,7 +467,10 @@ export const SourceView: React.FC<{
                     gitConfig: { ...gitConfig, enabledInPipeline: v },
                   })
                 }
-                label="Executar sincronização Git na pipeline"
+                label={t(
+                  "Executar sincronização Git na pipeline",
+                  "Run Git sync during pipeline"
+                )}
               />
               <ForgeCheckbox
                 checked={gitConfig.autoPull}
@@ -416,7 +480,10 @@ export const SourceView: React.FC<{
                     gitConfig: { ...gitConfig, autoPull: v },
                   })
                 }
-                label="Pull fast-forward antes da build"
+                label={t(
+                  "Pull fast-forward antes da build",
+                  "Fast-forward pull before build"
+                )}
               />
               <ForgeCheckbox
                 checked={gitConfig.restoreBranchAfterBuild}
@@ -426,21 +493,30 @@ export const SourceView: React.FC<{
                     gitConfig: { ...gitConfig, restoreBranchAfterBuild: v },
                   })
                 }
-                label="Restaurar branch anterior após concluir"
+                label={t(
+                  "Restaurar branch anterior após concluir",
+                  "Restore previous branch after completion"
+                )}
               />
             </div>
 
             <div>
               <ForgeStatusBadge tone={hasGithubPat ? "green" : "neutral"}>
                 {hasGithubPat
-                  ? "Autenticação GitHub local configurada"
-                  : "GitHub PAT opcional (repositórios públicos)"}
+                  ? t(
+                      "Autenticação GitHub local configurada",
+                      "Local GitHub authentication configured"
+                    )
+                  : t(
+                      "GitHub PAT opcional (repositórios públicos)",
+                      "GitHub PAT optional (public repositories)"
+                    )}
               </ForgeStatusBadge>
             </div>
 
             <div>
               <ForgeButton onClick={() => onNavigate("settings")}>
-                Gerenciar conexão
+                {t("Gerenciar conexão", "Manage connection")}
               </ForgeButton>
             </div>
           </ForgeCard>
@@ -449,19 +525,22 @@ export const SourceView: React.FC<{
         {/* Commits table */}
         <div className="flex flex-col gap-[4px]">
           <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-            Commit de origem
+            {t("Commit de origem", "Source commit")}
           </h3>
           <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-            Selecione um commit ou use o mais recente da branch ao executar.
+            {t(
+              "Selecione um commit ou use o mais recente da branch ao executar.",
+              "Select a specific commit or always use the latest branch commit when running."
+            )}
           </p>
         </div>
 
         <ForgeCard className="px-[16px] py-[6px]">
           <div className="grid grid-cols-[170px_110px_1fr_210px] gap-[12px] py-[10px] border-b border-[var(--divider)] text-[10px] leading-[13px] text-[var(--label-secondary)] uppercase">
-            <span>SELEÇÃO</span>
+            <span>{t("SELEÇÃO", "SELECT")}</span>
             <span>COMMIT</span>
-            <span>MENSAGEM</span>
-            <span>AUTOR / DATA</span>
+            <span>{t("MENSAGEM", "MESSAGE")}</span>
+            <span>{t("AUTOR / DATA", "AUTHOR / DATE")}</span>
           </div>
 
           <div className="max-h-[250px] overflow-y-auto divide-y divide-[var(--divider)]">
@@ -490,15 +569,20 @@ export const SourceView: React.FC<{
                     },
                   });
                 }}
-                label="Usar HEAD da branch"
+                label={t("Usar HEAD da branch", "Use branch HEAD")}
               />
               <span className="font-mono-code text-[11px] text-[var(--profile-ink)]">
                 {commits[0]?.shortHash || "HEAD"}
               </span>
               <span className="text-[var(--label-secondary)] truncate">
-                Último commit disponível na branch {activeBranch}
+                {t(
+                  `Último commit disponível na branch ${activeBranch}`,
+                  `Latest commit available on branch ${activeBranch}`
+                )}
               </span>
-              <span className="text-[var(--label-secondary)]">Automático</span>
+              <span className="text-[var(--label-secondary)]">
+                {t("Automático", "Automatic")}
+              </span>
             </div>
 
             {commits.map((c) => {
@@ -533,7 +617,7 @@ export const SourceView: React.FC<{
                         },
                       })
                     }
-                    label={isSelected ? "Fixar este commit" : ""}
+                    label={isSelected ? t("Fixar este commit", "Pin this commit") : ""}
                   />
                   <span className="font-mono-code text-[11px] text-[var(--label-primary)]">
                     {c.shortHash}
@@ -542,7 +626,7 @@ export const SourceView: React.FC<{
                     {c.subject}
                   </span>
                   <span className="text-[var(--profile-ink)] truncate">
-                    {c.authorName} · {formatDatePtBr(c.dateIso)}
+                    {c.authorName} · {formatDatePtBr(c.dateIso, lang)}
                   </span>
                 </div>
               );
@@ -550,24 +634,31 @@ export const SourceView: React.FC<{
 
             {commits.length === 0 && (
               <p className="py-[14px] text-[12px] text-[var(--label-secondary)]">
-                Nenhum commit carregado para {activeBranch}.
+                {t(
+                  `Nenhum commit carregado para ${activeBranch}.`,
+                  `No commits loaded for ${activeBranch}.`
+                )}
               </p>
             )}
           </div>
         </ForgeCard>
 
         <ForgeCallout tone="accent">
-          Selecionado: {activeBranch} @ {shortSha}. O SHA exato será registrado no
-          histórico, mesmo que a branch avance.
+          {t(
+            `Selecionado: ${activeBranch} @ ${shortSha}. O SHA exato será registrado no histórico, mesmo que a branch avance.`,
+            `Selected: ${activeBranch} @ ${shortSha}. The exact commit SHA will be recorded in history even if the branch advances.`
+          )}
         </ForgeCallout>
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     PERFIL LOCAL`}
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
       >
-        <ForgeButton onClick={() => onNavigate("overview")}>Voltar</ForgeButton>
+        <ForgeButton onClick={() => onNavigate("overview")}>
+          {t("Voltar", "Back")}
+        </ForgeButton>
         <ForgeButton variant="primary" onClick={() => onNavigate("version")}>
-          Continuar para versão
+          {t("Continuar para versão", "Continue to version")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>
@@ -589,6 +680,7 @@ export const VersionView: React.FC<{
   onChangeProfile,
   onNavigate,
 }) => {
+  const { t, lang } = useI18n();
   const vc = profile.versionConfig;
   const versionStr = formatVersionString(profile);
   const activeBranch = resolveTargetBranchDisplay(profile, gitStatus);
@@ -611,8 +703,14 @@ export const VersionView: React.FC<{
       const ok = await api.syncVersionIniNow(profile.uprojectPath, versionStr);
       setIniSyncFeedback(
         ok
-          ? `DefaultGame.ini atualizado: ProjectVersion=${versionStr}`
-          : "Config/DefaultGame.ini não encontrado neste projeto."
+          ? t(
+              `DefaultGame.ini atualizado: ProjectVersion=${versionStr}`,
+              `DefaultGame.ini updated: ProjectVersion=${versionStr}`
+            )
+          : t(
+              "Config/DefaultGame.ini não encontrado neste projeto.",
+              "Config/DefaultGame.ini not found in this project."
+            )
       );
     } catch (e) {
       setIniSyncFeedback(String(e));
@@ -622,10 +720,19 @@ export const VersionView: React.FC<{
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb="WORKSPACE   /   VERSIONAMENTO"
-        rightMeta={`${profile.name}     ·     Alterações salvas localmente`}
-        title="Nomeie sua entrega."
-        subtitle="Versionamento claro mantém histórico, pacotes e uploads da Steam alinhados."
+        breadcrumb={t(
+          "WORKSPACE   /   VERSIONAMENTO",
+          "WORKSPACE   /   VERSIONING"
+        )}
+        rightMeta={`${profile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
+        title={t("Nomeie sua entrega.", "Name your release.")}
+        subtitle={t(
+          "Versionamento claro mantém histórico, pacotes e uploads da Steam alinhados.",
+          "Clear versioning keeps build history, local packages, and Steam uploads in sync."
+        )}
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[18px]">
@@ -635,7 +742,7 @@ export const VersionView: React.FC<{
           {/* Left card */}
           <ForgeCard className="flex flex-col gap-[14px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Versão do pacote
+              {t("Versão do pacote", "Package version")}
             </h2>
 
             <div className="grid grid-cols-3 gap-[12px]">
@@ -665,7 +772,7 @@ export const VersionView: React.FC<{
               </ForgeFieldLabel>
             </div>
 
-            <ForgeFieldLabel label="Canal / pré-lançamento">
+            <ForgeFieldLabel label={t("Canal / pré-lançamento", "Channel / pre-release")}>
               <ForgeSelect
                 value={
                   ["", "alpha", "beta", "rc.1", "rc.2", "dev"].includes(vc.preRelease)
@@ -678,7 +785,7 @@ export const VersionView: React.FC<{
                   }
                 }}
               >
-                <option value="">Release (sem sufixo)</option>
+                <option value="">{t("Release (sem sufixo)", "Release (no suffix)")}</option>
                 <option value="dev">dev</option>
                 <option value="alpha">alpha</option>
                 <option value="beta">beta</option>
@@ -691,8 +798,11 @@ export const VersionView: React.FC<{
             </ForgeFieldLabel>
 
             <ForgeFieldLabel
-              label="Número da próxima build"
-              hint="O número é reservado ao executar e incrementado ao concluir."
+              label={t("Número da próxima build", "Next build number")}
+              hint={t(
+                "O número é reservado ao executar e incrementado ao concluir.",
+                "The number is reserved on start and incremented when completed."
+              )}
             >
               <ForgeTextField
                 type="number"
@@ -703,8 +813,8 @@ export const VersionView: React.FC<{
                 }
                 actionLabel={
                   vc.autoIncrementBuild
-                    ? "Incremento automático: ON"
-                    : "Incremento automático: OFF"
+                    ? t("Incremento automático: ON", "Auto increment: ON")
+                    : t("Incremento automático: OFF", "Auto increment: OFF")
                 }
                 onAction={() =>
                   patchVc({ autoIncrementBuild: !vc.autoIncrementBuild })
@@ -712,7 +822,7 @@ export const VersionView: React.FC<{
               />
             </ForgeFieldLabel>
 
-            <ForgeFieldLabel label="Formato do identificador">
+            <ForgeFieldLabel label={t("Formato do identificador", "Identifier template")}>
               <ForgeTextField
                 value={vc.versionTemplate}
                 onChange={(e) => patchVc({ versionTemplate: e.target.value })}
@@ -724,7 +834,7 @@ export const VersionView: React.FC<{
           {/* Right card: Preview */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <span className="text-[10px] leading-[13px] text-[var(--profile-ink)] uppercase tracking-[0.04em]">
-              PRÓXIMA ENTREGA
+              {t("PRÓXIMA ENTREGA", "NEXT RELEASE")}
             </span>
             <p className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
               {versionStr}
@@ -734,25 +844,34 @@ export const VersionView: React.FC<{
             </p>
 
             <div className="flex flex-col gap-[8px] py-[4px]">
-              <ForgeKeyValue label="Perfil" value={profile.name} />
-              <ForgeKeyValue label="Origem" value={`${activeBranch} @ ${shortSha}`} />
-              <ForgeKeyValue label="Responsável" value={authorName} />
+              <ForgeKeyValue label={t("Perfil", "Profile")} value={profile.name} />
               <ForgeKeyValue
-                label="Data prevista"
-                value={formatDateShortDay(new Date().toISOString())}
+                label={t("Origem", "Source")}
+                value={`${activeBranch} @ ${shortSha}`}
               />
               <ForgeKeyValue
-                label="Build anterior"
+                label={t("Responsável", "Author")}
+                value={authorName}
+              />
+              <ForgeKeyValue
+                label={t("Data prevista", "Target date")}
+                value={formatDateShortDay(new Date().toISOString(), lang)}
+              />
+              <ForgeKeyValue
+                label={t("Build anterior", "Previous build")}
                 value={
                   latestBuild
                     ? `#${latestBuild.buildNumber} · ${latestBuild.version}`
-                    : "Primeira build"
+                    : t("Primeira build", "First build")
                 }
               />
             </div>
 
             <ForgeCallout tone="accent">
-              A versão do jogo e o BuildID da Steam são identificadores diferentes.
+              {t(
+                "A versão do jogo e o BuildID da Steam são identificadores diferentes.",
+                "Game version and Steam BuildID are separate identifiers."
+              )}
             </ForgeCallout>
           </ForgeCard>
         </div>
@@ -760,11 +879,19 @@ export const VersionView: React.FC<{
         {/* Notas desta build */}
         <ForgeCard className="flex flex-col gap-[12px]">
           <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-            Notas e sincronização com o projeto
+            {t(
+              "Notas e sincronização com o projeto",
+              "Notes and project sync"
+            )}
           </h2>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px]">
-            <ForgeFieldLabel label="Descrição enviada para a Steam (SteamPipe)">
+            <ForgeFieldLabel
+              label={t(
+                "Descrição enviada para a Steam (SteamPipe)",
+                "Description uploaded to Steam (SteamPipe)"
+              )}
+            >
               <ForgeTextField
                 value={vc.steamDescTemplate}
                 onChange={(e) => patchVc({ steamDescTemplate: e.target.value })}
@@ -772,11 +899,14 @@ export const VersionView: React.FC<{
               />
             </ForgeFieldLabel>
 
-            <ForgeFieldLabel label="Notas desta build (opcional)">
+            <ForgeFieldLabel label={t("Notas desta build (opcional)", "Release notes (optional)")}>
               <ForgeTextField
                 value={vc.releaseNotes || ""}
                 onChange={(e) => patchVc({ releaseNotes: e.target.value })}
-                placeholder="Ex: Release candidate 1 · Ajustes de streaming e localização."
+                placeholder={t(
+                  "Ex: Release candidate 1 · Ajustes de streaming e localização.",
+                  "e.g. Release candidate 1 · Streaming and localization fixes."
+                )}
               />
             </ForgeFieldLabel>
           </div>
@@ -785,7 +915,10 @@ export const VersionView: React.FC<{
             <ForgeCheckbox
               checked={vc.syncToDefaultGameIni}
               onChange={(v) => patchVc({ syncToDefaultGameIni: v })}
-              label="Aplicar ProjectVersion ao DefaultGame.ini durante a build"
+              label={t(
+                "Aplicar ProjectVersion ao DefaultGame.ini durante a build",
+                "Write ProjectVersion to DefaultGame.ini during build"
+              )}
             />
             <div className="flex items-center gap-[10px]">
               {iniSyncFeedback && (
@@ -797,7 +930,7 @@ export const VersionView: React.FC<{
                 disabled={!profile.uprojectPath}
                 onClick={() => void handleSyncIniNow()}
               >
-                Gravar no DefaultGame.ini agora
+                {t("Gravar no DefaultGame.ini agora", "Write to DefaultGame.ini now")}
               </ForgeButton>
             </div>
           </div>
@@ -805,11 +938,13 @@ export const VersionView: React.FC<{
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     PERFIL LOCAL`}
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
       >
-        <ForgeButton onClick={() => onNavigate("source")}>Voltar</ForgeButton>
+        <ForgeButton onClick={() => onNavigate("source")}>
+          {t("Voltar", "Back")}
+        </ForgeButton>
         <ForgeButton variant="primary" onClick={() => onNavigate("unreal")}>
-          Configurar Unreal
+          {t("Configurar Unreal", "Configure Unreal")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>

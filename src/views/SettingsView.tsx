@@ -3,13 +3,13 @@ import { check } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type {
+  AppLanguage,
   BuildProfile,
   CloseBehavior,
   EngineInstallation,
   GlobalSecretsStatus,
   GlobalSettings,
   IdeInstallation,
-  ThemeMode,
   UpdateChannel,
 } from "../types/models";
 import {
@@ -28,6 +28,7 @@ import {
   type ScreenId,
 } from "../components/ForgeUI";
 import { TrayRadioOption } from "../components/TrayUI";
+import { useI18n } from "../i18n";
 import { api, type AppUpdateStatus } from "../api/tauri";
 
 export type SettingsTab =
@@ -48,7 +49,6 @@ export const SettingsView: React.FC<{
   rescanning: boolean;
   onChangeSettings: (s: GlobalSettings) => void;
   onSaveSettingsNow: (s: GlobalSettings) => void;
-  onChangeTheme: (t: ThemeMode) => void;
   onRescanEnvironment: () => void;
   onSaveGithubPat: (pat: string) => void;
   onNavigate: (s: ScreenId) => void;
@@ -63,12 +63,12 @@ export const SettingsView: React.FC<{
   rescanning,
   onChangeSettings,
   onSaveSettingsNow,
-  onChangeTheme,
   onRescanEnvironment,
   onSaveGithubPat,
   onNavigate,
   requestedTab,
 }) => {
+  const { lang, t } = useI18n();
   const [tab, setTab] = useState<SettingsTab>(requestedTab || "env");
 
   useEffect(() => {
@@ -101,7 +101,9 @@ export const SettingsView: React.FC<{
   };
 
   const handleAddManualEngine = async () => {
-    const dir = await api.pickFolder("Selecionar pasta raiz da Unreal Engine (contendo Engine/)");
+    const dir = await api.pickFolder(
+      t("Selecionar pasta raiz da Unreal Engine (contendo Engine/)", "Select Unreal Engine root folder (containing Engine/)")
+    );
     if (!dir) return;
     if (!settings.customEngines.includes(dir)) {
       const next = {
@@ -114,23 +116,23 @@ export const SettingsView: React.FC<{
   };
 
   const handleBrowseDefaultSdk = async () => {
-    const dir = await api.pickFolder("Selecionar pasta raiz do Steamworks SDK");
+    const dir = await api.pickFolder(t("Selecionar pasta raiz do Steamworks SDK", "Select Steamworks SDK root folder"));
     if (dir) patchSettings({ defaultSteamSdkPath: dir });
   };
 
   const handleBrowseDefaultBuilds = async () => {
-    const dir = await api.pickFolder("Selecionar pasta padrão para saída de builds");
+    const dir = await api.pickFolder(t("Selecionar pasta padrão para saída de builds", "Select default build output folder"));
     if (dir) patchSettings({ defaultBuildsRoot: dir });
   };
 
   const handleBrowseDefaultWorktrees = async () => {
-    const dir = await api.pickFolder("Selecionar pasta padrão para Git Worktrees");
+    const dir = await api.pickFolder(t("Selecionar pasta padrão para Git Worktrees", "Select default Git Worktrees folder"));
     if (dir) patchSettings({ defaultWorktreeRoot: dir });
   };
 
   const handleBrowseCustomIdeExe = async () => {
-    const file = await api.pickFile("Selecionar executável da IDE", [
-      { name: "Executável Windows", extensions: ["exe"] },
+    const file = await api.pickFile(t("Selecionar executável da IDE", "Select IDE executable"), [
+      { name: t("Executável Windows", "Windows Executable"), extensions: ["exe"] },
     ]);
     if (file) setCustomIdeExe(file);
   };
@@ -160,13 +162,12 @@ export const SettingsView: React.FC<{
       checking: true,
       downloading: false,
       percent: 0,
-      message: "Verificando releases no GitHub…",
+      message: t("Verificando releases no GitHub…", "Checking GitHub releases…"),
       availableVersion: null,
       notes: null,
     });
 
     if (!updateStatus?.updaterConfigured) {
-      // Check GitHub Releases API in read-only mode to show if release exists
       try {
         const res = await fetch(
           "https://api.github.com/repos/spikeleez/unreal-build-studio/releases/latest",
@@ -182,8 +183,14 @@ export const SettingsView: React.FC<{
             notes: data.body || null,
             message:
               data.tag_name
-                ? `Última release publicada no GitHub: ${data.tag_name}. Configure TAURI_SIGNING_PRIVATE_KEY e pubkey no tauri.conf.json para habilitar instalação automática assinada.`
-                : "Conectado ao repositório de releases. Nenhuma release assinada encontrada ainda.",
+                ? t(
+                    `Última release publicada no GitHub: ${data.tag_name}. Configure TAURI_SIGNING_PRIVATE_KEY e pubkey no tauri.conf.json para habilitar instalação automática assinada.`,
+                    `Latest release published on GitHub: ${data.tag_name}. Configure TAURI_SIGNING_PRIVATE_KEY and pubkey in tauri.conf.json to enable signed auto-updates.`
+                  )
+                : t(
+                    "Conectado ao repositório de releases. Nenhuma release assinada encontrada ainda.",
+                    "Connected to releases repository. No signed release found yet."
+                  ),
           });
         } else {
           setUpdaterState({
@@ -192,8 +199,10 @@ export const SettingsView: React.FC<{
             percent: 0,
             availableVersion: null,
             notes: null,
-            message:
+            message: t(
               "Pipeline de releases pronta em .github/workflows/release.yml. Publique uma tag v* após gerar sua chave em `tauri signer generate` para habilitar auto-update.",
+              "Release workflow ready at .github/workflows/release.yml. Push a v* tag after generating your key via `tauri signer generate` to enable auto-updates."
+            ),
           });
         }
       } catch (e) {
@@ -203,7 +212,7 @@ export const SettingsView: React.FC<{
           percent: 0,
           availableVersion: null,
           notes: null,
-          message: `Não foi possível consultar o GitHub agora: ${String(e)}`,
+          message: t(`Não foi possível consultar o GitHub agora: ${String(e)}`, `Could not reach GitHub right now: ${String(e)}`),
         });
       }
       return;
@@ -218,7 +227,10 @@ export const SettingsView: React.FC<{
           percent: 0,
           availableVersion: null,
           notes: null,
-          message: `Você já está na versão mais recente (v${updateStatus.currentVersion}).`,
+          message: t(
+            `Você já está na versão mais recente (v${updateStatus.currentVersion}).`,
+            `You are already on the latest version (v${updateStatus.currentVersion}).`
+          ),
         });
         return;
       }
@@ -229,7 +241,10 @@ export const SettingsView: React.FC<{
         percent: 0,
         availableVersion: update.version,
         notes: update.body ?? null,
-        message: `Nova versão ${update.version} encontrada! Baixando instalador NSIS…`,
+        message: t(
+          `Nova versão ${update.version} encontrada! Baixando instalador NSIS…`,
+          `New version ${update.version} found! Downloading NSIS installer…`
+        ),
       });
 
       let downloaded = 0;
@@ -246,7 +261,10 @@ export const SettingsView: React.FC<{
             ...prev,
             percent: 100,
             downloading: false,
-            message: "Download concluído. Reiniciando para aplicar atualização…",
+            message: t(
+              "Download concluído. Reiniciando para aplicar atualização…",
+              "Download complete. Restarting to apply update…"
+            ),
           }));
         }
       });
@@ -259,104 +277,83 @@ export const SettingsView: React.FC<{
         percent: 0,
         availableVersion: null,
         notes: null,
-        message: `Erro verificando atualizações: ${String(e)}`,
+        message: t(`Erro verificando atualizações: ${String(e)}`, `Error checking for updates: ${String(e)}`),
       });
     }
   };
 
   const tabs: { id: SettingsTab; label: string }[] = [
-    { id: "env", label: "Ambiente e IDEs" },
-    { id: "integrations", label: "Integrações" },
-    { id: "security", label: "Segurança" },
-    { id: "prefs", label: "Preferências" },
-    { id: "tray", label: "Bandeja do Windows" },
-    { id: "updates", label: "Atualizações e Diagnóstico" },
+    { id: "env", label: t("Ambiente e IDEs", "Environment & IDEs") },
+    { id: "integrations", label: t("Integrações", "Integrations") },
+    { id: "security", label: t("Segurança", "Security") },
+    { id: "prefs", label: t("Idioma e preferências", "Language & preferences") },
+    { id: "tray", label: t("Bandeja do Windows", "Windows Tray") },
+    { id: "updates", label: t("Atualizações e Diagnóstico", "Updates & Diagnostics") },
   ];
 
-  const themeMode: ThemeMode = settings.theme === "light" ? "light" : "dark";
+  const handleSelectLanguage = (nextLang: AppLanguage) => {
+    if ((settings.language || "pt-BR") === nextLang) return;
+    const next: GlobalSettings = { ...settings, language: nextLang };
+    onChangeSettings(next);
+    onSaveSettingsNow(next);
+  };
 
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb="WORKSPACE   /   CONFIGURAÇÕES"
-        rightMeta={`${profile.name}     ·     Alterações salvas localmente`}
+        breadcrumb={t("WORKSPACE   /   CONFIGURAÇÕES", "WORKSPACE   /   SETTINGS")}
+        rightMeta={`${profile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
         title={
-          tab === "tray" ? "Bandeja do Windows" : "Seu ambiente, do seu jeito."
+          tab === "tray"
+            ? t("Bandeja do Windows", "Windows Tray")
+            : t("Seu ambiente, do seu jeito.", "Your environment, your way.")
         }
         subtitle={
           tab === "tray"
-            ? "Controle o app em segundo plano, sem interromper seu fluxo."
-            : "Preferências globais deste computador que não alteram os perfis de build."
+            ? t(
+                "Controle o app em segundo plano, sem interromper seu fluxo.",
+                "Control the app in the background without interrupting your workflow."
+              )
+            : t(
+                "Preferências globais deste computador que não alteram os perfis de build.",
+                "Global preferences for this computer that do not modify build profiles."
+              )
         }
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
         {/* Category Pills */}
         <div className="flex flex-wrap items-center gap-[8px]">
-          {tabs.map((t) => {
-            const active = tab === t.id;
+          {tabs.map((item) => {
+            const active = tab === item.id;
             return (
               <button
-                key={t.id}
+                key={item.id}
                 type="button"
-                onClick={() => setTab(t.id)}
+                onClick={() => setTab(item.id)}
                 className={`rounded-[5px] px-[9px] py-[4px] text-[10px] leading-[13px] cursor-pointer transition-colors ${
                   active
                     ? "bg-[var(--profile-tint)] text-[var(--profile-ink)] font-semibold"
                     : "bg-[var(--window-background)] border border-[var(--divider)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
                 }`}
               >
-                {t.label}
+                {item.label}
               </button>
             );
           })}
         </div>
 
-        {/* Theme Switcher Card (always accessible at top of Settings matching Figma) */}
-        <ForgeCard className="flex flex-wrap items-center justify-between gap-[16px]">
-          <div className="flex flex-col gap-[4px]">
-            <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Aparência
-            </h2>
-            <p className="text-[13px] text-[var(--label-secondary)]">
-              Claro ou escuro, em todos os seus projetos.
-            </p>
-            <p className="text-[11px] text-[var(--label-secondary)]">
-              Preferência deste computador · Não altera perfis ou builds.
-            </p>
-          </div>
-
-          <div className="h-[36px] w-[260px] rounded-[18px] bg-[var(--segmented-bg)] p-[4px] flex items-center gap-[4px]">
-            <button
-              type="button"
-              onClick={() => onChangeTheme("light")}
-              className={`flex-1 h-full rounded-[14px] text-[12px] cursor-pointer transition-all ${
-                themeMode === "light"
-                  ? "bg-[var(--segmented-active-bg)] text-[var(--label-primary)] font-semibold shadow-sm"
-                  : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
-              }`}
-            >
-              Claro
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeTheme("dark")}
-              className={`flex-1 h-full rounded-[14px] text-[12px] cursor-pointer transition-all ${
-                themeMode === "dark"
-                  ? "bg-[var(--segmented-active-bg)] text-[var(--label-primary)] font-semibold shadow-sm"
-                  : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
-              }`}
-            >
-              Escuro
-            </button>
-          </div>
-        </ForgeCard>
-
         {tab === "env" && (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
             <ForgeCard className="flex flex-col gap-[12px]">
               <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                Engines Unreal disponíveis ({engines.length})
+                {t(
+                  `Engines Unreal disponíveis (${engines.length})`,
+                  `Available Unreal Engines (${engines.length})`
+                )}
               </h3>
               <div className="flex flex-col gap-[8px] max-h-[180px] overflow-y-auto">
                 {engines.map((e) => (
@@ -368,47 +365,55 @@ export const SettingsView: React.FC<{
                 ))}
                 {engines.length === 0 && (
                   <p className="text-[12px] text-[var(--label-secondary)]">
-                    Nenhuma Unreal Engine detectada automaticamente.
+                    {t(
+                      "Nenhuma Unreal Engine detectada automaticamente.",
+                      "No Unreal Engine installation automatically detected."
+                    )}
                   </p>
                 )}
               </div>
 
               <div className="flex flex-wrap items-center gap-[8px]">
                 <ForgeButton disabled={rescanning} onClick={onRescanEnvironment}>
-                  {rescanning ? "Detectando…" : "Detectar instalações"}
+                  {rescanning
+                    ? t("Detectando…", "Scanning…")
+                    : t("Detectar instalações", "Detect installations")}
                 </ForgeButton>
                 <ForgeButton onClick={() => void handleAddManualEngine()}>
-                  Adicionar manualmente
+                  {t("Adicionar manualmente", "Add manually")}
                 </ForgeButton>
               </div>
               <p className="text-[12px] text-[var(--label-secondary)]">
-                Lê Registro do Windows, Epic Launcher e pastas manuais (Build.version).
+                {t(
+                  "Lê Registro do Windows, Epic Launcher e pastas manuais (Build.version).",
+                  "Reads Windows Registry, Epic Games Launcher, and manual folders (Build.version)."
+                )}
               </p>
             </ForgeCard>
 
             <ForgeCard className="flex flex-col gap-[12px]">
               <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                IDEs e atalhos ({ides.length})
+                {t(`IDEs e atalhos (${ides.length})`, `IDEs & shortcuts (${ides.length})`)}
               </h3>
               <div className="flex flex-col gap-[8px]">
                 {ides.map((ide) => (
                   <ForgeKeyValue
                     key={ide.id}
                     label={ide.name}
-                    value={ide.detected ? "Detectada" : "Personalizada"}
+                    value={ide.detected ? t("Detectada", "Detected") : t("Personalizada", "Custom")}
                   />
                 ))}
               </div>
 
               <div className="border-t border-[var(--divider)] pt-[10px] flex flex-col gap-[8px]">
                 <span className="text-[11px] font-semibold text-[var(--label-secondary)]">
-                  Cadastrar executável personalizado
+                  {t("Cadastrar executável personalizado", "Register custom executable")}
                 </span>
                 <div className="grid grid-cols-2 gap-[8px]">
                   <ForgeTextField
                     value={customIdeName}
                     onChange={(e) => setCustomIdeName(e.target.value)}
-                    placeholder="Nome (ex: Neovim / Custom IDE)"
+                    placeholder={t("Nome (ex: Neovim / Custom IDE)", "Name (e.g. Neovim / Custom IDE)")}
                   />
                   <ForgeTextField
                     value={customIdeArgs}
@@ -419,8 +424,8 @@ export const SettingsView: React.FC<{
                 <ForgeTextField
                   value={customIdeExe}
                   onChange={(e) => setCustomIdeExe(e.target.value)}
-                  placeholder="Caminho do executável .exe"
-                  actionLabel="Procurar…"
+                  placeholder={t("Caminho do executável .exe", "Executable path (.exe)")}
+                  actionLabel={t("Procurar…", "Browse…")}
                   onAction={() => void handleBrowseCustomIdeExe()}
                 />
                 <div>
@@ -429,7 +434,7 @@ export const SettingsView: React.FC<{
                     disabled={!customIdeName.trim() || !customIdeExe.trim()}
                     onClick={handleAddCustomIde}
                   >
-                    Adicionar IDE
+                    {t("Adicionar IDE", "Add IDE")}
                   </ForgeButton>
                 </div>
               </div>
@@ -441,39 +446,39 @@ export const SettingsView: React.FC<{
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
             <ForgeCard className="flex flex-col gap-[12px]">
               <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                Caminhos padrão e Steam SDK
+                {t("Caminhos padrão e Steam SDK", "Default paths & Steam SDK")}
               </h3>
 
-              <ForgeFieldLabel label="Steamworks SDK padrão">
+              <ForgeFieldLabel label={t("Steamworks SDK padrão", "Default Steamworks SDK")}>
                 <ForgeTextField
                   value={settings.defaultSteamSdkPath}
                   onChange={(e) =>
                     patchSettings({ defaultSteamSdkPath: e.target.value })
                   }
                   placeholder="C:\SDKs\Steam SDK"
-                  actionLabel="Procurar…"
+                  actionLabel={t("Procurar…", "Browse…")}
                   onAction={() => void handleBrowseDefaultSdk()}
                 />
               </ForgeFieldLabel>
 
-              <ForgeFieldLabel label="Diretório raiz padrão de builds">
+              <ForgeFieldLabel label={t("Diretório raiz padrão de builds", "Default builds root directory")}>
                 <ForgeTextField
                   value={settings.defaultBuildsRoot}
                   onChange={(e) =>
                     patchSettings({ defaultBuildsRoot: e.target.value })
                   }
-                  actionLabel="Procurar…"
+                  actionLabel={t("Procurar…", "Browse…")}
                   onAction={() => void handleBrowseDefaultBuilds()}
                 />
               </ForgeFieldLabel>
 
-              <ForgeFieldLabel label="Diretório raiz de Git Worktrees">
+              <ForgeFieldLabel label={t("Diretório raiz de Git Worktrees", "Default Git Worktrees root")}>
                 <ForgeTextField
                   value={settings.defaultWorktreeRoot}
                   onChange={(e) =>
                     patchSettings({ defaultWorktreeRoot: e.target.value })
                   }
-                  actionLabel="Procurar…"
+                  actionLabel={t("Procurar…", "Browse…")}
                   onAction={() => void handleBrowseDefaultWorktrees()}
                 />
               </ForgeFieldLabel>
@@ -487,19 +492,24 @@ export const SettingsView: React.FC<{
                 <ForgeStatusBadge
                   tone={globalSecretsStatus.hasGithubPat ? "green" : "neutral"}
                 >
-                  {globalSecretsStatus.hasGithubPat ? "Configurado no DPAPI" : "Opcional"}
+                  {globalSecretsStatus.hasGithubPat
+                    ? t("Configurado no DPAPI", "Stored in DPAPI")
+                    : t("Opcional", "Optional")}
                 </ForgeStatusBadge>
               </div>
               <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-                Usado para repositórios privados no Git fetch / GitHub API. Armazenado criptografado no cofre DPAPI do usuário Windows.
+                {t(
+                  "Usado para repositórios privados no Git fetch / GitHub API. Armazenado criptografado no cofre DPAPI do usuário Windows.",
+                  "Used for private repositories in Git fetch / GitHub API. Stored encrypted in the Windows user DPAPI vault."
+                )}
               </p>
-              <ForgeFieldLabel label="Inserir ou atualizar Token PAT">
+              <ForgeFieldLabel label={t("Inserir ou atualizar Token PAT", "Enter or update PAT token")}>
                 <ForgeTextField
                   type="password"
                   value={patInput}
                   onChange={(e) => setPatInput(e.target.value)}
-                  placeholder="ghp_... ou github_pat_..."
-                  actionLabel="Salvar token"
+                  placeholder="ghp_... / github_pat_..."
+                  actionLabel={t("Salvar token", "Save token")}
                   actionDisabled={!patInput.trim()}
                   onAction={() => {
                     onSaveGithubPat(patInput.trim());
@@ -510,7 +520,7 @@ export const SettingsView: React.FC<{
               {globalSecretsStatus.hasGithubPat && (
                 <div>
                   <ForgeButton size="sm" onClick={() => onSaveGithubPat("")}>
-                    Remover token salvo
+                    {t("Remover token salvo", "Remove saved token")}
                   </ForgeButton>
                 </div>
               )}
@@ -521,96 +531,152 @@ export const SettingsView: React.FC<{
         {tab === "security" && (
           <ForgeCard className="flex flex-col gap-[12px]">
             <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Segurança e persistência local
+              {t("Segurança e persistência local", "Security & local persistence")}
             </h3>
             <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-              Tokens GitHub, senhas Steamworks e chaves Pak ficam isolados no cofre criptografado pelo DPAPI do Windows (`CryptProtectData`) atrelado exclusivamente ao usuário atual do computador.
+              {t(
+                "Tokens GitHub, senhas Steamworks e chaves Pak ficam isolados no cofre criptografado pelo DPAPI do Windows (`CryptProtectData`) atrelado exclusivamente ao usuário atual do computador.",
+                "GitHub tokens, Steamworks passwords, and Pak keys stay isolated in the Windows DPAPI encrypted vault (`CryptProtectData`), bound exclusively to the current Windows user."
+              )}
             </p>
             <div className="flex flex-wrap items-center gap-[8px]">
               <ForgeStatusBadge tone="green">
-                ✓ DPAPI Windows ativo
+                {t("✓ DPAPI Windows ativo", "✓ Windows DPAPI active")}
               </ForgeStatusBadge>
               <ForgeStatusBadge tone="green">
-                ✓ Exportação JSON livre de segredos
+                {t("✓ Exportação JSON livre de segredos", "✓ Secret-free JSON export")}
               </ForgeStatusBadge>
               <ForgeStatusBadge tone="green">
-                ✓ Logs sanitizados antes de gravar
+                {t("✓ Logs sanitizados antes de gravar", "✓ Logs sanitized before saving")}
               </ForgeStatusBadge>
             </div>
             <div>
               <ForgeButton onClick={() => onNavigate("steam")}>
-                Gerenciar credenciais do perfil ativo
+                {t(
+                  "Gerenciar credenciais do perfil ativo",
+                  "Manage active profile credentials"
+                )}
               </ForgeButton>
             </div>
           </ForgeCard>
         )}
 
         {tab === "prefs" && (
-          <ForgeCard className="flex flex-col gap-[14px]">
-            <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Preferências do aplicativo
-            </h3>
+          <div className="flex flex-col gap-[12px]">
+            <ForgeCard className="flex flex-wrap items-center justify-between gap-[16px]">
+              <div className="flex flex-col gap-[4px]">
+                <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
+                  {t("Idioma do aplicativo", "Application language")}
+                </h3>
+                <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
+                  {t(
+                    "Altera toda a interface, diálogos e menu da bandeja do Windows imediatamente.",
+                    "Switches the entire interface, dialogs, and Windows tray menu immediately."
+                  )}
+                </p>
+              </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-[12px]">
-              <ForgeFieldLabel label="Nome do responsável padrão (Histórico)">
-                <ForgeTextField
-                  value={settings.authorDisplayName}
-                  onChange={(e) =>
-                    patchSettings({ authorDisplayName: e.target.value })
-                  }
+              <div className="h-[36px] w-[260px] rounded-[18px] bg-[var(--segmented-bg)] p-[4px] flex items-center gap-[4px]">
+                <button
+                  type="button"
+                  onClick={() => handleSelectLanguage("pt-BR")}
+                  className={`flex-1 h-full rounded-[14px] text-[12px] cursor-pointer transition-all ${
+                    lang === "pt-BR"
+                      ? "bg-[var(--segmented-active-bg)] text-[var(--label-primary)] font-semibold shadow-sm"
+                      : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
+                  }`}
+                >
+                  Português
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectLanguage("en")}
+                  className={`flex-1 h-full rounded-[14px] text-[12px] cursor-pointer transition-all ${
+                    lang === "en"
+                      ? "bg-[var(--segmented-active-bg)] text-[var(--label-primary)] font-semibold shadow-sm"
+                      : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
+                  }`}
+                >
+                  English
+                </button>
+              </div>
+            </ForgeCard>
+
+            <ForgeCard className="flex flex-col gap-[14px]">
+              <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
+                {t("Preferências de logs e execução", "Log & execution preferences")}
+              </h3>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-[12px]">
+                <ForgeFieldLabel label={t("Nome do responsável padrão (Histórico)", "Default author name (History)")}>
+                  <ForgeTextField
+                    value={settings.authorDisplayName}
+                    onChange={(e) =>
+                      patchSettings({ authorDisplayName: e.target.value })
+                    }
+                  />
+                </ForgeFieldLabel>
+
+                <ForgeFieldLabel label={t("Limite máximo de entradas no histórico", "Max history entries")}>
+                  <ForgeTextField
+                    type="number"
+                    min={20}
+                    max={2000}
+                    value={settings.maxHistoryEntries}
+                    onChange={(e) =>
+                      patchSettings({
+                        maxHistoryEntries: Math.max(20, Number(e.target.value) || 200),
+                      })
+                    }
+                  />
+                </ForgeFieldLabel>
+              </div>
+
+              <div className="flex flex-col gap-[10px]">
+                <ForgeCheckbox
+                  checked={settings.autoScrollLogs}
+                  onChange={(v) => patchSettings({ autoScrollLogs: v })}
+                  label={t(
+                    "Rolagem automática no console de logs ao vivo",
+                    "Auto-scroll live log console"
+                  )}
                 />
-              </ForgeFieldLabel>
-
-              <ForgeFieldLabel label="Limite máximo de entradas no histórico">
-                <ForgeTextField
-                  type="number"
-                  min={20}
-                  max={2000}
-                  value={settings.maxHistoryEntries}
-                  onChange={(e) =>
-                    patchSettings({
-                      maxHistoryEntries: Math.max(20, Number(e.target.value) || 200),
-                    })
-                  }
+                <ForgeCheckbox
+                  checked={settings.compactLogs}
+                  onChange={(v) => patchSettings({ compactLogs: v })}
+                  label={t("Modo compacto de logs", "Compact log mode")}
                 />
-              </ForgeFieldLabel>
-            </div>
-
-            <div className="flex flex-col gap-[10px]">
-              <ForgeCheckbox
-                checked={settings.autoScrollLogs}
-                onChange={(v) => patchSettings({ autoScrollLogs: v })}
-                label="Rolagem automática no console de logs ao vivo"
-              />
-              <ForgeCheckbox
-                checked={settings.compactLogs}
-                onChange={(v) => patchSettings({ compactLogs: v })}
-                label="Modo compacto de logs"
-              />
-              <ForgeCheckbox
-                checked={settings.confirmBeforeExitWhileRunning !== false}
-                onChange={(v) =>
-                  patchSettings({ confirmBeforeExitWhileRunning: v })
-                }
-                label="Confirmar antes de fechar a janela durante execução ativa"
-              />
-              <ForgeCheckbox
-                checked={settings.notifyOnComplete !== false}
-                onChange={(v) => patchSettings({ notifyOnComplete: v })}
-                label="Notificar quando uma pipeline concluir"
-              />
-            </div>
-          </ForgeCard>
+                <ForgeCheckbox
+                  checked={settings.confirmBeforeExitWhileRunning !== false}
+                  onChange={(v) =>
+                    patchSettings({ confirmBeforeExitWhileRunning: v })
+                  }
+                  label={t(
+                    "Confirmar antes de fechar a janela durante execução ativa",
+                    "Confirm before closing window while a task is running"
+                  )}
+                />
+                <ForgeCheckbox
+                  checked={settings.notifyOnComplete !== false}
+                  onChange={(v) => patchSettings({ notifyOnComplete: v })}
+                  label={t(
+                    "Notificar quando uma pipeline concluir",
+                    "Notify when a pipeline finishes"
+                  )}
+                />
+              </div>
+            </ForgeCard>
+          </div>
         )}
 
         {tab === "tray" && (
           <div className="flex flex-col gap-[16px]">
             <div className="bg-[var(--profile-tint)] rounded-[12px] px-[24px] py-[16px] flex flex-wrap items-center justify-between gap-[12px]">
               <span className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)]">
-                Segundo plano, sob seu controle
+                {t("Segundo plano, sob seu controle", "Background execution, under your control")}
               </span>
               <span className="text-[12px] leading-[15px] font-medium text-[var(--profile-ink)]">
-                Preferência global · este computador
+                {t("Preferência global · este computador", "Global preference · this computer")}
               </span>
             </div>
 
@@ -619,17 +685,20 @@ export const SettingsView: React.FC<{
               <div className="flex flex-col gap-[16px]">
                 <ForgeCard className="flex flex-col gap-[16px] !p-[24px]">
                   <h3 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
-                    Ao fechar a janela
+                    {t("Ao fechar a janela", "When closing the window")}
                   </h3>
                   <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0">
-                    Escolha o que acontece ao clicar no ×.
+                    {t("Escolha o que acontece ao clicar no ×.", "Choose what happens when clicking ×.")}
                   </p>
 
                   <div className="flex flex-col gap-[14px]">
                     <TrayRadioOption
                       selected={(settings.closeBehavior || "ask") === "ask"}
-                      label="Perguntar sempre"
-                      description="Mostra as opções de fechamento a cada vez."
+                      label={t("Perguntar sempre", "Always ask")}
+                      description={t(
+                        "Mostra as opções de fechamento a cada vez.",
+                        "Shows the close options dialog every time."
+                      )}
                       onSelect={() => {
                         const next = {
                           ...settings,
@@ -642,8 +711,11 @@ export const SettingsView: React.FC<{
 
                     <TrayRadioOption
                       selected={settings.closeBehavior === "tray"}
-                      label="Minimizar para a bandeja"
-                      description="Mantém o app e as tarefas em segundo plano."
+                      label={t("Minimizar para a bandeja", "Minimize to tray")}
+                      description={t(
+                        "Mantém o app e as tarefas em segundo plano.",
+                        "Keeps the app and active tasks running in the background."
+                      )}
                       onSelect={() => {
                         const next = {
                           ...settings,
@@ -656,8 +728,11 @@ export const SettingsView: React.FC<{
 
                     <TrayRadioOption
                       selected={settings.closeBehavior === "exit"}
-                      label="Encerrar o aplicativo"
-                      description="Fecha completamente quando não há tarefas ativas."
+                      label={t("Encerrar o aplicativo", "Quit application")}
+                      description={t(
+                        "Fecha completamente quando não há tarefas ativas.",
+                        "Closes completely when no active tasks are running."
+                      )}
                       onSelect={() => {
                         const next = {
                           ...settings,
@@ -672,10 +747,13 @@ export const SettingsView: React.FC<{
 
                 <ForgeCard className="flex flex-col gap-[8px] !p-[20px]">
                   <p className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] m-0">
-                    Nenhuma tarefa interrompida sem aviso
+                    {t("Nenhuma tarefa interrompida sem aviso", "No task interrupted without warning")}
                   </p>
                   <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0">
-                    Se houver sincronização, build ou envio em execução, o app sempre pede confirmação antes de encerrar. Minimizar mantém a execução ativa.
+                    {t(
+                      "Se houver sincronização, build ou envio em execução, o app sempre pede confirmação antes de encerrar. Minimizar mantém a execução ativa.",
+                      "If a sync, build, or upload is running, the app always asks for confirmation before exiting. Minimizing keeps execution active."
+                    )}
                   </p>
                 </ForgeCard>
               </div>
@@ -684,16 +762,16 @@ export const SettingsView: React.FC<{
               <div className="flex flex-col gap-[16px]">
                 <ForgeCard className="flex flex-col gap-[16px] !p-[24px]">
                   <h3 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
-                    Inicialização e notificações
+                    {t("Inicialização e notificações", "Startup & notifications")}
                   </h3>
 
                   <div className="flex items-center justify-between gap-[12px]">
                     <div className="flex flex-col gap-[4px] flex-1 min-w-0">
                       <span className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)]">
-                        Iniciar com o Windows
+                        {t("Iniciar com o Windows", "Launch with Windows")}
                       </span>
                       <span className="text-[13px] leading-[16px] text-[var(--label-secondary)]">
-                        Abre após entrar na sua conta.
+                        {t("Abre após entrar na sua conta.", "Starts automatically after Windows sign-in.")}
                       </span>
                     </div>
                     <ForgeSwitch
@@ -709,10 +787,10 @@ export const SettingsView: React.FC<{
                   <div className="flex items-center justify-between gap-[12px]">
                     <div className="flex flex-col gap-[4px] flex-1 min-w-0">
                       <span className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)]">
-                        Iniciar na bandeja
+                        {t("Iniciar na bandeja", "Start minimized to tray")}
                       </span>
                       <span className="text-[13px] leading-[16px] text-[var(--label-secondary)]">
-                        Não abre a janela principal ao iniciar.
+                        {t("Não abre a janela principal ao iniciar.", "Does not open the main window on startup.")}
                       </span>
                     </div>
                     <ForgeSwitch
@@ -728,10 +806,10 @@ export const SettingsView: React.FC<{
                   <div className="flex items-center justify-between gap-[12px]">
                     <div className="flex flex-col gap-[4px] flex-1 min-w-0">
                       <span className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)]">
-                        Notificar conclusão e falhas
+                        {t("Notificar conclusão e falhas", "Notify completion & failures")}
                       </span>
                       <span className="text-[13px] leading-[16px] text-[var(--label-secondary)]">
-                        Mostra alertas mesmo com o app na bandeja.
+                        {t("Mostra alertas mesmo com o app na bandeja.", "Shows alerts even when minimized to tray.")}
                       </span>
                     </div>
                     <ForgeSwitch
@@ -747,17 +825,23 @@ export const SettingsView: React.FC<{
 
                 <ForgeCard className="flex flex-col gap-[8px] !p-[20px]">
                   <p className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] m-0">
-                    Atalhos usam o perfil ativo
+                    {t("Atalhos usam o perfil ativo", "Shortcuts use the active profile")}
                   </p>
                   <p className="text-[13px] leading-[16px] text-[var(--label-secondary)] m-0">
-                    Git, build, Steam e pipeline completa ficam disponíveis pelo ícone na bandeja. O menu sempre mostra o perfil e o destino antes de executar.
+                    {t(
+                      "Git, build, Steam e pipeline completa ficam disponíveis pelo ícone na bandeja. O menu sempre mostra o perfil e o destino antes de executar.",
+                      "Git, build, Steam, and full pipeline actions are available from the tray icon. The menu always shows profile and target before running."
+                    )}
                   </p>
                 </ForgeCard>
               </div>
             </div>
 
             <p className="text-[10px] leading-[13px] text-[var(--label-secondary)] m-0">
-              A ação &ldquo;Sair do aplicativo&rdquo; na bandeja sempre encerra o app. Ela não altera a preferência do botão ×.
+              {t(
+                'A ação "Sair do aplicativo" na bandeja sempre encerra o app. Ela não altera a preferência do botão ×.',
+                'The "Quit application" tray action always exits the app without changing your × button preference.'
+              )}
             </p>
           </div>
         )}
@@ -767,32 +851,35 @@ export const SettingsView: React.FC<{
             <ForgeCard className="flex flex-col gap-[12px]">
               <div className="flex items-center justify-between">
                 <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                  Atualizações automáticas & Instalador NSIS
+                  {t(
+                    "Atualizações automáticas & Instalador NSIS",
+                    "Auto-updates & NSIS Installer"
+                  )}
                 </h3>
                 <ForgeStatusBadge
                   tone={updateStatus?.updaterConfigured ? "green" : "accent"}
                 >
-                  v{updateStatus?.currentVersion || "1.0.0"}
+                  v{updateStatus?.currentVersion || "1.0.1"}
                 </ForgeStatusBadge>
               </div>
 
               <ForgeKeyValue
-                label="Repositório de releases"
+                label={t("Repositório de releases", "Releases repository")}
                 value={
                   updateStatus?.repoUrl ||
                   "https://github.com/spikeleez/unreal-build-studio"
                 }
               />
               <ForgeKeyValue
-                label="Assinatura digital Tauri"
+                label={t("Assinatura digital Tauri", "Tauri digital signing")}
                 value={
                   updateStatus?.updaterConfigured
-                    ? "Chave pública configurada ✓"
-                    : "Aguardando pubkey de assinatura"
+                    ? t("Chave pública configurada ✓", "Public key configured ✓")
+                    : t("Aguardando pubkey de assinatura", "Awaiting signing pubkey")
                 }
               />
 
-              <ForgeFieldLabel label="Canal de releases">
+              <ForgeFieldLabel label={t("Canal de releases", "Release channel")}>
                 <ForgeSelect
                   value={settings.updateChannel || "stable"}
                   onChange={(e) =>
@@ -801,8 +888,12 @@ export const SettingsView: React.FC<{
                     })
                   }
                 >
-                  <option value="stable">Estável (Releases oficiais)</option>
-                  <option value="beta">Beta & Hotfixes rápidos</option>
+                  <option value="stable">
+                    {t("Estável (Releases oficiais)", "Stable (Official releases)")}
+                  </option>
+                  <option value="beta">
+                    {t("Beta & Hotfixes rápidos", "Beta & rapid hotfixes")}
+                  </option>
                 </ForgeSelect>
               </ForgeFieldLabel>
 
@@ -813,10 +904,10 @@ export const SettingsView: React.FC<{
                   onClick={() => void handleCheckUpdates()}
                 >
                   {updaterState.checking
-                    ? "Verificando…"
+                    ? t("Verificando…", "Checking…")
                     : updaterState.downloading
-                    ? `Baixando (${updaterState.percent}%)…`
-                    : "Verificar atualizações agora"}
+                    ? t(`Baixando (${updaterState.percent}%)…`, `Downloading (${updaterState.percent}%)…`)
+                    : t("Verificar atualizações agora", "Check for updates now")}
                 </ForgeButton>
 
                 <ForgeButton
@@ -826,7 +917,7 @@ export const SettingsView: React.FC<{
                     )
                   }
                 >
-                  Abrir GitHub Releases ↗
+                  {t("Abrir GitHub Releases ↗", "Open GitHub Releases ↗")}
                 </ForgeButton>
               </div>
 
@@ -839,19 +930,25 @@ export const SettingsView: React.FC<{
 
             <ForgeCard className="flex flex-col gap-[12px]">
               <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                Parâmetros avançados e diagnóstico
+                {t("Parâmetros avançados e diagnóstico", "Advanced flags & diagnostics")}
               </h3>
               <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-                Acesse as flags detalhadas de UAT/UBT ou abra as configurações avançadas do perfil atual.
+                {t(
+                  "Acesse as flags detalhadas de UAT/UBT ou abra as configurações avançadas do perfil atual.",
+                  "Access detailed UAT/UBT flags or open advanced settings for the active profile."
+                )}
               </p>
               <ForgeKeyValue
-                label="Workflow GitHub Actions"
+                label={t("Workflow GitHub Actions", "GitHub Actions workflow")}
                 value=".github/workflows/release.yml"
               />
-              <ForgeKeyValue label="Empacotamento Windows" value="NSIS (setup .exe)" />
+              <ForgeKeyValue
+                label={t("Empacotamento Windows", "Windows packaging")}
+                value="NSIS (setup .exe)"
+              />
               <div className="flex items-center gap-[8px]">
                 <ForgeButton onClick={() => onNavigate("advanced")}>
-                  Abrir parâmetros avançados →
+                  {t("Abrir parâmetros avançados →", "Open advanced parameters →")}
                 </ForgeButton>
               </div>
             </ForgeCard>
@@ -860,16 +957,19 @@ export const SettingsView: React.FC<{
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     CONFIGURAÇÕES GLOBAIS`}
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t(
+          "CONFIGURAÇÕES GLOBAIS",
+          "GLOBAL SETTINGS"
+        )}`}
       >
         <ForgeButton onClick={() => onNavigate("overview")}>
-          Voltar ao painel
+          {t("Voltar ao painel", "Back to dashboard")}
         </ForgeButton>
         <ForgeButton
           variant="primary"
           onClick={() => onSaveSettingsNow(settings)}
         >
-          Salvar configurações
+          {t("Salvar configurações", "Save settings")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>

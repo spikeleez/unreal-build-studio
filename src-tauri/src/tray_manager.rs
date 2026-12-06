@@ -403,6 +403,11 @@ pub fn setup_tray_and_windows(app: &App) -> tauri::Result<()> {
 }
 
 fn build_tooltip_from_snapshot(snapshot: &serde_json::Value) -> String {
+    let is_en = snapshot
+        .get("language")
+        .and_then(|v| v.as_str())
+        .map(|l| l == "en")
+        .unwrap_or(false);
     let is_running = snapshot
         .get("isRunning")
         .and_then(|v| v.as_bool())
@@ -427,18 +432,22 @@ fn build_tooltip_from_snapshot(snapshot: &serde_json::Value) -> String {
         let stage = snapshot
             .get("stage")
             .and_then(|v| v.as_str())
-            .unwrap_or("Executando");
+            .unwrap_or(if is_en { "Running" } else { "Executando" });
         let pct = snapshot
             .get("percent")
             .and_then(|v| v.as_u64())
             .unwrap_or(0);
         format!("Unreal Build Studio — {stage} ({pct}%) · {profile_name}")
     } else if has_failed {
-        format!("Unreal Build Studio — Falha · {profile_name}")
-    } else if branch.is_empty() {
-        format!("Unreal Build Studio — Pronto · {profile_name}")
+        let fail_lbl = if is_en { "Failed" } else { "Falha" };
+        format!("Unreal Build Studio — {fail_lbl} · {profile_name}")
     } else {
-        format!("Unreal Build Studio — Pronto · {profile_name} · {branch}")
+        let ready_lbl = if is_en { "Ready" } else { "Pronto" };
+        if branch.is_empty() {
+            format!("Unreal Build Studio — {ready_lbl} · {profile_name}")
+        } else {
+            format!("Unreal Build Studio — {ready_lbl} · {profile_name} · {branch}")
+        }
     }
 }
 

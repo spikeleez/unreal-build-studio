@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { useI18n } from "../i18n";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -45,6 +46,7 @@ export const HistoryView: React.FC<{
   onClearHistory,
   onNavigate,
 }) => {
+  const { t, lang } = useI18n();
   const [search, setSearch] = useState("");
   const [resultFilter, setResultFilter] = useState<"all" | "success" | "failed" | "cancelled">(
     "all"
@@ -83,10 +85,12 @@ export const HistoryView: React.FC<{
 
   const renderStatusText = (h: BuildHistoryEntry) => {
     if (h.status === "success") {
-      return h.steamUploaded ? "Concluída →" : "Somente build →";
+      return h.steamUploaded
+        ? t("Concluída →", "Completed →")
+        : t("Somente build →", "Build only →");
     }
-    if (h.status === "failed") return "Falha →";
-    return "Cancelada →";
+    if (h.status === "failed") return t("Falha →", "Failed →");
+    return t("Cancelada →", "Cancelled →");
   };
 
   const renderStatusColor = (h: BuildHistoryEntry) => {
@@ -100,24 +104,36 @@ export const HistoryView: React.FC<{
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb="WORKSPACE   /   HISTÓRICO DE BUILDS"
-        rightMeta={`${profile.name}     ·     Alterações salvas localmente`}
-        title="Cada entrega conta uma história."
-        subtitle="Filtre, compare e encontre a versão exata, o commit e os logs que precisa."
+        breadcrumb={t(
+          "WORKSPACE   /   HISTÓRICO DE BUILDS",
+          "WORKSPACE   /   BUILD HISTORY"
+        )}
+        rightMeta={`${profile.name}     ·     ${t(
+          "Alterações salvas localmente",
+          "Changes saved locally"
+        )}`}
+        title={t(
+          "Cada entrega conta uma história.",
+          "Every delivery tells a story."
+        )}
+        subtitle={t(
+          "Filtre, compare e encontre a versão exata, o commit e os logs que precisa.",
+          "Filter, compare, and locate the exact version, commit, and logs you need."
+        )}
       />
 
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
         {/* 4 Filters */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-[12px]">
-          <ForgeFieldLabel label="Buscar">
+          <ForgeFieldLabel label={t("Buscar", "Search")}>
             <ForgeSearchField
               value={search}
               onChange={setSearch}
-              placeholder="Versão, commit ou autor…"
+              placeholder={t("Versão, commit ou autor…", "Version, commit, or author…")}
             />
           </ForgeFieldLabel>
 
-          <ForgeFieldLabel label="Resultado">
+          <ForgeFieldLabel label={t("Resultado", "Result")}>
             <ForgeSelect
               value={resultFilter}
               onChange={(e) =>
@@ -126,33 +142,33 @@ export const HistoryView: React.FC<{
                 )
               }
             >
-              <option value="all">Todos os resultados</option>
-              <option value="success">Concluídas</option>
-              <option value="failed">Com falha</option>
-              <option value="cancelled">Canceladas</option>
+              <option value="all">{t("Todos os resultados", "All results")}</option>
+              <option value="success">{t("Concluídas", "Succeeded")}</option>
+              <option value="failed">{t("Com falha", "Failed")}</option>
+              <option value="cancelled">{t("Canceladas", "Cancelled")}</option>
             </ForgeSelect>
           </ForgeFieldLabel>
 
-          <ForgeFieldLabel label="Período">
+          <ForgeFieldLabel label={t("Período", "Period")}>
             <ForgeSelect
               value={periodFilter}
               onChange={(e) =>
                 setPeriodFilter(e.target.value as "all" | "7" | "30" | "90")
               }
             >
-              <option value="all">Todo o período</option>
-              <option value="7">Últimos 7 dias</option>
-              <option value="30">Últimos 30 dias</option>
-              <option value="90">Últimos 90 dias</option>
+              <option value="all">{t("Todo o período", "All time")}</option>
+              <option value="7">{t("Últimos 7 dias", "Last 7 days")}</option>
+              <option value="30">{t("Últimos 30 dias", "Last 30 days")}</option>
+              <option value="90">{t("Últimos 90 dias", "Last 90 days")}</option>
             </ForgeSelect>
           </ForgeFieldLabel>
 
-          <ForgeFieldLabel label="Projeto">
+          <ForgeFieldLabel label={t("Projeto", "Project")}>
             <ForgeSelect
               value={projectFilter}
               onChange={(e) => setProjectFilter(e.target.value)}
             >
-              <option value="all">Todos os perfis</option>
+              <option value="all">{t("Todos os perfis", "All profiles")}</option>
               {profiles.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -165,11 +181,11 @@ export const HistoryView: React.FC<{
         {/* History Table */}
         <ForgeCard className="px-[16px] py-[6px]">
           <div className="grid grid-cols-[190px_200px_1fr_100px_140px] gap-[12px] py-[10px] border-b border-[var(--divider)] text-[10px] leading-[13px] text-[var(--label-secondary)] uppercase">
-            <span>BUILD / VERSÃO</span>
-            <span>ORIGEM</span>
-            <span>AUTOR / DATA</span>
-            <span>DURAÇÃO</span>
-            <span>RESULTADO</span>
+            <span>{t("BUILD / VERSÃO", "BUILD / VERSION")}</span>
+            <span>{t("ORIGEM", "SOURCE")}</span>
+            <span>{t("AUTOR / DATA", "AUTHOR / DATE")}</span>
+            <span>{t("DURAÇÃO", "DURATION")}</span>
+            <span>{t("RESULTADO", "RESULT")}</span>
           </div>
 
           <div className="max-h-[300px] overflow-y-auto divide-y divide-[var(--divider)]">
@@ -187,7 +203,7 @@ export const HistoryView: React.FC<{
                   {h.gitBranch || "local"} / {h.gitCommit?.slice(0, 7) || "HEAD"}
                 </span>
                 <span className="text-[var(--label-secondary)] truncate">
-                  {h.author} · {formatDatePtBr(h.startedAt)}
+                  {h.author} · {formatDatePtBr(h.startedAt, lang)}
                 </span>
                 <span className="text-[var(--label-primary)]">
                   {formatDurationSecs(h.durationSecs)}
@@ -200,7 +216,10 @@ export const HistoryView: React.FC<{
 
             {filtered.length === 0 && (
               <p className="py-[18px] text-[12px] text-[var(--label-secondary)]">
-                Nenhum registro encontrado para os filtros aplicados.
+                {t(
+                  "Nenhum registro encontrado para os filtros aplicados.",
+                  "No entries match the current filters."
+                )}
               </p>
             )}
           </div>
@@ -211,19 +230,31 @@ export const HistoryView: React.FC<{
           <ForgeCard className="flex flex-col gap-[10px] justify-between">
             <div className="flex flex-col gap-[6px]">
               <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                Armazenamento controlado
+                {t("Armazenamento controlado", "Controlled storage")}
               </h3>
               <p className="text-[12px] text-[var(--label-secondary)]">
-                {localBuildsCount} build(s) local(is) no disco ({diskInfo ? formatBytes(diskInfo.trackedBuildsBytes) : "—"}) ·{" "}
-                {pinnedCount} fixada(s) · {diskInfo ? formatBytes(diskInfo.freeBytes) : "—"} livres no volume
+                {t(
+                  `${localBuildsCount} build(s) local(is) no disco (${
+                    diskInfo ? formatBytes(diskInfo.trackedBuildsBytes, lang) : "—"
+                  }) · ${pinnedCount} fixada(s) · ${
+                    diskInfo ? formatBytes(diskInfo.freeBytes, lang) : "—"
+                  } livres no volume`,
+                  `${localBuildsCount} local build(s) on disk (${
+                    diskInfo ? formatBytes(diskInfo.trackedBuildsBytes, lang) : "—"
+                  }) · ${pinnedCount} pinned · ${
+                    diskInfo ? formatBytes(diskInfo.freeBytes, lang) : "—"
+                  } free on drive`
+                )}
               </p>
             </div>
             <div className="flex items-center gap-[8px]">
               <ForgeButton onClick={onOpenCleanupModal}>
-                Revisar limpeza…
+                {t("Revisar limpeza…", "Review cleanup…")}
               </ForgeButton>
               {history.length > 0 && (
-                <ForgeButton onClick={onClearHistory}>Limpar registros</ForgeButton>
+                <ForgeButton onClick={onClearHistory}>
+                  {t("Limpar registros", "Clear history")}
+                </ForgeButton>
               )}
             </div>
           </ForgeCard>
@@ -231,16 +262,25 @@ export const HistoryView: React.FC<{
           <ForgeCard className="flex flex-col gap-[10px] justify-between">
             <div className="flex flex-col gap-[6px]">
               <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                Sem arquivos não significa sem registro
+                {t(
+                  "Sem arquivos não significa sem registro",
+                  "Cleaned files don't erase records"
+                )}
               </h3>
               <p className="text-[12px] text-[var(--label-secondary)]">
-                Registros, SHA, autor, logs e BuildID Steam permanecem disponíveis após a limpeza dos artefatos.
+                {t(
+                  "Registros, SHA, autor, logs e BuildID Steam permanecem disponíveis após a limpeza dos artefatos.",
+                  "Records, commit SHA, author, logs, and Steam BuildID stay intact even after deleting local build artifacts."
+                )}
               </p>
             </div>
             <div>
               {latestEntry && (
                 <ForgeButton onClick={() => onSelectEntry(latestEntry)}>
-                  Abrir build #{latestEntry.buildNumber}
+                  {t(
+                    `Abrir build #${latestEntry.buildNumber}`,
+                    `Open build #${latestEntry.buildNumber}`
+                  )}
                 </ForgeButton>
               )}
             </div>
@@ -249,13 +289,13 @@ export const HistoryView: React.FC<{
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     PERFIL LOCAL`}
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
       >
         <ForgeButton disabled={filtered.length === 0} onClick={onExportCsv}>
-          Exportar histórico CSV
+          {t("Exportar histórico CSV", "Export CSV history")}
         </ForgeButton>
         <ForgeButton variant="primary" onClick={() => onNavigate("source")}>
-          Preparar nova build
+          {t("Preparar nova build", "Prepare new build")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>
@@ -277,6 +317,7 @@ export const BuildDetailsView: React.FC<{
   onBuildFromCommit,
   onNavigate,
 }) => {
+  const { t, lang } = useI18n();
   const [logModalOpen, setLogModalOpen] = useState(false);
   const [logText, setLogText] = useState<string>("");
 
@@ -295,7 +336,12 @@ export const BuildDetailsView: React.FC<{
         setLogModalOpen(true);
       }
     } catch (e) {
-      setLogText(`Não foi possível abrir o log (${entry.logFilePath}): ${String(e)}`);
+      setLogText(
+        t(
+          `Não foi possível abrir o log (${entry.logFilePath}): ${String(e)}`,
+          `Unable to open log (${entry.logFilePath}): ${String(e)}`
+        )
+      );
       setLogModalOpen(true);
     }
   };
@@ -307,23 +353,47 @@ export const BuildDetailsView: React.FC<{
       <ForgePageHeader
         breadcrumb={
           isLocalOnlySuccess
-            ? "WORKSPACE   /   HISTÓRICO   /   RESULTADO SOMENTE BUILD"
-            : "WORKSPACE   /   HISTÓRICO   /   DETALHES DA BUILD"
+            ? t(
+                "WORKSPACE   /   HISTÓRICO   /   RESULTADO SOMENTE BUILD",
+                "WORKSPACE   /   HISTORY   /   BUILD-ONLY RESULT"
+              )
+            : t(
+                "WORKSPACE   /   HISTÓRICO   /   DETALHES DA BUILD",
+                "WORKSPACE   /   HISTORY   /   BUILD DETAILS"
+              )
         }
-        rightMeta={`${entry.profileName}     ·     Registro imutável`}
+        rightMeta={`${entry.profileName}     ·     ${t(
+          "Registro imutável",
+          "Immutable record"
+        )}`}
         title={
           entry.status === "success"
             ? isLocalOnlySuccess
-              ? `Build #${entry.buildNumber} pronta para distribuir.`
-              : `Build #${entry.buildNumber} concluída.`
+              ? t(
+                  `Build #${entry.buildNumber} pronta para distribuir.`,
+                  `Build #${entry.buildNumber} ready to distribute.`
+                )
+              : t(
+                  `Build #${entry.buildNumber} concluída.`,
+                  `Build #${entry.buildNumber} completed.`
+                )
             : entry.status === "failed"
-            ? `Build #${entry.buildNumber} falhou.`
-            : `Build #${entry.buildNumber} cancelada.`
+            ? t(`Build #${entry.buildNumber} falhou.`, `Build #${entry.buildNumber} failed.`)
+            : t(
+                `Build #${entry.buildNumber} cancelada.`,
+                `Build #${entry.buildNumber} cancelled.`
+              )
         }
         subtitle={
           isLocalOnlySuccess
-            ? "Pacote disponível localmente. Nenhuma ação foi executada na Steam."
-            : "Artefatos, origem e distribuição reunidos em um registro permanente."
+            ? t(
+                "Pacote disponível localmente. Nenhuma ação foi executada na Steam.",
+                "Package ready locally. No Steam action was run."
+              )
+            : t(
+                "Artefatos, origem e distribuição reunidos em um registro permanente.",
+                "Artifacts, source, and distribution gathered in a permanent record."
+              )
         }
       />
 
@@ -349,20 +419,28 @@ export const BuildDetailsView: React.FC<{
               }`}
             >
               {entry.status === "success"
-                ? "✓  PIPELINE CONCLUÍDA"
+                ? t("✓  PIPELINE CONCLUÍDA", "✓  PIPELINE COMPLETED")
                 : entry.status === "failed"
-                ? "✕  EXECUÇÃO INTERROMPIDA COM ERRO"
-                : "■  EXECUÇÃO CANCELADA"}
+                ? t("✕  EXECUÇÃO INTERROMPIDA COM ERRO", "✕  EXECUTION FAILED")
+                : t("■  EXECUÇÃO CANCELADA", "■  EXECUTION CANCELLED")}
             </span>
             <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
               {entry.steamUploaded && entry.steamBranch
-                ? `${entry.version} está na ${entry.steamBranch}.`
+                ? t(
+                    `${entry.version} está na ${entry.steamBranch}.`,
+                    `${entry.version} is live on ${entry.steamBranch}.`
+                  )
                 : entry.status === "success"
-                ? `${entry.version} está pronta na sua máquina.`
-                : entry.errorMessage || "Execução encerrada antes do término."}
+                ? t(
+                    `${entry.version} está pronta na sua máquina.`,
+                    `${entry.version} is ready on your machine.`
+                  )
+                : entry.errorMessage ||
+                  t("Execução encerrada antes do término.", "Execution ended early.")}
             </h2>
             <p className="text-[12px] text-[var(--label-secondary)]">
-              Etapas executadas: {entry.stagesExecuted.join(" → ") || "—"}
+              {t("Etapas executadas", "Executed stages")}:{" "}
+              {entry.stagesExecuted.join(" → ") || "—"}
             </p>
           </div>
           <ForgeStatusBadge tone="accent">
@@ -371,54 +449,63 @@ export const BuildDetailsView: React.FC<{
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
-          {/* Card Left: Identidade */}
+          {/* Card Left */}
           <ForgeCard className="flex flex-col gap-[10px]">
             <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-              Identidade imutável
+              {t("Identidade imutável", "Immutable identity")}
             </h3>
             <ForgeKeyValue
-              label="Execução"
+              label={t("Execução", "Execution")}
               value={`#${entry.buildNumber} · ${entry.author}`}
             />
-            <ForgeKeyValue label="Data" value={formatDatePtBr(entry.startedAt)} />
+            <ForgeKeyValue
+              label={t("Data", "Date")}
+              value={formatDatePtBr(entry.startedAt, lang)}
+            />
             <ForgeKeyValue
               label="Commit"
               value={`${entry.gitBranch || "—"} @ ${entry.gitCommit.slice(0, 7) || "—"}`}
             />
             <ForgeKeyValue
-              label="Engine / configuração"
+              label={t("Engine / configuração", "Engine / config")}
               value={`UE ${entry.engineVersion || "—"} · ${entry.platform} ${entry.configuration}`}
             />
             <ForgeKeyValue
-              label="Mapas"
+              label={t("Mapas", "Maps")}
               value={
                 entry.mapsUsed && entry.mapsUsed.length > 0
                   ? entry.mapsUsed.map((m) => m.split("/").pop()).join(", ")
-                  : "Padrão / Cook All"
+                  : t("Padrão / Cook All", "Default / Cook All")
               }
             />
           </ForgeCard>
 
-          {/* Card Right: Steam or Local Only (screen 12 vs screen 25) */}
+          {/* Card Right */}
           {entry.steamUploaded ? (
             <ForgeCard className="flex flex-col gap-[10px]">
               <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                Distribuição Steam
+                {t("Distribuição Steam", "Steam distribution")}
               </h3>
               <ForgeKeyValue label="AppID" value={entry.steamAppId || "—"} />
               <ForgeKeyValue
-                label="BuildID Steam"
-                value={entry.steamBuildId || "Registrado no SteamPipe"}
-              />
-              <ForgeKeyValue
-                label="Branch ativa"
+                label={t("BuildID Steam", "Steam BuildID")}
                 value={
-                  entry.steamPreview
-                    ? "Preview dry-run (sem upload)"
-                    : entry.steamBranch || "Sem branch ativa"
+                  entry.steamBuildId ||
+                  t("Registrado no SteamPipe", "Recorded in SteamPipe")
                 }
               />
-              <ForgeKeyValue label="Publicação na loja" value="Não alterada" />
+              <ForgeKeyValue
+                label={t("Branch ativa", "Active branch")}
+                value={
+                  entry.steamPreview
+                    ? t("Preview dry-run (sem upload)", "Dry-run preview (no upload)")
+                    : entry.steamBranch || t("Sem branch ativa", "No active branch")
+                }
+              />
+              <ForgeKeyValue
+                label={t("Publicação na loja", "Store release")}
+                value={t("Não alterada", "Unchanged")}
+              />
               <div className="pt-[2px]">
                 <ForgeButton
                   onClick={() => {
@@ -428,7 +515,7 @@ export const BuildDetailsView: React.FC<{
                     void openUrl(url);
                   }}
                 >
-                  Abrir Steamworks Partner ↗
+                  {t("Abrir Steamworks Partner ↗", "Open Steamworks Partner ↗")}
                 </ForgeButton>
               </div>
             </ForgeCard>
@@ -436,10 +523,13 @@ export const BuildDetailsView: React.FC<{
             <ForgeCard className="flex flex-col gap-[10px] justify-between">
               <div className="flex flex-col gap-[8px]">
                 <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                  Distribuição não executada
+                  {t("Distribuição não executada", "Distribution not run")}
                 </h3>
                 <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-                  Esta execução não enviou artefatos para o SteamPipe. Nenhum depot ou branch foi alterado.
+                  {t(
+                    "Esta execução não enviou artefatos para o SteamPipe. Nenhum depot ou branch foi alterado.",
+                    "This run did not upload artifacts to SteamPipe. No depots or branches were changed."
+                  )}
                 </p>
               </div>
               {entry.outputPath && (
@@ -448,7 +538,7 @@ export const BuildDetailsView: React.FC<{
                     variant="primary"
                     onClick={() => onRepeatUploadForEntry(entry)}
                   >
-                    Enviar esta build à Steam
+                    {t("Enviar esta build à Steam", "Upload this build to Steam")}
                   </ForgeButton>
                 </div>
               )}
@@ -458,15 +548,15 @@ export const BuildDetailsView: React.FC<{
 
         {/* Artefatos */}
         <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-          Artefatos desta execução
+          {t("Artefatos desta execução", "Run artifacts")}
         </h3>
 
         <ForgeCard className="px-[16px] py-[6px]">
           <div className="grid grid-cols-[1fr_110px_190px_130px] gap-[12px] py-[10px] border-b border-[var(--divider)] text-[10px] text-[var(--label-secondary)] uppercase">
-            <span>ARQUIVO / PASTA</span>
-            <span>TAMANHO</span>
-            <span>ESTADO</span>
-            <span>AÇÃO</span>
+            <span>{t("ARQUIVO / PASTA", "FILE / FOLDER")}</span>
+            <span>{t("TAMANHO", "SIZE")}</span>
+            <span>{t("ESTADO", "STATE")}</span>
+            <span>{t("AÇÃO", "ACTION")}</span>
           </div>
 
           <div className="divide-y divide-[var(--divider)] text-[12px]">
@@ -476,14 +566,16 @@ export const BuildDetailsView: React.FC<{
                   {entry.outputPath}
                 </span>
                 <span className="text-[var(--label-primary)]">
-                  {entry.outputSizeBytes > 0 ? formatBytes(entry.outputSizeBytes) : "Removida"}
+                  {entry.outputSizeBytes > 0
+                    ? formatBytes(entry.outputSizeBytes, lang)
+                    : t("Removida", "Removed")}
                 </span>
                 <span className="text-[var(--label-secondary)]">
                   {entry.outputSizeBytes > 0
                     ? entry.pinned
-                      ? "Disponível · Fixada 📌"
-                      : "Disponível localmente"
-                    : "Limpa do disco"}
+                      ? t("Disponível · Fixada 📌", "Available · Pinned 📌")
+                      : t("Disponível localmente", "Available locally")
+                    : t("Limpa do disco", "Removed from disk")}
                 </span>
                 <button
                   type="button"
@@ -491,7 +583,7 @@ export const BuildDetailsView: React.FC<{
                   onClick={() => void api.openFolderInExplorer(entry.outputPath)}
                   className="text-left font-semibold text-[var(--profile-ink)] hover:underline cursor-pointer disabled:opacity-40"
                 >
-                  Abrir pasta
+                  {t("Abrir pasta", "Open folder")}
                 </button>
               </div>
             )}
@@ -501,8 +593,12 @@ export const BuildDetailsView: React.FC<{
                 <span className="font-mono-code text-[var(--label-primary)] truncate">
                   {entry.zipPath}
                 </span>
-                <span className="text-[var(--label-primary)]">Arquivo .zip</span>
-                <span className="text-[var(--label-secondary)]">Arquivo adicional</span>
+                <span className="text-[var(--label-primary)]">
+                  {t("Arquivo .zip", ".zip archive")}
+                </span>
+                <span className="text-[var(--label-secondary)]">
+                  {t("Arquivo adicional", "Additional archive")}
+                </span>
                 <button
                   type="button"
                   onClick={() => {
@@ -512,7 +608,7 @@ export const BuildDetailsView: React.FC<{
                   }}
                   className="text-left font-semibold text-[var(--profile-ink)] hover:underline cursor-pointer"
                 >
-                  Abrir pasta ZIP
+                  {t("Abrir pasta ZIP", "Open ZIP folder")}
                 </button>
               </div>
             )}
@@ -521,22 +617,26 @@ export const BuildDetailsView: React.FC<{
               <span className="font-mono-code text-[var(--label-primary)] truncate">
                 {entry.logFilePath}
               </span>
-              <span className="text-[var(--label-primary)]">Log completo</span>
-              <span className="text-[var(--label-secondary)]">Preservado no histórico</span>
+              <span className="text-[var(--label-primary)]">
+                {t("Log completo", "Full log")}
+              </span>
+              <span className="text-[var(--label-secondary)]">
+                {t("Preservado no histórico", "Preserved in history")}
+              </span>
               <div className="flex items-center gap-[10px]">
                 <button
                   type="button"
                   onClick={() => void handleViewOrExportLog(false)}
                   className="font-semibold text-[var(--profile-ink)] hover:underline cursor-pointer"
                 >
-                  Ler log
+                  {t("Ler log", "Read log")}
                 </button>
                 <button
                   type="button"
                   onClick={() => void handleViewOrExportLog(true)}
                   className="font-semibold text-[var(--profile-ink)] hover:underline cursor-pointer"
                 >
-                  Exportar
+                  {t("Exportar", "Export")}
                 </button>
               </div>
             </div>
@@ -546,20 +646,20 @@ export const BuildDetailsView: React.FC<{
         <div className="flex flex-wrap items-center gap-[10px]">
           {entry.outputPath && (
             <ForgeButton onClick={() => onRepeatUploadForEntry(entry)}>
-              Repetir somente upload
+              {t("Repetir somente upload", "Retry upload only")}
             </ForgeButton>
           )}
           {entry.gitCommit && (
             <ForgeButton
               onClick={() => onBuildFromCommit(entry.gitCommit, entry.gitBranch)}
             >
-              Nova build deste commit
+              {t("Nova build deste commit", "New build from this commit")}
             </ForgeButton>
           )}
           <ForgeButton onClick={() => onTogglePin(entry)}>
             {entry.pinned
-              ? "Desafixar artefatos da limpeza"
-              : "Fixar artefatos contra limpeza"}
+              ? t("Desafixar artefatos da limpeza", "Unpin artifacts from cleanup")
+              : t("Fixar artefatos contra limpeza", "Pin artifacts from cleanup")}
           </ForgeButton>
         </div>
 
@@ -567,10 +667,10 @@ export const BuildDetailsView: React.FC<{
           <ForgeCard className="flex flex-col gap-[8px]">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-semibold text-[var(--profile-ink)]">
-                LOG GRAVADO — #{entry.buildNumber}
+                {t("LOG GRAVADO", "SAVED LOG")} — #{entry.buildNumber}
               </span>
               <ForgeButton size="sm" onClick={() => setLogModalOpen(false)}>
-                Fechar log
+                {t("Fechar log", "Close log")}
               </ForgeButton>
             </div>
             <pre className="max-h-[260px] overflow-y-auto rounded-[8px] bg-[var(--surface-code)] border border-[var(--divider)] p-[12px] font-mono-code text-[11px] leading-[16px] text-[var(--label-primary)] whitespace-pre-wrap break-all">
@@ -581,11 +681,13 @@ export const BuildDetailsView: React.FC<{
       </div>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     PERFIL LOCAL`}
+        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
       >
-        <ForgeButton onClick={() => onNavigate("history")}>Ver histórico</ForgeButton>
+        <ForgeButton onClick={() => onNavigate("history")}>
+          {t("Ver histórico", "View history")}
+        </ForgeButton>
         <ForgeButton variant="primary" onClick={() => onNavigate("overview")}>
-          Voltar ao painel
+          {t("Voltar ao painel", "Back to dashboard")}
         </ForgeButton>
       </ForgeFooterBar>
     </div>

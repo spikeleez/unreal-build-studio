@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import type {
+  AppLanguage,
   ArtifactCleanupResult,
   BuildHistoryEntry,
   BuildProfile,
@@ -27,6 +28,7 @@ import type {
   VdfPreview,
 } from "./types/models";
 import { api, type AppUpdateStatus } from "./api/tauri";
+import { I18nProvider, tx } from "./i18n";
 import {
   ForgeButton,
   ForgeFieldLabel,
@@ -43,7 +45,6 @@ import {
 import {
   buildSteamRecommendedUnrealConfig,
   formatBytes,
-  getAccentMeta,
   resolveEngineForProfile,
   resolveTargetBranchDisplay,
   resolveTargetCommitDisplay,
@@ -427,7 +428,13 @@ export const App: React.FC = () => {
         console.error("Bootstrap error:", e);
         if (alive) {
           setBooting(false);
-          showToast(`Erro ao iniciar: ${String(e)}`);
+          showToast(
+            tx(
+              settingsRef.current?.language,
+              `Erro ao iniciar: ${String(e)}`,
+              `Failed to start: ${String(e)}`
+            )
+          );
         }
       }
     }
@@ -510,6 +517,8 @@ export const App: React.FC = () => {
 
       const mode = lastModeRef.current;
       const curSettings = settingsRef.current;
+      const curLang: AppLanguage = curSettings?.language || "pt-BR";
+      const tr = (pt: string, en: string) => tx(curLang, pt, en);
       const profName =
         refreshedActive?.name ||
         profilesRef.current.find((p) => p.id === activeId)?.name ||
@@ -535,7 +544,7 @@ export const App: React.FC = () => {
           setSelectedHistoryEntry(ev.payload.historyEntry);
           setScreen("build_details");
         } else {
-          showToast("Ação concluída com sucesso!");
+          showToast(tr("Ação concluída com sucesso!", "Action completed successfully!"));
         }
 
         if (curSettings?.notifyOnComplete !== false) {
@@ -543,20 +552,32 @@ export const App: React.FC = () => {
           if (!activeNow) {
             const title =
               mode === "git_only"
-                ? "Git sincronizado"
+                ? tr("Git sincronizado", "Git synced")
                 : mode === "unreal_only"
-                ? "Build concluída"
+                ? tr("Build concluída", "Build completed")
                 : mode === "steam_only"
-                ? "Envio à Steam concluído"
-                : "Pipeline concluída";
+                ? tr("Envio à Steam concluído", "Steam upload completed")
+                : tr("Pipeline concluída", "Pipeline completed");
             const body =
               mode === "git_only"
-                ? "Repositório atualizado com sucesso em segundo plano."
+                ? tr(
+                    "Repositório atualizado com sucesso em segundo plano.",
+                    "Repository updated successfully in the background."
+                  )
                 : mode === "unreal_only"
-                ? "Build da Unreal Engine gerada e pronta localmente."
+                ? tr(
+                    "Build da Unreal Engine gerada e pronta localmente.",
+                    "Unreal Engine build packaged and ready locally."
+                  )
                 : mode === "steam_only"
-                ? `Artefato enviado para a branch ${steamBranch} na Steam.`
-                : `Git sincronizado, build gerada e envio para ${steamBranch} concluído.`;
+                ? tr(
+                    `Artefato enviado para a branch ${steamBranch} na Steam.`,
+                    `Artifact uploaded to Steam branch ${steamBranch}.`
+                  )
+                : tr(
+                    `Git sincronizado, build gerada e envio para ${steamBranch} concluído.`,
+                    `Git synced, build packaged, and uploaded to ${steamBranch}.`
+                  );
             void api.showTrayNotification({
               kind: "success",
               title,
@@ -565,13 +586,15 @@ export const App: React.FC = () => {
               screenTarget: ev.payload.historyEntry ? "build_details" : "history",
               theme: curSettings?.theme === "light" ? "light" : "dark",
               accentColor: refreshedActive?.accentColor || "mint",
+              language: curLang,
             });
           }
         }
       } else {
-        const err = ev.payload.error || "Execução encerrada.";
+        const err = ev.payload.error || tr("Execução encerrada.", "Execution ended.");
         const cancelled =
           err.toLowerCase().includes("cancelad") ||
+          err.toLowerCase().includes("cancel") ||
           ev.payload.historyEntry?.status === "cancelled";
         if (ev.payload.historyEntry) {
           setSelectedHistoryEntry(ev.payload.historyEntry);
@@ -597,12 +620,16 @@ export const App: React.FC = () => {
             if (!activeNow) {
               void api.showTrayNotification({
                 kind: "failed",
-                title: `Falha na etapa de ${stageAtEnd}`,
+                title: tr(
+                  `Falha na etapa de ${stageAtEnd}`,
+                  `Failed during ${stageAtEnd}`
+                ),
                 subtitle: `${profName} · Build #${buildNum}`,
                 body: err,
                 screenTarget: "failure",
                 theme: curSettings?.theme === "light" ? "light" : "dark",
                 accentColor: refreshedActive?.accentColor || "mint",
+                language: curLang,
               });
             }
           }
@@ -710,7 +737,13 @@ export const App: React.FC = () => {
           await api.saveProfile(updated);
           setDirtyDraft(false);
         } catch (e) {
-          showToast(`Erro ao salvar perfil: ${String(e)}`);
+          showToast(
+            tx(
+              settingsRef.current?.language,
+              `Erro ao salvar perfil: ${String(e)}`,
+              `Failed to save profile: ${String(e)}`
+            )
+          );
         }
       }, 450);
     },
@@ -795,25 +828,30 @@ export const App: React.FC = () => {
   };
 
   const handleSaveSettingsNow = async (next: GlobalSettings) => {
+    const tr = (pt: string, en: string) => tx(next.language || settings?.language, pt, en);
     try {
       const saved = await api.saveGlobalSettings(next);
       setSettings(saved);
-      showToast("Configurações salvas localmente.");
+      showToast(tr("Configurações salvas localmente.", "Settings saved locally."));
       // Refresh cached engines/ides after settings change
       const res = await api.rescanEnvironment();
       setEngines(res.engines);
       setIdes(res.ides);
       if (activeProfile) void refreshDiskAndSdk(activeProfile, saved);
     } catch (e) {
-      showToast(`Erro ao salvar configurações: ${String(e)}`);
+      showToast(
+        tr(`Erro ao salvar configurações: ${String(e)}`, `Failed to save settings: ${String(e)}`)
+      );
     }
   };
 
   const handleBrowseUproject = async () => {
     if (!activeProfile) return;
-    const picked = await api.pickFile("Selecionar arquivo .uproject", [
-      { name: "Unreal Project", extensions: ["uproject"] },
-    ]);
+    const tr = (pt: string, en: string) => tx(settings?.language, pt, en);
+    const picked = await api.pickFile(
+      tr("Selecionar arquivo .uproject", "Select .uproject file"),
+      [{ name: "Unreal Project", extensions: ["uproject"] }]
+    );
     if (!picked) return;
     try {
       const insp = await api.inspectProject(picked);
@@ -835,24 +873,38 @@ export const App: React.FC = () => {
       };
       handleChangeProfile(next);
       await refreshProjectAndGit(next, true);
-      showToast(`Projeto "${insp.displayName}" carregado (${insp.maps.length} mapas).`);
+      showToast(
+        tr(
+          `Projeto "${insp.displayName}" carregado (${insp.maps.length} mapas).`,
+          `Project "${insp.displayName}" loaded (${insp.maps.length} maps).`
+        )
+      );
     } catch (e) {
-      showToast(`Erro inspecionando .uproject: ${String(e)}`);
+      showToast(
+        tr(
+          `Erro inspecionando .uproject: ${String(e)}`,
+          `Error inspecting .uproject: ${String(e)}`
+        )
+      );
     }
   };
 
   const handleRescanEnv = async () => {
     setRescanningEnv(true);
+    const tr = (pt: string, en: string) => tx(settings?.language, pt, en);
     try {
       const res = await api.rescanEnvironment();
       setEngines(res.engines);
       setIdes(res.ides);
       if (activeProfile) await refreshDiskAndSdk(activeProfile, settings);
       showToast(
-        `${res.engines.length} Unreal Engine(s) e ${res.ides.length} IDE(s) detectadas.`
+        tr(
+          `${res.engines.length} Unreal Engine(s) e ${res.ides.length} IDE(s) detectadas.`,
+          `Detected ${res.engines.length} Unreal Engine(s) and ${res.ides.length} IDE(s).`
+        )
       );
     } catch (e) {
-      showToast(`Falha na detecção: ${String(e)}`);
+      showToast(tr(`Falha na detecção: ${String(e)}`, `Detection failed: ${String(e)}`));
     } finally {
       setRescanningEnv(false);
     }
@@ -884,11 +936,15 @@ export const App: React.FC = () => {
       });
       setProgress({
         runId: "",
-        stage: "Iniciando",
+        stage: tx(settings?.language, "Iniciando", "Starting"),
         stageIndex: 0,
         totalStages: 1,
         percent: 5,
-        message: "Preparando processo em segundo plano…",
+        message: tx(
+          settings?.language,
+          "Preparando processo em segundo plano…",
+          "Preparing background process…"
+        ),
         running: true,
       });
       setIsRunning(true);
@@ -897,7 +953,13 @@ export const App: React.FC = () => {
       await api.startPipeline(saved, mode, overrideDir);
     } catch (e) {
       setIsRunning(false);
-      showToast(`Não foi possível iniciar: ${String(e)}`);
+      showToast(
+        tx(
+          settings?.language,
+          `Não foi possível iniciar: ${String(e)}`,
+          `Unable to start: ${String(e)}`
+        )
+      );
     }
   };
 
@@ -972,7 +1034,8 @@ export const App: React.FC = () => {
           ? resolveTargetBranchDisplay(p, gitStatus, ghSummary)
           : p.gitConfig.targetMode === "branch" && p.gitConfig.targetBranch
           ? p.gitConfig.targetBranch
-          : gitStatus?.defaultBranch || "branch padrão";
+          : gitStatus?.defaultBranch ||
+            tx(settings?.language, "branch padrão", "default branch");
       const ver = p.versionConfig;
       return {
         id: p.id,
@@ -1014,6 +1077,7 @@ export const App: React.FC = () => {
 
     return {
       theme: settings?.theme === "light" ? "light" : "dark",
+      language: settings?.language || "pt-BR",
       accentColor: activeProfile?.accentColor || "mint",
       isRunning,
       canRunActions: Boolean(activeProfile?.uprojectPath?.trim()),
@@ -1052,6 +1116,7 @@ export const App: React.FC = () => {
     existingUploadDir,
     previewOutDir,
     settings?.theme,
+    settings?.language,
     isRunning,
     progress,
     lastRunError,
@@ -1065,10 +1130,17 @@ export const App: React.FC = () => {
     void api.syncTraySnapshot(traySnapshot).catch(() => {});
   }, [booting, settings, traySnapshot]);
 
+  const uiLang: AppLanguage = settings?.language || "pt-BR";
+  const t = (pt: string, en: string) => tx(uiLang, pt, en);
+
   const handleImportProfileJson = async () => {
-    const file = await api.pickFile("Importar perfil JSON (.buildprofile.json)", [
-      { name: "JSON Profile", extensions: ["json"] },
-    ]);
+    const file = await api.pickFile(
+      t(
+        "Importar perfil JSON (.buildprofile.json)",
+        "Import profile JSON (.buildprofile.json)"
+      ),
+      [{ name: "JSON Profile", extensions: ["json"] }]
+    );
     if (!file) return;
     try {
       const raw = await api.readTextFile(file);
@@ -1085,9 +1157,16 @@ export const App: React.FC = () => {
       await refreshDiskAndSdk(imported, settings);
       setProfileSecrets(EMPTY_SECRETS);
       setScreen(imported.uprojectPath.trim() ? "overview" : "onboarding");
-      showToast(`Perfil "${imported.name}" importado! Revise os caminhos locais e credenciais.`);
+      showToast(
+        t(
+          `Perfil "${imported.name}" importado! Revise os caminhos locais e credenciais.`,
+          `Profile "${imported.name}" imported! Review local paths and credentials.`
+        )
+      );
     } catch (e) {
-      showToast(`Falha importando JSON: ${String(e)}`);
+      showToast(
+        t(`Falha importando JSON: ${String(e)}`, `Failed importing JSON: ${String(e)}`)
+      );
     }
   };
 
@@ -1097,7 +1176,9 @@ export const App: React.FC = () => {
       const json = await api.exportProfileJson(target.id);
       setExportedJson(json);
     } catch (e) {
-      setExportedJson(`Erro gerando prévia: ${String(e)}`);
+      setExportedJson(
+        t(`Erro gerando prévia: ${String(e)}`, `Error generating preview: ${String(e)}`)
+      );
     }
     setScreen("export_profile");
   };
@@ -1111,23 +1192,25 @@ export const App: React.FC = () => {
       .map((l) => `[${l.timestamp}] [${l.stage.toUpperCase()}] [${l.level}] ${l.text}`)
       .join("\n");
     await api.writeTextFile(outPath, content);
-    showToast(`Log exportado para ${outPath}`);
+    showToast(t(`Log exportado para ${outPath}`, `Log exported to ${outPath}`));
   };
 
   const handleExportHistoryCsv = async () => {
-    const path = await api.saveJsonFile("historico-builds.csv");
+    const path = await api.saveJsonFile(
+      t("historico-builds.csv", "build-history.csv")
+    );
     if (!path) return;
     const outPath = path.replace(/\.json$/i, ".csv");
     const header = [
       "Build",
-      "Versao",
-      "Perfil",
-      "Projeto",
+      uiLang === "en" ? "Version" : "Versao",
+      uiLang === "en" ? "Profile" : "Perfil",
+      uiLang === "en" ? "Project" : "Projeto",
       "Branch",
       "Commit",
-      "Autor",
-      "Inicio",
-      "DuracaoSegs",
+      uiLang === "en" ? "Author" : "Autor",
+      uiLang === "en" ? "StartedAt" : "Inicio",
+      uiLang === "en" ? "DurationSecs" : "DuracaoSegs",
       "Status",
       "SteamUploaded",
       "SteamBranch",
@@ -1146,41 +1229,43 @@ export const App: React.FC = () => {
         h.startedAt,
         Math.round(h.durationSecs),
         h.status,
-        h.steamUploaded ? "Sim" : "Nao",
+        h.steamUploaded ? (uiLang === "en" ? "Yes" : "Sim") : (uiLang === "en" ? "No" : "Nao"),
         h.steamBranch || "",
         h.steamBuildId || "",
         `"${h.outputPath.replace(/"/g, '""')}"`,
       ].join(";")
     );
     await api.writeTextFile(outPath, [header, ...rows].join("\r\n"));
-    showToast(`Histórico exportado para ${outPath}`);
+    showToast(t(`Histórico exportado para ${outPath}`, `History exported to ${outPath}`));
   };
 
   if (booting || !activeProfile || !settings) {
     return (
-      <div className="h-screen w-screen bg-[#1e1e1e] text-white/80 flex flex-col">
-        <ForgeTitleBar
-          centerText="CARREGANDO WORKSPACE…"
-          isRunning={false}
-          onRequestClose={() => void handleRequestClose()}
-        />
-        <div className="flex-1 flex items-center justify-center text-[13px] text-white/55">
-          Inicializando Unreal Build Studio…
+      <I18nProvider language={uiLang}>
+        <div className="h-screen w-screen bg-[#1e1e1e] text-white/80 flex flex-col">
+          <ForgeTitleBar
+            centerText={t("CARREGANDO WORKSPACE…", "LOADING WORKSPACE…")}
+            isRunning={false}
+            onRequestClose={() => void handleRequestClose()}
+          />
+          <div className="flex-1 flex items-center justify-center text-[13px] text-white/55">
+            {t("Inicializando Unreal Build Studio…", "Initializing Unreal Build Studio…")}
+          </div>
         </div>
-      </div>
+      </I18nProvider>
     );
   }
 
   const themeMode: ThemeMode = settings.theme === "light" ? "light" : "dark";
-  const accentMeta = getAccentMeta(activeProfile.accentColor);
   const titlebarCenter = isRunning
-    ? `EM EXECUÇÃO  ·  ${progress?.stage.toUpperCase() || "PIPELINE"} (${
+    ? `${t("EM EXECUÇÃO", "RUNNING")}  ·  ${progress?.stage.toUpperCase() || "PIPELINE"} (${
         progress?.percent ?? 0
       }%)`
-    : `${activeProfile.name.toUpperCase()}  ·  COR ${accentMeta.label.toUpperCase()}`;
+    : activeProfile.name.toUpperCase();
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-[var(--window-background)] text-[var(--label-primary)]">
+    <I18nProvider language={uiLang}>
+      <div className="h-screen w-screen overflow-hidden flex flex-col bg-[var(--window-background)] text-[var(--label-primary)]">
       <ForgeTitleBar
         centerText={titlebarCenter}
         isRunning={isRunning}
@@ -1208,7 +1293,7 @@ export const App: React.FC = () => {
           theme={themeMode}
           onChangeTheme={(t) => void handleChangeTheme(t)}
           diskInfo={diskInfo}
-          appVersion={updateStatus?.currentVersion || "1.0.0"}
+          appVersion={updateStatus?.currentVersion || "1.0.1"}
           dirtyDraft={dirtyDraft}
         />
 
@@ -1251,12 +1336,26 @@ export const App: React.FC = () => {
                     activeProfile.uprojectPath,
                     activeProfile.engineIdOverride
                   )
-                  .catch((e) => showToast(`Erro abrindo Unreal Editor: ${String(e)}`));
+                  .catch((e) =>
+                    showToast(
+                      t(
+                        `Erro abrindo Unreal Editor: ${String(e)}`,
+                        `Failed to open Unreal Editor: ${String(e)}`
+                      )
+                    )
+                  );
               }}
               onOpenIde={(ideId) => {
                 api
                   .openInIde(activeProfile.uprojectPath, ideId)
-                  .catch((e) => showToast(`Erro abrindo IDE: ${String(e)}`));
+                  .catch((e) =>
+                    showToast(
+                      t(
+                        `Erro abrindo IDE: ${String(e)}`,
+                        `Failed to open IDE: ${String(e)}`
+                      )
+                    )
+                  );
               }}
               onRunPipelineMode={(m) => void handleStartPipeline(m)}
               onSelectBuildDetails={(entry) => {
@@ -1290,9 +1389,16 @@ export const App: React.FC = () => {
                 try {
                   await api.gitFetch(gitStatus.repoRoot);
                   await refreshProjectAndGit(activeProfile, true);
-                  showToast("Branches e tags atualizadas com sucesso.");
+                  showToast(
+                    t(
+                      "Branches e tags atualizadas com sucesso.",
+                      "Branches and tags updated successfully."
+                    )
+                  );
                 } catch (e) {
-                  showToast(`Erro no git fetch: ${String(e)}`);
+                  showToast(
+                    t(`Erro no git fetch: ${String(e)}`, `Git fetch error: ${String(e)}`)
+                  );
                 } finally {
                   setFetchingGit(false);
                 }
@@ -1382,12 +1488,21 @@ export const App: React.FC = () => {
                   pakSignPassword: pwd,
                 });
                 setProfileSecrets(st);
-                showToast("Senha da chave salva no cofre DPAPI.");
+                showToast(
+                  t(
+                    "Senha da chave salva no cofre DPAPI.",
+                    "Key password saved in DPAPI vault."
+                  )
+                );
               }}
               onPickKeyFile={async (field) => {
-                const file = await api.pickFile("Selecionar arquivo de chave Unreal", [
-                  { name: "Key File", extensions: ["json", "txt", "key"] },
-                ]);
+                const file = await api.pickFile(
+                  t(
+                    "Selecionar arquivo de chave Unreal",
+                    "Select Unreal key file"
+                  ),
+                  [{ name: "Key File", extensions: ["json", "txt", "key"] }]
+                );
                 if (file) {
                   handleChangeProfile({
                     ...activeProfile,
@@ -1405,7 +1520,12 @@ export const App: React.FC = () => {
                     activeProfile.unrealConfig
                   ),
                 });
-                showToast("Flags restauradas para o padrão recomendado da Steam.");
+                showToast(
+                  t(
+                    "Flags restauradas para o padrão recomendado da Steam.",
+                    "Flags reset to Steam recommended defaults."
+                  )
+                );
               }}
               onSaveAndBack={() => {
                 void api.saveProfile(activeProfile);
@@ -1426,7 +1546,10 @@ export const App: React.FC = () => {
               onChangeProfile={handleChangeProfile}
               onPickOutputRoot={async () => {
                 const dir = await api.pickFolder(
-                  "Selecionar pasta raiz das builds",
+                  t(
+                    "Selecionar pasta raiz das builds",
+                    "Select builds root folder"
+                  ),
                   activeProfile.outputConfig.outputRootDir
                 );
                 if (dir) {
@@ -1443,7 +1566,10 @@ export const App: React.FC = () => {
               }}
               onPickZipDir={async () => {
                 const dir = await api.pickFolder(
-                  "Selecionar pasta de destino do .zip",
+                  t(
+                    "Selecionar pasta de destino do .zip",
+                    "Select .zip destination folder"
+                  ),
                   activeProfile.outputConfig.outputRootDir
                 );
                 if (dir) {
@@ -1480,11 +1606,19 @@ export const App: React.FC = () => {
                   steamPassword: password,
                 });
                 setProfileSecrets(st);
-                showToast("Credenciais Steam protegidas no cofre DPAPI.");
+                showToast(
+                  t(
+                    "Credenciais Steam protegidas no cofre DPAPI.",
+                    "Steam credentials protected in DPAPI vault."
+                  )
+                );
               }}
               onPickSdkDir={async () => {
                 const dir = await api.pickFolder(
-                  "Selecionar pasta raiz do Steamworks SDK"
+                  t(
+                    "Selecionar pasta raiz do Steamworks SDK",
+                    "Select Steamworks SDK root folder"
+                  )
                 );
                 if (dir) {
                   handleChangeProfile({
@@ -1505,7 +1639,10 @@ export const App: React.FC = () => {
               }}
               onPickExistingArtifactDir={async () => {
                 const dir = await api.pickFolder(
-                  "Selecionar pasta da build pronta para enviar",
+                  t(
+                    "Selecionar pasta da build pronta para enviar",
+                    "Select packaged build folder ready to upload"
+                  ),
                   activeProfile.outputConfig.outputRootDir
                 );
                 if (dir) setExistingUploadDir(dir);
@@ -1555,7 +1692,12 @@ export const App: React.FC = () => {
                   setSteamGuardPrompt(null);
                   setScreen("run");
                 } catch (e) {
-                  showToast(`Erro enviando código: ${String(e)}`);
+                  showToast(
+                    t(
+                      `Erro enviando código: ${String(e)}`,
+                      `Error sending code: ${String(e)}`
+                    )
+                  );
                 }
               }}
               onTriggerLoginTest={() => void handleStartPipeline("steam_login_test")}
@@ -1579,7 +1721,10 @@ export const App: React.FC = () => {
               history={history}
               onPickExistingUploadDir={async () => {
                 const dir = await api.pickFolder(
-                  "Selecionar pasta da build existente",
+                  t(
+                    "Selecionar pasta da build existente",
+                    "Select existing build folder"
+                  ),
                   activeProfile.outputConfig.outputRootDir
                 );
                 if (dir) setExistingUploadDir(dir);
@@ -1640,7 +1785,10 @@ export const App: React.FC = () => {
           {screen === "failure" && (
             <FailureResumeView
               profile={activeProfile}
-              errorMessage={lastRunError || "Erro durante execução da pipeline."}
+              errorMessage={
+                lastRunError ||
+                t("Erro durante execução da pipeline.", "Error during pipeline execution.")
+              }
               logs={logs}
               lastFailedEntry={selectedHistoryEntry}
               onExportLogs={() => void handleExportLogsTxt()}
@@ -1670,7 +1818,7 @@ export const App: React.FC = () => {
                 await api.clearBuildHistory();
                 setHistory([]);
                 void refreshDiskAndSdk(activeProfile, settings);
-                showToast("Histórico de builds limpo.");
+                showToast(t("Histórico de builds limpo.", "Build history cleared."));
               }}
               onNavigate={setScreen}
             />
@@ -1691,8 +1839,11 @@ export const App: React.FC = () => {
                 void refreshDiskAndSdk(activeProfile, settings);
                 showToast(
                   !entry.pinned
-                    ? "Build fixada contra limpeza automática."
-                    : "Build desafixada."
+                    ? t(
+                        "Build fixada contra limpeza automática.",
+                        "Build pinned against automatic cleanup."
+                      )
+                    : t("Build desafixada.", "Build unpinned.")
                 );
               }}
               onRepeatUploadForEntry={(entry) => {
@@ -1735,7 +1886,9 @@ export const App: React.FC = () => {
                 setNameModalMode({ kind: "create" });
               }}
               onDuplicateProfile={(p) => {
-                setNameModalValue(`${p.name} (Cópia)`);
+                setNameModalValue(
+                  `${p.name} (${t("Cópia", "Copy")})`
+                );
                 setNameModalMode({ kind: "duplicate", source: p });
               }}
               onDeleteProfile={async (p) => {
@@ -1746,7 +1899,7 @@ export const App: React.FC = () => {
                 if (activeProfileId === p.id && remaining[0]) {
                   await handleSelectProfile(remaining[0].id);
                 }
-                showToast(`Perfil "${p.name}" removido.`);
+                showToast(t(`Perfil "${p.name}" removido.`, `Profile "${p.name}" deleted.`));
               }}
               onImportProfileJson={() => void handleImportProfileJson()}
               onOpenExportProfile={(p) => void handleOpenExportProfile(p)}
@@ -1762,7 +1915,12 @@ export const App: React.FC = () => {
                 const path = await api.saveJsonFile(fileName);
                 if (!path) return;
                 await api.writeTextFile(path, exportedJson);
-                showToast(`Perfil exportado com segurança para ${path}`);
+                showToast(
+                  t(
+                    `Perfil exportado com segurança para ${path}`,
+                    `Profile safely exported to ${path}`
+                  )
+                );
               }}
               onNavigate={setScreen}
             />
@@ -1779,15 +1937,14 @@ export const App: React.FC = () => {
               rescanning={rescanningEnv}
               onChangeSettings={(s) => setSettings(s)}
               onSaveSettingsNow={(s) => void handleSaveSettingsNow(s)}
-              onChangeTheme={(t) => void handleChangeTheme(t)}
               onRescanEnvironment={() => void handleRescanEnv()}
               onSaveGithubPat={async (pat) => {
                 const st = await api.setGithubPat(pat);
                 setGlobalSecrets(st);
                 showToast(
                   st.hasGithubPat
-                    ? "GitHub PAT salvo no cofre DPAPI."
-                    : "GitHub PAT removido."
+                    ? t("GitHub PAT salvo no cofre DPAPI.", "GitHub PAT saved in DPAPI vault.")
+                    : t("GitHub PAT removido.", "GitHub PAT removed.")
                 );
               }}
               onNavigate={setScreen}
@@ -1827,9 +1984,16 @@ export const App: React.FC = () => {
           void refreshDiskAndSdk(activeProfile, settings);
           api.listBuildHistory().then(setHistory).catch(() => {});
           showToast(
-            `Limpeza concluída: ${res.deletedCount} build(s) removida(s), ${formatBytes(
-              res.freedBytes
-            )} liberados.`
+            t(
+              `Limpeza concluída: ${res.deletedCount} build(s) removida(s), ${formatBytes(
+                res.freedBytes,
+                uiLang
+              )} liberados.`,
+              `Cleanup finished: ${res.deletedCount} build(s) removed, ${formatBytes(
+                res.freedBytes,
+                uiLang
+              )} freed.`
+            )
           );
         }}
       />
@@ -1859,12 +2023,12 @@ export const App: React.FC = () => {
         maxWidth="max-w-[440px]"
       >
         <span className="text-[10px] text-[var(--profile-ink)] uppercase">
-          PERFIS DE PROJETO
+          {t("PERFIS DE PROJETO", "PROJECT PROFILES")}
         </span>
         <h2 className="text-[20px] leading-[24px] font-bold text-[var(--label-primary)]">
           {nameModalMode?.kind === "duplicate"
-            ? "Duplicar configuração do perfil"
-            : "Criar novo perfil"}
+            ? t("Duplicar configuração do perfil", "Duplicate profile settings")
+            : t("Criar novo perfil", "Create new profile")}
         </h2>
         <form
           onSubmit={async (e) => {
@@ -1888,35 +2052,42 @@ export const App: React.FC = () => {
               await refreshProjectAndGit(created, true);
               await refreshDiskAndSdk(created, settings);
               setScreen(created.uprojectPath.trim() ? "overview" : "onboarding");
-              showToast(`Perfil "${created.name}" pronto!`);
+              showToast(
+                t(`Perfil "${created.name}" pronto!`, `Profile "${created.name}" ready!`)
+              );
             } catch (err) {
-              showToast(`Erro criando perfil: ${String(err)}`);
+              showToast(
+                t(`Erro criando perfil: ${String(err)}`, `Error creating profile: ${String(err)}`)
+              );
             }
           }}
           className="flex flex-col gap-[14px]"
         >
-          <ForgeFieldLabel label="Nome do perfil">
+          <ForgeFieldLabel label={t("Nome do perfil", "Profile name")}>
             <ForgeTextField
               value={nameModalValue}
               onChange={(e) => setNameModalValue(e.target.value)}
-              placeholder="Ex: Orbit / Steam Playtest"
+              placeholder={t("Ex: MeuJogo / Steam Playtest", "e.g. MyGame / Steam Playtest")}
               autoFocus
             />
           </ForgeFieldLabel>
           <div className="flex justify-end gap-[10px]">
             <ForgeButton onClick={() => setNameModalMode(null)}>
-              Cancelar
+              {t("Cancelar", "Cancel")}
             </ForgeButton>
             <ForgeButton
               type="submit"
               variant="primary"
               disabled={!nameModalValue.trim()}
             >
-              {nameModalMode?.kind === "duplicate" ? "Duplicar perfil" : "Criar perfil"}
+              {nameModalMode?.kind === "duplicate"
+                ? t("Duplicar perfil", "Duplicate profile")
+                : t("Criar perfil", "Create profile")}
             </ForgeButton>
           </div>
         </form>
       </ForgeModal>
     </div>
+    </I18nProvider>
   );
 };

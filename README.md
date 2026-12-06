@@ -33,9 +33,13 @@ Desktop App nativo em **Tauri 2.0 (Rust + React + TypeScript + Tailwind CSS)** p
 - **Atalhos Dev & IDEs**:
   - Abrir direto no Unreal Editor, Rider, Visual Studio, VS Code ou IDEs customizadas, além de `Generate Project Files` e `Compilar C++`.
 
+- **Idiomas & Tema**:
+  - Interface completa em **Português (BR)** e **Inglês** (incluindo janelas principais, notificações e bandeja do Windows), configurável em *Configurações → Idioma e preferências*.
+  - Alternância rápida entre modo **Claro** e **Escuro** diretamente na barra lateral de navegação.
+
 ## Instalação e Build
 
-- **Usuários finais (Windows)**: baixe o instalador `Unreal Build Studio_1.0.0_x64-setup.exe` diretamente na página de [Releases](https://github.com/spikeleez/unreal-build-studio/releases).
+- **Usuários finais (Windows)**: baixe o instalador `Unreal Build Studio_<versão>_x64-setup.exe` diretamente na página de [Releases](https://github.com/spikeleez/unreal-build-studio/releases).
 - **Desenvolvimento / Build local**:
 
 ```bash

@@ -1,8 +1,9 @@
 use crate::models::{
-    BuildConfiguration, BuildHistoryEntry, BuildProfile, CloseBehavior, ExportedProfileEnvelope,
-    GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode, GlobalSettings, MapSelectionMode,
-    OutputConfig, OutputRetentionPolicy, ProfileAccentColor, SteamConfig, SteamDepotConfig,
-    SteamFileMapping, ThemeMode, UnrealBuildConfig, UpdateChannel, VersionConfig,
+    AppLanguage, BuildConfiguration, BuildHistoryEntry, BuildProfile, CloseBehavior,
+    ExportedProfileEnvelope, GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode,
+    GlobalSettings, MapSelectionMode, OutputConfig, OutputRetentionPolicy, ProfileAccentColor,
+    SteamConfig, SteamDepotConfig, SteamFileMapping, ThemeMode, UnrealBuildConfig, UpdateChannel,
+    VersionConfig,
 };
 use chrono::Utc;
 use std::fs;
@@ -86,6 +87,7 @@ pub fn default_global_settings() -> GlobalSettings {
         auto_scroll_logs: true,
         max_history_entries: 200,
         theme: ThemeMode::Dark,
+        language: AppLanguage::PtBr,
         confirm_before_exit_while_running: true,
         notify_on_complete: true,
         update_channel: UpdateChannel::Stable,
