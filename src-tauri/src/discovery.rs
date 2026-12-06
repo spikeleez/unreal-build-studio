@@ -587,6 +587,7 @@ pub fn inspect_uproject(uproject_path: &str) -> Result<ProjectInspection, String
 
     // Git root
     let mut git_cmd = Command::new("git");
+    git_cmd.env("GIT_OPTIONAL_LOCKS", "0");
     git_cmd.args(["-C", &project_dir.to_string_lossy(), "rev-parse", "--show-toplevel"]);
     #[cfg(windows)]
     git_cmd.creation_flags(CREATE_NO_WINDOW);

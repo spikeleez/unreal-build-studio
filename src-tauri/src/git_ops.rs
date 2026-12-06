@@ -24,6 +24,13 @@ fn git_cmd(repo_dir: &Path) -> Command {
     cmd
 }
 
+fn git_cmd_readonly(repo_dir: &Path) -> Command {
+    let mut cmd = git_cmd(repo_dir);
+    // Avoid creating/contending on optional locks (e.g. .git/index.lock during `git status`)
+    cmd.env("GIT_OPTIONAL_LOCKS", "0");
+    cmd
+}
+
 fn run_command_with_timeout(mut cmd: Command, timeout: Duration) -> Result<Output, String> {
     cmd.env("GIT_TERMINAL_PROMPT", "0");
     cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -87,7 +94,7 @@ fn run_command_with_timeout(mut cmd: Command, timeout: Duration) -> Result<Outpu
 }
 
 fn get_primary_remote(repo_dir: &Path) -> Option<String> {
-    let raw = run_git_capture(repo_dir, &["remote"]).ok()?;
+    let raw = run_git_readonly_capture(repo_dir, &["remote"]).ok()?;
     let remotes: Vec<String> = raw
         .lines()
         .map(|l| l.trim().to_string())
@@ -116,7 +123,7 @@ fn parse_symref_head_branch(ls_remote_stdout: &str) -> Option<String> {
 }
 
 fn ref_exists(repo_dir: &Path, full_ref: &str) -> bool {
-    run_git_capture(repo_dir, &["show-ref", "--verify", full_ref]).is_ok()
+    run_git_readonly_capture(repo_dir, &["show-ref", "--verify", full_ref]).is_ok()
 }
 
 fn base64_encode(bytes: &[u8]) -> String {
@@ -158,8 +165,8 @@ fn git_cmd_with_pat(repo_dir: &Path, pat: Option<&str>, remote_url: Option<&str>
     cmd
 }
 
-fn run_git_capture(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
-    let out = git_cmd(repo_dir)
+fn run_git_cmd_capture(mut cmd: Command, args: &[&str]) -> Result<String, String> {
+    let out = cmd
         .args(args)
         .output()
         .map_err(|e| format!("Falha ao executar git: {e}"))?;
@@ -169,6 +176,14 @@ fn run_git_capture(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
         return Err(if err.is_empty() { stdout } else { err });
     }
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn run_git_capture(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
+    run_git_cmd_capture(git_cmd(repo_dir), args)
+}
+
+fn run_git_readonly_capture(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
+    run_git_cmd_capture(git_cmd_readonly(repo_dir), args)
 }
 
 pub fn parse_github_owner_repo(remote_url: &str) -> Option<String> {
@@ -187,7 +202,7 @@ pub fn parse_github_owner_repo(remote_url: &str) -> Option<String> {
 }
 
 pub fn get_git_repo_root(project_or_repo_dir: &Path) -> Option<PathBuf> {
-    let out = git_cmd(project_or_repo_dir)
+    let out = git_cmd_readonly(project_or_repo_dir)
         .args(["rev-parse", "--show-toplevel"])
         .output()
         .ok()?;
@@ -229,18 +244,18 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
 
     let primary_remote = get_primary_remote(&repo_root);
     let remote_name_for_url = primary_remote.as_deref().unwrap_or("origin");
-    let remote_url = run_git_capture(&repo_root, &["remote", "get-url", remote_name_for_url])
+    let remote_url = run_git_readonly_capture(&repo_root, &["remote", "get-url", remote_name_for_url])
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
     let github_owner_repo = remote_url.as_deref().and_then(parse_github_owner_repo);
 
-    let current_branch = run_git_capture(&repo_root, &["symbolic-ref", "--short", "HEAD"])
+    let current_branch = run_git_readonly_capture(&repo_root, &["symbolic-ref", "--short", "HEAD"])
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
 
-    let current_commit = run_git_capture(&repo_root, &["rev-parse", "HEAD"])
+    let current_commit = run_git_readonly_capture(&repo_root, &["rev-parse", "HEAD"])
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
@@ -249,7 +264,8 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
         .map(|h| h.chars().take(8).collect::<String>());
 
     // Status dirty
-    let status_out = run_git_capture(&repo_root, &["status", "--porcelain"]).unwrap_or_default();
+    let status_out =
+        run_git_readonly_capture(&repo_root, &["status", "--porcelain"]).unwrap_or_default();
     let dirty_lines: Vec<String> = status_out
         .lines()
         .filter(|l| !l.trim().is_empty())
@@ -261,7 +277,7 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
 
     // Ahead / Behind
     let (mut ahead, mut behind) = (0i32, 0i32);
-    if let Ok(ab) = run_git_capture(
+    if let Ok(ab) = run_git_readonly_capture(
         &repo_root,
         &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"],
     ) {
@@ -278,7 +294,7 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
         .as_deref()
         .map(|r| format!("refs/remotes/{r}"))
         .unwrap_or_else(|| "refs/remotes/origin".to_string());
-    let branches_raw = run_git_capture(
+    let branches_raw = run_git_readonly_capture(
         &repo_root,
         &[
             "for-each-ref",
@@ -338,7 +354,7 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
     let mut default_branch = primary_remote
         .as_deref()
         .and_then(|remote| {
-            let sym = run_git_capture(
+            let sym = run_git_readonly_capture(
                 &repo_root,
                 &["symbolic-ref", &format!("refs/remotes/{remote}/HEAD")],
             )
@@ -392,7 +408,8 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
     }
 
     // Tags
-    let tags_raw = run_git_capture(&repo_root, &["tag", "--sort=-creatordate"]).unwrap_or_default();
+    let tags_raw =
+        run_git_readonly_capture(&repo_root, &["tag", "--sort=-creatordate"]).unwrap_or_default();
     let tags: Vec<String> = tags_raw
         .lines()
         .map(|l| l.trim().to_string())
@@ -401,7 +418,8 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
         .collect();
 
     // Worktrees
-    let wt_raw = run_git_capture(&repo_root, &["worktree", "list", "--porcelain"]).unwrap_or_default();
+    let wt_raw =
+        run_git_readonly_capture(&repo_root, &["worktree", "list", "--porcelain"]).unwrap_or_default();
     let mut worktrees = Vec::new();
     let mut cur_path = String::new();
     let mut cur_head = String::new();
@@ -469,8 +487,9 @@ pub fn sync_remote_head_only(repo_dir: &Path, pat: Option<&str>) -> Result<Optio
     let Some(remote) = get_primary_remote(repo_dir) else {
         return Ok(None);
     };
-    let remote_url = run_git_capture(repo_dir, &["remote", "get-url", &remote]).ok();
+    let remote_url = run_git_readonly_capture(repo_dir, &["remote", "get-url", &remote]).ok();
     let mut cmd = git_cmd_with_pat(repo_dir, pat, remote_url.as_deref());
+    cmd.env("GIT_OPTIONAL_LOCKS", "0");
     cmd.args(["ls-remote", "--symref", &remote, "HEAD"]);
     let out = run_command_with_timeout(cmd, Duration::from_secs(8))?;
     if !out.status.success() {
@@ -491,7 +510,7 @@ pub fn sync_remote_head_only(repo_dir: &Path, pat: Option<&str>) -> Result<Optio
     let head_symref = format!("refs/remotes/{remote}/HEAD");
     if ref_exists(repo_dir, &target_remote_ref) {
         let _ = run_git_capture(repo_dir, &["symbolic-ref", &head_symref, &target_remote_ref]);
-    } else if let Ok(prev_target) = run_git_capture(repo_dir, &["symbolic-ref", &head_symref]) {
+    } else if let Ok(prev_target) = run_git_readonly_capture(repo_dir, &["symbolic-ref", &head_symref]) {
         if !ref_exists(repo_dir, prev_target.trim()) {
             let _ = run_git_capture(repo_dir, &["symbolic-ref", "-d", &head_symref]);
         }
@@ -514,7 +533,7 @@ pub fn sync_remote_head_and_inspect(
 
 pub fn fetch_remote(repo_dir: &Path, pat: Option<&str>) -> Result<String, String> {
     let remote = get_primary_remote(repo_dir).unwrap_or_else(|| "origin".to_string());
-    let remote_url = run_git_capture(repo_dir, &["remote", "get-url", &remote]).ok();
+    let remote_url = run_git_readonly_capture(repo_dir, &["remote", "get-url", &remote]).ok();
     let out = git_cmd_with_pat(repo_dir, pat, remote_url.as_deref())
         .env("GIT_TERMINAL_PROMPT", "0")
         .args(["fetch", "--all", "--prune", "--tags"])
@@ -558,7 +577,7 @@ fn resolve_log_ref(repo_dir: &Path, branch_or_ref: &str) -> String {
     if trimmed.is_empty() {
         return "HEAD".to_string();
     }
-    if run_git_capture(repo_dir, &["rev-parse", "--verify", trimmed]).is_ok() {
+    if run_git_readonly_capture(repo_dir, &["rev-parse", "--verify", trimmed]).is_ok() {
         return trimmed.to_string();
     }
     if !trimmed.starts_with("refs/") {
@@ -584,7 +603,7 @@ pub fn list_commits(
     let target = resolve_log_ref(repo_dir, branch_or_ref);
     let fmt = "%H|%h|%s|%an|%ae|%aI|%D";
     let n = format!("-n{}", limit.clamp(5, 200));
-    let raw = run_git_capture(
+    let raw = run_git_readonly_capture(
         repo_dir,
         &["log", &n, &format!("--pretty=format:{fmt}"), &target],
     )?;
@@ -775,6 +794,36 @@ pub fn sync_repository_for_build<F>(
 where
     F: FnMut(&str, &str),
 {
+    let res = sync_repository_for_build_inner(
+        uproject_path,
+        config,
+        default_worktree_root,
+        profile_id,
+        pat,
+        &mut log,
+    );
+    if let Err(ref err) = res {
+        if err.contains("index.lock") && err.contains("File exists") {
+            log(
+                "warn",
+                "Dica: o arquivo '.git/index.lock' já existe (outro cliente Git ativo ou trava órfã). Feche clientes Git/IDEs e, se nenhum processo git estiver rodando, remova '.git/index.lock' antes de tentar novamente.",
+            );
+        }
+    }
+    res
+}
+
+fn sync_repository_for_build_inner<F>(
+    uproject_path: &Path,
+    config: &GitProfileConfig,
+    default_worktree_root: &str,
+    profile_id: &str,
+    pat: Option<&str>,
+    mut log: F,
+) -> Result<SyncedWorkspace, String>
+where
+    F: FnMut(&str, &str),
+{
     let project_dir = uproject_path
         .parent()
         .ok_or_else(|| "Pasta do projeto inválida".to_string())?;
@@ -899,14 +948,15 @@ where
                 }
             }
 
-            let commit_hash = run_git_capture(&repo_root, &["rev-parse", "HEAD"])?
+            let commit_hash = run_git_readonly_capture(&repo_root, &["rev-parse", "HEAD"])?
                 .trim()
                 .to_string();
             let short_commit: String = commit_hash.chars().take(8).collect();
-            let commit_subject = run_git_capture(&repo_root, &["log", "-1", "--pretty=format:%s"])
-                .unwrap_or_default()
-                .trim()
-                .to_string();
+            let commit_subject =
+                run_git_readonly_capture(&repo_root, &["log", "-1", "--pretty=format:%s"])
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
 
             log(
                 "success",
@@ -940,14 +990,16 @@ where
                     .or_else(|| target_ref.strip_prefix("origin/"))
                     .unwrap_or(target_ref.as_str());
                 let remote_ref = format!("{primary_remote}/{b}");
-                if run_git_capture(&repo_root, &["rev-parse", "--verify", &remote_ref]).is_ok() {
+                if run_git_readonly_capture(&repo_root, &["rev-parse", "--verify", &remote_ref])
+                    .is_ok()
+                {
                     remote_ref
                 } else {
                     b.to_string()
                 }
             };
 
-            let target_sha = run_git_capture(&repo_root, &["rev-parse", &resolved_ref])
+            let target_sha = run_git_readonly_capture(&repo_root, &["rev-parse", &resolved_ref])
                 .map_err(|e| format!("Não foi possível resolver '{resolved_ref}': {e}"))?
                 .trim()
                 .to_string();
@@ -1000,10 +1052,11 @@ where
                 .to_path_buf();
 
             let short_commit: String = target_sha.chars().take(8).collect();
-            let commit_subject = run_git_capture(&wt_dir, &["log", "-1", "--pretty=format:%s"])
-                .unwrap_or_default()
-                .trim()
-                .to_string();
+            let commit_subject =
+                run_git_readonly_capture(&wt_dir, &["log", "-1", "--pretty=format:%s"])
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
 
             log(
                 "success",

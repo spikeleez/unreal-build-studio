@@ -1109,48 +1109,58 @@ mod tests {
         let _ = fs::remove_dir_all(&proj);
     }
 
-    #[test]
-    fn git_default_branch_detection_handles_develop_and_dangling_head() {
-        use crate::models::{GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode};
+    fn run_test_git(cwd: &Path, args: &[&str]) {
         use std::process::Command;
 
-        let root = temp_dir("git_develop");
+        let out = Command::new("git")
+            .current_dir(cwd)
+            .args(args)
+            .output()
+            .expect("git command should run");
+        assert!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    fn setup_test_git_repo(tag: &str, initial_branch: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf) {
+        let root = temp_dir(tag);
         let bare_remote = root.join("remote.git");
         let seed_repo = root.join("seed");
         let clone_repo = root.join("clone");
 
-        let run_git = |cwd: &Path, args: &[&str]| {
-            let out = Command::new("git")
-                .current_dir(cwd)
-                .args(args)
-                .output()
-                .expect("git command should run");
-            assert!(
-                out.status.success(),
-                "git {:?} failed: {}",
-                args,
-                String::from_utf8_lossy(&out.stderr)
-            );
-        };
-
         fs::create_dir_all(&bare_remote).unwrap();
-        run_git(&bare_remote, &["init", "--bare", "--initial-branch=develop"]);
+        run_test_git(
+            &bare_remote,
+            &["init", "--bare", &format!("--initial-branch={initial_branch}")],
+        );
 
         fs::create_dir_all(&seed_repo).unwrap();
-        run_git(&seed_repo, &["init", "--initial-branch=develop"]);
-        run_git(&seed_repo, &["config", "user.name", "Test User"]);
-        run_git(&seed_repo, &["config", "user.email", "test@example.com"]);
+        run_test_git(
+            &seed_repo,
+            &["init", &format!("--initial-branch={initial_branch}")],
+        );
+        run_test_git(&seed_repo, &["config", "user.name", "Test User"]);
+        run_test_git(&seed_repo, &["config", "user.email", "test@example.com"]);
         fs::write(seed_repo.join("MyGame.uproject"), r#"{"FileVersion":3}"#).unwrap();
-        run_git(&seed_repo, &["add", "."]);
-        run_git(&seed_repo, &["commit", "-m", "Initial develop commit"]);
-        run_git(
+        run_test_git(&seed_repo, &["add", "."]);
+        run_test_git(
+            &seed_repo,
+            &["commit", "-m", &format!("Initial {initial_branch} commit")],
+        );
+        run_test_git(
             &seed_repo,
             &["remote", "add", "origin", &bare_remote.to_string_lossy()],
         );
-        run_git(&seed_repo, &["push", "-u", "origin", "develop"]);
-        run_git(&bare_remote, &["symbolic-ref", "HEAD", "refs/heads/develop"]);
+        run_test_git(&seed_repo, &["push", "-u", "origin", initial_branch]);
+        run_test_git(
+            &bare_remote,
+            &["symbolic-ref", "HEAD", &format!("refs/heads/{initial_branch}")],
+        );
 
-        run_git(
+        run_test_git(
             root.as_path(),
             &[
                 "clone",
@@ -1159,8 +1169,18 @@ mod tests {
             ],
         );
 
+        (root, bare_remote, seed_repo, clone_repo)
+    }
+
+    #[test]
+    fn git_default_branch_detection_handles_develop_and_dangling_head() {
+        use crate::models::{GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode};
+
+        let (root, _bare_remote, seed_repo, clone_repo) =
+            setup_test_git_repo("git_develop", "develop");
+
         // Simulate a stale/dangling origin/HEAD pointing to a deleted "main" branch
-        run_git(
+        run_test_git(
             &clone_repo,
             &["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main"],
         );
@@ -1172,14 +1192,14 @@ mod tests {
         assert_eq!(synced.default_branch, "develop");
 
         // Now test when BOTH an old unused `main` branch and `develop` exist, while remote HEAD is `develop`
-        run_git(&seed_repo, &["checkout", "-b", "main"]);
+        run_test_git(&seed_repo, &["checkout", "-b", "main"]);
         fs::write(seed_repo.join("old.txt"), "legacy").unwrap();
-        run_git(&seed_repo, &["add", "."]);
-        run_git(&seed_repo, &["commit", "-m", "Old main commit"]);
-        run_git(&seed_repo, &["push", "-u", "origin", "main"]);
+        run_test_git(&seed_repo, &["add", "."]);
+        run_test_git(&seed_repo, &["commit", "-m", "Old main commit"]);
+        run_test_git(&seed_repo, &["push", "-u", "origin", "main"]);
         // Delete origin/HEAD locally so local has both refs/remotes/origin/main and refs/remotes/origin/develop
-        run_git(&clone_repo, &["fetch", "--all", "--prune"]);
-        run_git(&clone_repo, &["symbolic-ref", "-d", "refs/remotes/origin/HEAD"]);
+        run_test_git(&clone_repo, &["fetch", "--all", "--prune"]);
+        run_test_git(&clone_repo, &["symbolic-ref", "-d", "refs/remotes/origin/HEAD"]);
 
         let (_, remote_resolved) = git_ops::sync_remote_head_and_inspect(&clone_repo, None).unwrap();
         assert_eq!(remote_resolved.default_branch, "develop");
@@ -1234,5 +1254,58 @@ mod tests {
         assert_eq!(serialized, "\"onyx\"");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn git_inspect_ignores_optional_locks_and_sync_logs_lock_hint() {
+        use crate::models::{GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode};
+
+        let (root, _bare_remote, _seed_repo, clone_repo) =
+            setup_test_git_repo("git_optional_locks", "main");
+
+        // Rewrite tracked file with identical bytes to change mtime without changing contents
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        fs::write(clone_repo.join("MyGame.uproject"), r#"{"FileVersion":3}"#).unwrap();
+
+        let lock_path = clone_repo.join(".git").join("index.lock");
+        assert!(!lock_path.exists());
+
+        let inspected = git_ops::inspect_git_repo(&clone_repo).unwrap();
+        assert!(inspected.is_git_repo);
+        assert!(!inspected.is_dirty);
+        assert!(!lock_path.exists());
+
+        // Simulate an external/stale index.lock: inspect_git_repo still succeeds,
+        // and sync_repository_for_build logs an actionable hint when checkout hits it.
+        fs::write(&lock_path, b"").unwrap();
+        let inspected_with_lock = git_ops::inspect_git_repo(&clone_repo).unwrap();
+        assert!(inspected_with_lock.is_git_repo);
+
+        let git_cfg = GitProfileConfig {
+            enabled_in_pipeline: true,
+            sync_mode: GitSyncMode::DirectSafe,
+            worktree_path: String::new(),
+            target_mode: GitTargetMode::DefaultBranch,
+            target_branch: String::new(),
+            target_commit: None,
+            auto_pull: false,
+            dirty_policy: GitDirtyPolicy::Abort,
+            restore_branch_after_build: false,
+        };
+        let mut logs: Vec<(String, String)> = Vec::new();
+        let sync_res = git_ops::sync_repository_for_build(
+            &clone_repo.join("MyGame.uproject"),
+            &git_cfg,
+            "",
+            "test",
+            None,
+            |lvl, msg| logs.push((lvl.to_string(), msg.to_string())),
+        );
+        assert!(sync_res.is_err());
+        assert!(logs
+            .iter()
+            .any(|(lvl, msg)| lvl == "warn" && msg.contains("index.lock")));
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
