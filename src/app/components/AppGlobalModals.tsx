@@ -1,0 +1,93 @@
+import React from "react";
+import { api } from "../../api/tauri";
+import { ActiveTaskExitModal, CloseAppModal } from "../../components/TrayUI";
+import type { ArtifactCleanupResult } from "../../types/models";
+import { formatBytes } from "../../utils/format";
+import { CleanupConfirmModal } from "../../views/OutputDiskView";
+import { CancelConfirmModal } from "../../views/PipelineExecutionViews";
+import { PatchNotesModal } from "../../views/WelcomeAndPatchNotesView";
+import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
+import { ProfileNameModal } from "./ProfileNameModal";
+
+export const AppGlobalModals: React.FC = () => {
+  const { modals, closeFlow, traySnapshot, actions } = useAppControllerContext();
+  const {
+    currentAppVersion,
+    diskInfo,
+    elapsedSecs,
+    history,
+    language,
+    profile,
+    refreshDiskAndSdk,
+    setHistory,
+    settings,
+    showToast,
+    t,
+    updateStatus,
+    updaterSnapshot,
+  } = useWorkspace();
+
+  const handleCleaned = (res: ArtifactCleanupResult) => {
+    void refreshDiskAndSdk(profile, settings);
+    api.listBuildHistory().then(setHistory).catch(() => {});
+    const freed = formatBytes(res.freedBytes, language);
+    showToast(
+      t(
+        `Limpeza concluída: ${res.deletedCount} build(s) removida(s), ${freed} liberados.`,
+        `Cleanup finished: ${res.deletedCount} build(s) removed, ${freed} freed.`
+      )
+    );
+  };
+
+  return (
+    <>
+      <CancelConfirmModal
+        open={modals.cancelModalOpen}
+        onClose={() => modals.setCancelModalOpen(false)}
+        buildNumber={profile.versionConfig.buildNumber}
+        onConfirmCancel={async () => {
+          modals.setCancelModalOpen(false);
+          await api.cancelPipeline().catch(() => {});
+        }}
+      />
+
+      <CleanupConfirmModal
+        open={modals.cleanupModalOpen}
+        onClose={() => modals.setCleanupModalOpen(false)}
+        profileName={profile.name}
+        diskInfo={diskInfo}
+        latestSuccessfulId={
+          history.find((h) => h.status === "success" && h.outputSizeBytes > 0)?.id ?? null
+        }
+        onCleaned={handleCleaned}
+      />
+
+      <CloseAppModal
+        open={closeFlow.closeDialogOpen}
+        onCancel={closeFlow.cancelCloseDialog}
+        onConfirm={(choice, remember) => void closeFlow.confirmCloseChoice(choice, remember)}
+      />
+
+      <ActiveTaskExitModal
+        open={closeFlow.activeTaskExitOpen}
+        snapshot={traySnapshot}
+        elapsedSecs={elapsedSecs}
+        onKeepRunning={closeFlow.dismissActiveTaskExit}
+        onInterruptAndExit={() => void closeFlow.confirmCloseAnyway()}
+      />
+
+      <PatchNotesModal
+        open={modals.patchNotesOpen}
+        appVersion={currentAppVersion}
+        repoUrl={updaterSnapshot?.repoUrl || updateStatus?.repoUrl}
+        onDismiss={actions.dismissPatchNotes}
+      />
+
+      <ProfileNameModal
+        request={modals.profileNameRequest}
+        onClose={() => modals.setProfileNameRequest(null)}
+        onSubmit={actions.submitProfileName}
+      />
+    </>
+  );
+};

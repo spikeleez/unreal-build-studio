@@ -1195,6 +1195,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires Unreal Engine and an IDE installed on the host; run with cargo test -- --ignored"]
     fn environment_discovery_smoke_check() {
         let engines = discovery::discover_unreal_engines(&[]);
         assert!(!engines.is_empty(), "Expected at least one UE install on host");
