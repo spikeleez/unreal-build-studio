@@ -31,6 +31,7 @@ import {
   buildSteamRecommendedUnrealConfig,
   resolveEngineForProfile,
 } from "../utils/format";
+import { AutomationSettingsCard } from "../components/AutomationEditors";
 
 export const UnrealView: React.FC<{
   profile: BuildProfile;
@@ -1145,6 +1146,8 @@ export const AdvancedUnrealView: React.FC<{
             </div>
           </ForgeCallout>
         )}
+
+        <AutomationSettingsCard profile={profile} onChangeProfile={onChangeProfile} />
 
         <ForgeCallout tone="accent">
           {t(

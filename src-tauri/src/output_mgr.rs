@@ -101,6 +101,42 @@ pub fn dir_size_bytes(dir: &Path) -> u64 {
         .sum()
 }
 
+fn normalize_path_key(path: &str) -> String {
+    path.trim()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_lowercase()
+}
+
+struct RetainedArtifact {
+    output_dir: PathBuf,
+    zip_path: Option<PathBuf>,
+}
+
+fn remove_retained_artifact<F>(artifact: &RetainedArtifact, reason: &str, log: &mut F)
+where
+    F: FnMut(&str, &str),
+{
+    if artifact.output_dir.is_dir() {
+        log(
+            "info",
+            &format!("Política de disco ({reason}): removendo {}", artifact.output_dir.display()),
+        );
+        if let Err(e) = fs::remove_dir_all(&artifact.output_dir) {
+            log(
+                "warn",
+                &format!("Não foi possível remover pasta antiga {}: {e}", artifact.output_dir.display()),
+            );
+        }
+    }
+    if let Some(zip) = artifact.zip_path.as_ref().filter(|z| z.is_file()) {
+        log("info", &format!("Política de disco ({reason}): removendo {}", zip.display()));
+        if let Err(e) = fs::remove_file(zip) {
+            log("warn", &format!("Não foi possível remover ZIP antigo {}: {e}", zip.display()));
+        }
+    }
+}
+
 pub fn enforce_retention_policy<F>(
     cfg: &OutputConfig,
     current_output: &Path,
@@ -110,60 +146,43 @@ pub fn enforce_retention_policy<F>(
 ) where
     F: FnMut(&str, &str),
 {
-    let cur_norm = current_output
-        .to_string_lossy()
-        .replace('/', "\\")
-        .to_lowercase();
+    let cur_norm = normalize_path_key(&current_output.to_string_lossy());
 
-    let mut seen_past_dirs: Vec<PathBuf> = Vec::new();
+    let mut past_artifacts: Vec<RetainedArtifact> = Vec::new();
     let mut seen_keys = HashSet::new();
     for entry in history {
         if entry.pinned || entry.profile_id != profile_id || entry.output_path.trim().is_empty() {
             continue;
         }
-        let norm = entry
-            .output_path
-            .replace('/', "\\")
-            .trim_end_matches('\\')
-            .to_lowercase();
+        let norm = normalize_path_key(&entry.output_path);
         if norm == cur_norm || !seen_keys.insert(norm) {
             continue;
         }
-        let p = PathBuf::from(&entry.output_path);
-        if p.exists() && p.is_dir() {
-            seen_past_dirs.push(p);
+        let output_dir = PathBuf::from(entry.output_path.trim());
+        let zip_path = entry
+            .zip_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|z| !z.is_empty())
+            .map(PathBuf::from);
+        let has_zip = zip_path.as_ref().map(|z| z.is_file()).unwrap_or(false);
+        if output_dir.is_dir() || has_zip {
+            past_artifacts.push(RetainedArtifact { output_dir, zip_path });
         }
     }
 
     match cfg.retention_policy {
         OutputRetentionPolicy::KeepAll => {}
         OutputRetentionPolicy::ReplacePrevious => {
-            for old in seen_past_dirs {
-                log(
-                    "info",
-                    &format!("Política de disco (Substituir anterior): removendo {}", old.display()),
-                );
-                if let Err(e) = fs::remove_dir_all(&old) {
-                    log("warn", &format!("Não foi possível remover pasta antiga {}: {e}", old.display()));
-                }
+            for old in &past_artifacts {
+                remove_retained_artifact(old, "Substituir anterior", &mut log);
             }
         }
         OutputRetentionPolicy::KeepLastN => {
             let keep_previous = cfg.keep_last_count.saturating_sub(1);
-            if seen_past_dirs.len() > keep_previous {
-                for old in seen_past_dirs.into_iter().skip(keep_previous) {
-                    log(
-                        "info",
-                        &format!(
-                            "Política de disco (Manter últimas {}): removendo {}",
-                            cfg.keep_last_count,
-                            old.display()
-                        ),
-                    );
-                    if let Err(e) = fs::remove_dir_all(&old) {
-                        log("warn", &format!("Não foi possível remover {}: {e}", old.display()));
-                    }
-                }
+            let reason = format!("Manter últimas {}", cfg.keep_last_count);
+            for old in past_artifacts.iter().skip(keep_previous) {
+                remove_retained_artifact(old, &reason, &mut log);
             }
         }
     }

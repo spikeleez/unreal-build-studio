@@ -3,10 +3,14 @@ mod build_queue;
 mod build_scheduler;
 mod discovery;
 mod git_ops;
+mod hooks;
+mod log_summary;
 mod models;
 mod notifications;
 mod output_mgr;
 mod pipeline;
+mod plan;
+mod preflight;
 mod queue_dispatcher;
 mod run_launcher;
 mod schedule_triggers;
@@ -22,8 +26,9 @@ mod versioning;
 use models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildProfile, DiskVolumeInfo, EngineInstallation,
     GitCommitInfo, GitHubRepoSummary, GitRepoStatus, GlobalSecretsStatus, GlobalSettings,
-    IdeInstallation, PipelineActionMode, ProfileSecretsInput, ProfileSecretsStatus,
-    ProjectInspection, SteamSdkInfo, VdfPreview, WebhookSecretStatus, WebhookTestResult,
+    BuildLogSummary, IdeInstallation, PipelineActionMode, PreflightReport, ProfileSecretsInput,
+    ProfileSecretsStatus, ProjectInspection, SteamSdkInfo, VdfPreview, WebhookSecretStatus,
+    WebhookTestResult,
 };
 use runner::ActiveRunControl;
 use serde::Serialize;
@@ -840,10 +845,9 @@ async fn delete_build_artifacts(
 ) -> Result<ArtifactCleanupResult, String> {
     let data_dir = state.data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let mut history = storage::load_history(&data_dir)?;
-        let res = output_mgr::delete_artifacts_for_entries(&mut history, &ids);
-        storage::save_history(&data_dir, &history)?;
-        Ok(res)
+        storage::modify_history(&data_dir, |history| {
+            output_mgr::delete_artifacts_for_entries(history, &ids)
+        })
     })
     .await
     .map_err(|e| format!("Erro interno: {e}"))?
@@ -853,6 +857,40 @@ async fn delete_build_artifacts(
 async fn read_build_log_file(log_path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         fs::read_to_string(&log_path).map_err(|e| format!("Não foi possível abrir log: {e}"))
+    })
+    .await
+    .map_err(|e| format!("Erro interno: {e}"))?
+}
+
+#[tauri::command]
+async fn run_preflight_check(
+    state: State<'_, AppState>,
+    profile: BuildProfile,
+    mode: PipelineActionMode,
+    existing_output_override: Option<String>,
+) -> Result<PreflightReport, String> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = storage::load_settings(&data_dir)?;
+        let secrets = vault::get_profile_secrets(&data_dir, &profile.id).unwrap_or_default();
+        Ok(preflight::run_preflight(&preflight::PreflightInput {
+            profile: &profile,
+            settings: &settings,
+            mode: &mode,
+            secrets: &secrets,
+            existing_output_override: existing_output_override.as_deref(),
+        }))
+    })
+    .await
+    .map_err(|e| format!("Erro interno: {e}"))?
+}
+
+#[tauri::command]
+async fn summarize_build_log(log_path: String) -> Result<BuildLogSummary, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let content = fs::read_to_string(&log_path)
+            .map_err(|e| format!("Não foi possível abrir log: {e}"))?;
+        Ok(log_summary::summarize_log(&content))
     })
     .await
     .map_err(|e| format!("Erro interno: {e}"))?
@@ -955,6 +993,8 @@ pub fn run() {
             get_disk_volume_info,
             delete_build_artifacts,
             read_build_log_file,
+            run_preflight_check,
+            summarize_build_log,
             get_app_update_status,
             queue_dispatcher::get_build_queue,
             queue_dispatcher::enqueue_profile_builds,
@@ -1315,6 +1355,11 @@ mod tests {
             auto_pull: true,
             dirty_policy: GitDirtyPolicy::Abort,
             restore_branch_after_build: false,
+            update_submodules: false,
+            lfs_pull: false,
+            tag_on_success: false,
+            tag_pattern: crate::models::default_tag_pattern(),
+            push_tag: false,
         };
         assert_eq!(
             git_ops::resolve_target_ref(&git_cfg, &remote_resolved.default_branch),
@@ -1388,6 +1433,11 @@ mod tests {
             auto_pull: false,
             dirty_policy: GitDirtyPolicy::Abort,
             restore_branch_after_build: false,
+            update_submodules: false,
+            lfs_pull: false,
+            tag_on_success: false,
+            tag_pattern: crate::models::default_tag_pattern(),
+            push_tag: false,
         };
         let mut logs: Vec<(String, String)> = Vec::new();
         let sync_res = git_ops::sync_repository_for_build(

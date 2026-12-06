@@ -513,7 +513,82 @@ export const SourceView: React.FC<{
                   "Restore previous branch after completion"
                 )}
               />
+              <ForgeCheckbox
+                checked={Boolean(gitConfig.updateSubmodules)}
+                onChange={(v) =>
+                  onChangeProfile({
+                    ...profile,
+                    gitConfig: { ...gitConfig, updateSubmodules: v },
+                  })
+                }
+                label={t(
+                  "Atualizar submódulos (--init --recursive)",
+                  "Update submodules (--init --recursive)"
+                )}
+              />
+              <ForgeCheckbox
+                checked={Boolean(gitConfig.lfsPull)}
+                onChange={(v) =>
+                  onChangeProfile({
+                    ...profile,
+                    gitConfig: { ...gitConfig, lfsPull: v },
+                  })
+                }
+                label={t(
+                  "Baixar arquivos Git LFS (git lfs pull)",
+                  "Download Git LFS files (git lfs pull)"
+                )}
+              />
+              <ForgeCheckbox
+                checked={Boolean(gitConfig.tagOnSuccess)}
+                onChange={(v) =>
+                  onChangeProfile({
+                    ...profile,
+                    gitConfig: { ...gitConfig, tagOnSuccess: v },
+                  })
+                }
+                label={t(
+                  "Criar tag Git quando a pipeline terminar com sucesso",
+                  "Create a Git tag when the pipeline succeeds"
+                )}
+              />
             </div>
+
+            {gitConfig.tagOnSuccess && (
+              <div className="flex flex-col gap-[10px]">
+                <ForgeFieldLabel
+                  label={t("Padrão da tag", "Tag pattern")}
+                  hint={t(
+                    "Variáveis: {version}, {build}, {branch}, {project}, {date}",
+                    "Variables: {version}, {build}, {branch}, {project}, {date}"
+                  )}
+                >
+                  <ForgeTextField
+                    value={gitConfig.tagPattern ?? "v{version}-b{build}"}
+                    onChange={(e) =>
+                      onChangeProfile({
+                        ...profile,
+                        gitConfig: { ...gitConfig, tagPattern: e.target.value },
+                      })
+                    }
+                    placeholder="v{version}-b{build}"
+                  />
+                </ForgeFieldLabel>
+                <ForgeCheckbox
+                  checked={Boolean(gitConfig.pushTag)}
+                  onChange={(v) =>
+                    onChangeProfile({
+                      ...profile,
+                      gitConfig: { ...gitConfig, pushTag: v },
+                    })
+                  }
+                  label={t(
+                    "Enviar a tag para o remoto (git push)",
+                    "Push the tag to the remote (git push)"
+                  )}
+                />
+              </div>
+            )}
 
             <div>
               <ForgeStatusBadge tone={hasGithubPat ? "green" : "neutral"}>

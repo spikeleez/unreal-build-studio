@@ -1,11 +1,18 @@
 use crate::discovery::{
     discover_unreal_engines, inspect_steam_sdk, inspect_uproject,
 };
-use crate::git_ops::{inspect_git_repo, restore_after_build, sync_repository_for_build};
+use crate::git_ops::{
+    create_build_tag, inspect_git_repo, restore_after_build, run_post_sync_steps,
+    sync_repository_for_build, SyncedWorkspace,
+};
+use crate::hooks::{HookContext, HookRunner};
 use crate::notifications::{BuildNotification, BuildNotifier};
+use crate::plan::PipelinePlan;
+use crate::preflight::{format_blocking_errors, run_preflight, PreflightInput};
 use crate::models::{
-    BuildHistoryEntry, BuildProfile, BuildStatus, BuildTrigger, GlobalSettings,
-    PipelineActionMode, PipelineProgressEvent, PipelineStageCompletedEvent, WebhookTestResult,
+    BuildHistoryEntry, BuildProfile, BuildStatus, BuildTrigger, GlobalSettings, HookStage,
+    PipelineActionMode, PipelineProgressEvent, PipelineStageCompletedEvent, PreflightStatus,
+    WebhookTestResult,
 };
 use crate::output_mgr::{
     compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, resolve_output_dir,
@@ -14,7 +21,7 @@ use crate::output_mgr::{
 use crate::runner::{run_streaming_cmd_line, ActiveRunControl, LogSink};
 use crate::steam::run_steampipe_upload;
 use crate::storage::{
-    append_history_entry, get_logs_dir, load_history, save_profile,
+    append_history_entry, get_logs_dir, get_profile, load_history, save_profile,
 };
 use crate::unreal::{
     build_compile_cpp_cmd, build_generate_project_files_cmd, build_uat_command_string,
@@ -72,6 +79,7 @@ pub fn execute_pipeline(
     let timer = Instant::now();
     let log_file_path = get_logs_dir(&data_dir).join(format!("{run_id}.log"));
     let sink = LogSink::new(app.clone(), run_id.clone(), &log_file_path);
+    let mut artifacts = RunArtifacts::default();
 
     let notifier = if is_build_mode(&mode) {
         BuildNotifier::for_profile(&data_dir, &profile)
@@ -102,6 +110,7 @@ pub fn execute_pipeline(
         started_at.to_rfc3339(),
         &timer,
         &log_file_path,
+        &mut artifacts,
     )
     .map(|entry| {
         entry.map(|mut e| {
@@ -146,6 +155,14 @@ pub fn execute_pipeline(
         Err(err) => {
             let was_cancelled = control.cancelled.load(Ordering::SeqCst);
             sink.emit("pipeline", "error", err);
+            if !was_cancelled {
+                artifacts.hook_context.set("STATUS", "failed");
+                artifacts.hook_context.set("ERROR", err.clone());
+                let hook_runner = HookRunner::new(&profile.automation.hooks, &sink, &control);
+                if let Err(hook_err) = hook_runner.run(HookStage::OnFailure, &artifacts.hook_context) {
+                    sink.emit("hook", "warn", &hook_err);
+                }
+            }
             let status_str = if was_cancelled { "cancelled" } else { "failed" };
             emit_progress(
                 &app,
@@ -190,7 +207,11 @@ pub fn execute_pipeline(
                     engine_version: profile.engine_id_override.clone().unwrap_or_default(),
                     platform: profile.unreal_config.platform.clone(),
                     configuration: profile.unreal_config.configuration.as_str().to_string(),
-                    output_path: existing_output_override.unwrap_or_default(),
+                    output_path: artifacts
+                        .output_dir
+                        .map(|p| p.to_string_lossy().to_string())
+                        .or(existing_output_override)
+                        .unwrap_or_default(),
                     zip_path: None,
                     output_size_bytes: 0,
                     steam_uploaded: false,
@@ -257,6 +278,128 @@ fn emit_stage_completed(
     );
 }
 
+#[derive(Default)]
+pub struct RunArtifacts {
+    output_dir: Option<PathBuf>,
+    hook_context: HookContext,
+}
+
+fn render_tag_name(pattern: &str, version: &str, build: u32, branch: &str, project: &str) -> String {
+    pattern
+        .replace("{version}", version)
+        .replace("{build}", &build.to_string())
+        .replace("{branch}", &branch.replace('/', "-"))
+        .replace("{project}", project)
+        .replace("{date}", &chrono::Local::now().format("%Y%m%d").to_string())
+}
+
+fn run_blocking_preflight(
+    data_dir: &Path,
+    profile: &BuildProfile,
+    settings: &GlobalSettings,
+    mode: &PipelineActionMode,
+    existing_output_override: Option<&str>,
+    sink: &LogSink,
+) -> Result<(), String> {
+    let secrets = get_profile_secrets(data_dir, &profile.id).unwrap_or_default();
+    let report = run_preflight(&PreflightInput {
+        profile,
+        settings,
+        mode,
+        secrets: &secrets,
+        existing_output_override,
+    });
+    for check in &report.checks {
+        let level = match check.status {
+            PreflightStatus::Ok => continue,
+            PreflightStatus::Warn => "warn",
+            PreflightStatus::Error => "error",
+        };
+        sink.emit("preflight", level, &format!("{}: {}", check.title, check.detail));
+    }
+    if report.has_errors {
+        return Err(format!("Verificação pré-voo falhou. {}", format_blocking_errors(&report)));
+    }
+    sink.emit("preflight", "success", "Verificação pré-voo concluída.");
+    Ok(())
+}
+
+struct IniBackup {
+    path: PathBuf,
+    original: String,
+}
+
+struct WorkspaceRestorer<'a> {
+    sink: &'a LogSink,
+    restore_branch_after_build: bool,
+    workspace: Option<SyncedWorkspace>,
+    ini_backup: Option<IniBackup>,
+}
+
+impl<'a> WorkspaceRestorer<'a> {
+    fn new(sink: &'a LogSink, restore_branch_after_build: bool) -> Self {
+        Self {
+            sink,
+            restore_branch_after_build,
+            workspace: None,
+            ini_backup: None,
+        }
+    }
+
+    fn track_workspace(&mut self, workspace: SyncedWorkspace) {
+        self.workspace = Some(workspace);
+    }
+
+    fn is_tracking_workspace(&self) -> bool {
+        self.workspace.is_some()
+    }
+
+    fn track_ini_backup(&mut self, path: PathBuf, original: String) {
+        if self.ini_backup.is_none() {
+            self.ini_backup = Some(IniBackup { path, original });
+        }
+    }
+
+    fn restore_now(&mut self) {
+        if let Some(backup) = self.ini_backup.take() {
+            match std::fs::write(&backup.path, backup.original) {
+                Ok(_) => self.sink.emit(
+                    "git",
+                    "info",
+                    "DefaultGame.ini restaurado ao conteúdo original após a build.",
+                ),
+                Err(e) => self.sink.emit(
+                    "git",
+                    "warn",
+                    &format!("Não foi possível restaurar {}: {e}", backup.path.display()),
+                ),
+            }
+        }
+        if let Some(ws) = self.workspace.take() {
+            if ws.requires_restore(self.restore_branch_after_build) {
+                restore_after_build(&ws, |l, m| self.sink.emit("git", l, m));
+            }
+        }
+    }
+}
+
+impl Drop for WorkspaceRestorer<'_> {
+    fn drop(&mut self) {
+        self.restore_now();
+    }
+}
+
+fn persist_next_build_number(data_dir: &Path, profile: &mut BuildProfile, used_build_number: u32) {
+    let next = used_build_number.saturating_add(1);
+    let mut latest = get_profile(data_dir, &profile.id).unwrap_or_else(|_| profile.clone());
+    latest.version_config.build_number = latest.version_config.build_number.max(next);
+    if let Ok(saved) = save_profile(data_dir, latest) {
+        *profile = saved;
+    } else {
+        profile.version_config.build_number = next;
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn execute_inner(
     app: &AppHandle,
@@ -270,8 +413,13 @@ fn execute_inner(
     started_at: String,
     timer: &Instant,
     log_file_path: &Path,
+    artifacts: &mut RunArtifacts,
 ) -> Result<Option<BuildHistoryEntry>, String> {
     let run_id = &control.run_id;
+    control.set_environment(profile.automation.enabled_environment());
+    if profile.automation.run_preflight && *mode != PipelineActionMode::SteamLoginTest {
+        run_blocking_preflight(data_dir, profile, settings, mode, existing_output_override, sink)?;
+    }
 
     // Quick Steam Login Test doesn't even require uproject
     if *mode == PipelineActionMode::SteamLoginTest {
@@ -309,26 +457,11 @@ fn execute_inner(
     let inspection = inspect_uproject(&profile.uproject_path)?;
     let engines = discover_unreal_engines(&settings.custom_engines);
 
-    let run_git = match mode {
-        PipelineActionMode::FullPipeline => profile.git_config.enabled_in_pipeline,
-        PipelineActionMode::GitOnly => true,
-        _ => false,
-    };
-    let run_unreal = match mode {
-        PipelineActionMode::FullPipeline => profile.unreal_config.enabled_in_pipeline,
-        PipelineActionMode::UnrealOnly => true,
-        _ => false,
-    };
-    let run_zip = match mode {
-        PipelineActionMode::FullPipeline => profile.output_config.create_zip && run_unreal,
-        PipelineActionMode::ZipOnly => true,
-        _ => false,
-    };
-    let run_steam = match mode {
-        PipelineActionMode::FullPipeline => profile.steam_config.enabled_in_pipeline,
-        PipelineActionMode::SteamOnly => true,
-        _ => false,
-    };
+    let plan = PipelinePlan::for_mode(mode, profile);
+    let (run_git, run_unreal, run_zip, run_steam) =
+        (plan.run_git, plan.run_unreal, plan.run_zip, plan.run_steam);
+    let hook_definitions = profile.automation.hooks.clone();
+    let hooks = HookRunner::new(&hook_definitions, sink, control);
 
     // Quick dev actions: Compile C++ or Generate Project Files
     if *mode == PipelineActionMode::GenerateProjectFiles || *mode == PipelineActionMode::CompileCpp {
@@ -379,11 +512,7 @@ fn execute_inner(
         }
     }
 
-    let total_stages = [run_git, run_unreal, run_zip, run_steam]
-        .iter()
-        .filter(|&&b| b)
-        .count()
-        .max(1);
+    let total_stages = plan.total_stages();
     let mut stage_idx = 0usize;
     let mut stages_executed = Vec::new();
 
@@ -399,10 +528,24 @@ fn execute_inner(
     let mut commit_hash = String::new();
     let mut short_commit = String::new();
     let mut commit_subject = String::new();
-    let mut synced_ws = None;
+    let mut restorer = WorkspaceRestorer::new(sink, profile.git_config.restore_branch_after_build);
+
+    {
+        let ctx = &mut artifacts.hook_context;
+        ctx.set("PROFILE_NAME", profile.name.clone());
+        ctx.set("PROJECT_NAME", inspection.project_name.clone());
+        ctx.set("PROJECT_DIR", inspection.project_dir.clone());
+        ctx.set("UPROJECT", profile.uproject_path.clone());
+        ctx.set("PLATFORM", profile.unreal_config.platform.clone());
+        ctx.set("CONFIG", profile.unreal_config.configuration.as_str());
+        ctx.set("BUILD_NUMBER", profile.version_config.build_number.to_string());
+        ctx.set("VERSION", format_version(&profile.version_config));
+        ctx.set("MODE", format!("{:?}", mode));
+    }
 
     // 1. GIT SYNC
     if run_git {
+        hooks.run(HookStage::BeforeGit, &artifacts.hook_context)?;
         stage_idx += 1;
         emit_progress(
             app,
@@ -430,12 +573,37 @@ fn execute_inner(
         commit_hash = ws.commit_hash.clone();
         short_commit = ws.short_commit.clone();
         commit_subject = ws.commit_subject.clone();
-        synced_ws = Some(ws);
         stages_executed.push("Git Sync".to_string());
+        let post_sync = run_post_sync_steps(
+            &ws.active_project_dir,
+            &profile.git_config,
+            if pat.trim().is_empty() { None } else { Some(pat.as_str()) },
+            |lvl, msg| sink.emit("git", lvl, msg),
+        );
+        {
+            let ctx = &mut artifacts.hook_context;
+            ctx.set("PROJECT_DIR", active_project_dir.to_string_lossy().to_string());
+            ctx.set("UPROJECT", active_uproject.to_string_lossy().to_string());
+            ctx.set("BRANCH", branch_label.clone());
+            ctx.set("COMMIT", commit_hash.clone());
+            ctx.set("SHORT_COMMIT", short_commit.clone());
+        }
 
         if *mode == PipelineActionMode::GitOnly {
+            if ws.did_stash {
+                sink.emit(
+                    "git",
+                    "warn",
+                    "Suas alterações locais foram guardadas no stash 'UnrealSteamStudio-AutoStash'. Use 'git stash pop' quando quiser recuperá-las.",
+                );
+            }
+            post_sync?;
+            hooks.run(HookStage::AfterGit, &artifacts.hook_context)?;
             return Ok(None);
         }
+        restorer.track_workspace(ws);
+        post_sync?;
+        hooks.run(HookStage::AfterGit, &artifacts.hook_context)?;
         if total_stages > 1 {
             emit_stage_completed(
                 app,
@@ -509,8 +677,11 @@ fn execute_inner(
     // Resolve Engine
     let mut engine_version_label = inspection.engine_association.clone();
 
+    artifacts.hook_context.set("OUTPUT_DIR", output_dir.to_string_lossy().to_string());
+
     // 2. UNREAL BUILD / COOK / PACKAGE
     if run_unreal {
+        hooks.run(HookStage::BeforeUnreal, &artifacts.hook_context)?;
         stage_idx += 1;
         emit_progress(
             app,
@@ -542,6 +713,12 @@ fn execute_inner(
         }
 
         if profile.version_config.sync_to_default_game_ini {
+            let ini_path = active_project_dir.join("Config").join("DefaultGame.ini");
+            if restorer.is_tracking_workspace() {
+                if let Ok(original) = std::fs::read_to_string(&ini_path) {
+                    restorer.track_ini_backup(ini_path, original);
+                }
+            }
             match update_default_game_ini_version(&active_project_dir, &version_str) {
                 Ok(true) => sink.emit(
                     "unreal",
@@ -577,11 +754,6 @@ fn execute_inner(
             control,
         )?;
         if code != 0 {
-            if let Some(ref ws) = synced_ws {
-                if profile.git_config.restore_branch_after_build {
-                    restore_after_build(ws, |l, m| sink.emit("git", l, m));
-                }
-            }
             return Err(format!("Unreal BuildCookRun (Client/Game) falhou com código {code}."));
         }
         sink.emit("unreal", "success", "Build Client/Game concluída com sucesso!");
@@ -604,11 +776,6 @@ fn execute_inner(
                 control,
             )?;
             if srv_code != 0 {
-                if let Some(ref ws) = synced_ws {
-                    if profile.git_config.restore_branch_after_build {
-                        restore_after_build(ws, |l, m| sink.emit("git", l, m));
-                    }
-                }
                 return Err(format!(
                     "Unreal BuildCookRun (Dedicated Server) falhou com código {srv_code}."
                 ));
@@ -616,6 +783,8 @@ fn execute_inner(
             sink.emit("unreal", "success", "Build Dedicated Server concluída com sucesso!");
         }
 
+        artifacts.output_dir = Some(output_dir.clone());
+        hooks.run(HookStage::AfterUnreal, &artifacts.hook_context)?;
         stages_executed.push("Unreal Build".to_string());
         if total_stages > 1 && stage_idx < total_stages {
             emit_stage_completed(
@@ -640,11 +809,7 @@ fn execute_inner(
         }
     }
 
-    if let Some(ref ws) = synced_ws {
-        if profile.git_config.restore_branch_after_build {
-            restore_after_build(ws, |l, m| sink.emit("git", l, m));
-        }
-    }
+    restorer.restore_now();
 
     // 3. OPTIONAL ZIP COMPRESSION
     let mut zip_path_result: Option<String> = None;
@@ -664,7 +829,9 @@ fn execute_inner(
         let zpath = resolve_zip_path(&profile.output_config, &output_dir, &version_str);
         compress_folder_to_zip(&output_dir, &zpath, |l, m| sink.emit("zip", l, m))?;
         zip_path_result = Some(zpath.to_string_lossy().to_string());
+        artifacts.hook_context.set("ZIP_PATH", zpath.to_string_lossy().to_string());
         stages_executed.push("ZIP".to_string());
+        hooks.run(HookStage::AfterZip, &artifacts.hook_context)?;
         if total_stages > 1 && stage_idx < total_stages {
             emit_stage_completed(
                 app,
@@ -681,6 +848,7 @@ fn execute_inner(
     let mut steam_uploaded = false;
     let mut steam_build_id: Option<String> = None;
     if run_steam {
+        hooks.run(HookStage::BeforeSteam, &artifacts.hook_context)?;
         stage_idx += 1;
         emit_progress(
             app,
@@ -722,15 +890,41 @@ fn execute_inner(
         steam_uploaded = true;
         stages_executed.push("Steam Upload".to_string());
         sink.emit("steam", "success", "Pipeline SteamPipe finalizada com sucesso!");
+        artifacts
+            .hook_context
+            .set("STEAM_BUILD_ID", steam_build_id.clone().unwrap_or_default());
+        hooks.run(HookStage::AfterSteam, &artifacts.hook_context)?;
     }
 
-    // Auto increment build number if enabled and we actually ran Unreal or Full pipeline
-    if (run_unreal || *mode == PipelineActionMode::FullPipeline)
-        && profile.version_config.auto_increment_build
-    {
-        profile.version_config.build_number = profile.version_config.build_number.saturating_add(1);
-        let _ = save_profile(data_dir, profile.clone());
+    let used_build_number = profile.version_config.build_number;
+    if run_unreal && profile.version_config.auto_increment_build {
+        persist_next_build_number(data_dir, profile, used_build_number);
     }
+
+    if run_git && profile.git_config.tag_on_success && !commit_hash.is_empty() {
+        let tag_name = render_tag_name(
+            &profile.git_config.tag_pattern,
+            &version_str,
+            used_build_number,
+            &branch_label,
+            &inspection.project_name,
+        );
+        let pat = get_github_pat(data_dir).unwrap_or_default();
+        if let Err(e) = create_build_tag(
+            &PathBuf::from(&inspection.project_dir),
+            &tag_name,
+            &commit_hash,
+            &format!("Unreal Build Studio: {version_str} (Build #{used_build_number})"),
+            profile.git_config.push_tag,
+            if pat.trim().is_empty() { None } else { Some(pat.as_str()) },
+            |lvl, msg| sink.emit("git", lvl, msg),
+        ) {
+            sink.emit("git", "warn", &e);
+        }
+    }
+
+    artifacts.hook_context.set("STATUS", "success");
+    hooks.run(HookStage::OnSuccess, &artifacts.hook_context)?;
 
     let size_bytes = if output_dir.exists() {
         dir_size_bytes(&output_dir)
@@ -751,7 +945,7 @@ fn execute_inner(
         git_commit: commit_hash,
         git_commit_subject: commit_subject,
         version: version_str,
-        build_number: profile.version_config.build_number.saturating_sub(if profile.version_config.auto_increment_build && (run_unreal || *mode == PipelineActionMode::FullPipeline) { 1 } else { 0 }),
+        build_number: used_build_number,
         engine_version: engine_version_label,
         platform: profile.unreal_config.platform.clone(),
         configuration: profile.unreal_config.configuration.as_str().to_string(),

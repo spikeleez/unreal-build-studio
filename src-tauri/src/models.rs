@@ -314,6 +314,107 @@ pub struct GitProfileConfig {
     pub auto_pull: bool,
     pub dirty_policy: GitDirtyPolicy,
     pub restore_branch_after_build: bool,
+    #[serde(default)]
+    pub update_submodules: bool,
+    #[serde(default)]
+    pub lfs_pull: bool,
+    #[serde(default)]
+    pub tag_on_success: bool,
+    #[serde(default = "default_tag_pattern")]
+    pub tag_pattern: String,
+    #[serde(default)]
+    pub push_tag: bool,
+}
+
+pub fn default_tag_pattern() -> String {
+    "v{version}-b{build}".to_string()
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum HookStage {
+    BeforeGit,
+    AfterGit,
+    BeforeUnreal,
+    AfterUnreal,
+    AfterZip,
+    BeforeSteam,
+    AfterSteam,
+    OnSuccess,
+    OnFailure,
+}
+
+impl HookStage {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            HookStage::BeforeGit => "before_git",
+            HookStage::AfterGit => "after_git",
+            HookStage::BeforeUnreal => "before_unreal",
+            HookStage::AfterUnreal => "after_unreal",
+            HookStage::AfterZip => "after_zip",
+            HookStage::BeforeSteam => "before_steam",
+            HookStage::AfterSteam => "after_steam",
+            HookStage::OnSuccess => "on_success",
+            HookStage::OnFailure => "on_failure",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PipelineHook {
+    pub id: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub label: String,
+    pub stage: HookStage,
+    pub command: String,
+    #[serde(default)]
+    pub working_dir: String,
+    #[serde(default)]
+    pub continue_on_error: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentVariable {
+    pub key: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AutomationConfig {
+    #[serde(default)]
+    pub hooks: Vec<PipelineHook>,
+    #[serde(default)]
+    pub environment: Vec<EnvironmentVariable>,
+    #[serde(default = "default_true")]
+    pub run_preflight: bool,
+}
+
+impl Default for AutomationConfig {
+    fn default() -> Self {
+        Self {
+            hooks: Vec::new(),
+            environment: Vec::new(),
+            run_preflight: true,
+        }
+    }
+}
+
+impl AutomationConfig {
+    pub fn enabled_environment(&self) -> Vec<(String, String)> {
+        self.environment
+            .iter()
+            .filter(|v| v.enabled && !v.key.trim().is_empty())
+            .map(|v| (v.key.trim().to_string(), v.value.clone()))
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -523,6 +624,8 @@ pub struct BuildProfile {
     pub unreal_config: UnrealBuildConfig,
     pub output_config: OutputConfig,
     pub steam_config: SteamConfig,
+    #[serde(default)]
+    pub automation: AutomationConfig,
     #[serde(default)]
     pub notification_config: NotificationConfig,
 }
@@ -797,6 +900,52 @@ pub struct VdfPreview {
     pub app_vdf_name: String,
     pub app_vdf_content: String,
     pub depot_vdfs: Vec<(String, String)>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PreflightStatus {
+    Ok,
+    Warn,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreflightCheck {
+    pub id: String,
+    pub category: String,
+    pub status: PreflightStatus,
+    pub title: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PreflightReport {
+    pub checks: Vec<PreflightCheck>,
+    pub has_errors: bool,
+    pub warning_count: usize,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogIssue {
+    pub stage: String,
+    pub level: String,
+    pub text: String,
+    pub occurrences: usize,
+    pub first_seen_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildLogSummary {
+    pub total_lines: usize,
+    pub error_count: usize,
+    pub warning_count: usize,
+    pub errors: Vec<LogIssue>,
+    pub warnings: Vec<LogIssue>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]

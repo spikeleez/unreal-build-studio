@@ -158,6 +158,76 @@ export interface GitProfileConfig {
   autoPull: boolean;
   dirtyPolicy: GitDirtyPolicy;
   restoreBranchAfterBuild: boolean;
+  updateSubmodules?: boolean;
+  lfsPull?: boolean;
+  tagOnSuccess?: boolean;
+  tagPattern?: string;
+  pushTag?: boolean;
+}
+
+export type HookStage =
+  | "before_git"
+  | "after_git"
+  | "before_unreal"
+  | "after_unreal"
+  | "after_zip"
+  | "before_steam"
+  | "after_steam"
+  | "on_success"
+  | "on_failure";
+
+export interface PipelineHook {
+  id: string;
+  enabled: boolean;
+  label: string;
+  stage: HookStage;
+  command: string;
+  workingDir: string;
+  continueOnError: boolean;
+}
+
+export interface EnvironmentVariable {
+  key: string;
+  value: string;
+  enabled: boolean;
+}
+
+export interface AutomationConfig {
+  hooks: PipelineHook[];
+  environment: EnvironmentVariable[];
+  runPreflight: boolean;
+}
+
+export type PreflightStatus = "ok" | "warn" | "error";
+
+export interface PreflightCheck {
+  id: string;
+  category: string;
+  status: PreflightStatus;
+  title: string;
+  detail: string;
+}
+
+export interface PreflightReport {
+  checks: PreflightCheck[];
+  hasErrors: boolean;
+  warningCount: number;
+}
+
+export interface LogIssue {
+  stage: string;
+  level: string;
+  text: string;
+  occurrences: number;
+  firstSeenAt: string;
+}
+
+export interface BuildLogSummary {
+  totalLines: number;
+  errorCount: number;
+  warningCount: number;
+  errors: LogIssue[];
+  warnings: LogIssue[];
 }
 
 export interface VersionConfig {
@@ -322,6 +392,7 @@ export interface BuildProfile {
   unrealConfig: UnrealBuildConfig;
   outputConfig: OutputConfig;
   steamConfig: SteamConfig;
+  automation?: AutomationConfig;
   notificationConfig: NotificationConfig;
 }
 

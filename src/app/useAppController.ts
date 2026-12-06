@@ -12,6 +12,7 @@ import type {
   ThemeMode,
 } from "../types/models";
 import { normalizeThemeMode } from "../utils/format";
+import { resolveUploadSourceDir } from "../utils/uploadSource";
 import { useLatestRef } from "../hooks/useLatestRef";
 import { useAutomationRunEvents } from "../hooks/useAutomationRunEvents";
 import { useTauriEvent } from "../hooks/useTauriEvent";
@@ -368,10 +369,6 @@ export function useAppController() {
     }
   };
 
-  const latestSuccessfulOutputFor = (profileId: string): string | undefined =>
-    history.find((h) => h.profileId === profileId && h.status === "success" && Boolean(h.outputPath))
-      ?.outputPath;
-
   const importProfileJson = async () => {
     const file = await api.pickFile(
       t("Importar perfil JSON (.buildprofile.json)", "Import profile JSON (.buildprofile.json)"),
@@ -600,11 +597,12 @@ export function useAppController() {
     } else if (action === "full") {
       await startPipeline("full_pipeline", null, chosenProfile);
     } else if (action === "upload") {
-      const dir =
-        existingUploadDir ||
-        latestSuccessfulOutputFor(chosenProfile.id) ||
-        previews.previewOutDir ||
-        null;
+      const dir = resolveUploadSourceDir(
+        existingUploadDir,
+        history,
+        chosenProfile.id,
+        previews.previewOutDir
+      );
       await startPipeline("steam_only", dir, chosenProfile);
     }
   };

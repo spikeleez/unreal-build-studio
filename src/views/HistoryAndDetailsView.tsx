@@ -25,6 +25,7 @@ import {
   formatDurationSecs,
 } from "../utils/format";
 import { api } from "../api/tauri";
+import { BuildLogSummaryCard } from "../components/BuildLogSummaryCard";
 import { buildTriggerLabel } from "../utils/automationLabels";
 
 export const HistoryView: React.FC<{
@@ -559,6 +560,8 @@ export const BuildDetailsView: React.FC<{
             </ForgeCard>
           )}
         </div>
+
+        <BuildLogSummaryCard logPath={entry.logFilePath} />
 
         {/* Artefatos */}
         <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">

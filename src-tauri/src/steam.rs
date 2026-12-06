@@ -31,6 +31,15 @@ pub fn extract_build_id(line: &str) -> Option<String> {
     }
 }
 
+pub fn is_steamcmd_fatal_line(line: &str) -> bool {
+    let lower = line.trim().to_lowercase();
+    lower.starts_with("error!")
+        || lower.contains("login failure")
+        || lower.contains("failed to commit build")
+        || lower.contains("failed to start build")
+        || lower.contains("failed to upload")
+}
+
 pub fn classify_steamcmd_line(
     line: &str,
     active_guard_prompt: &mut Option<&'static str>,
@@ -109,17 +118,14 @@ fn resolve_depot_content_root(
     if !depot.content_root_override.trim().is_empty() {
         return depot.content_root_override.trim().to_string();
     }
-    if depot.source_target == "server" {
-        if let Some(arch) = archive_dir {
-            if let Some(found) = find_archived_target_dir(arch, server_platform) {
-                return found.to_string_lossy().to_string();
-            }
-        }
-    } else if depot.source_target == "client" {
-        if let Some(arch) = archive_dir {
-            if let Some(found) = find_archived_target_dir(arch, client_platform) {
-                return found.to_string_lossy().to_string();
-            }
+    let target_platform = match depot.source_target.as_str() {
+        "server" => Some((server_platform, true)),
+        "client" => Some((client_platform, false)),
+        _ => None,
+    };
+    if let (Some((platform, is_server)), Some(arch)) = (target_platform, archive_dir) {
+        if let Some(found) = find_archived_target_dir(arch, platform, is_server) {
+            return found.to_string_lossy().to_string();
         }
     }
     if !steam_cfg.content_root.trim().is_empty() {
@@ -439,6 +445,7 @@ pub fn run_steampipe_upload(
     let mut detected_build_id: Option<String> = None;
     let mut active_guard_prompt: Option<&'static str> = None;
     let mut auth_error_pending = false;
+    let mut fatal_line: Option<String> = None;
 
     let exit_code = run_steamcmd_pty(
         &steamcmd_exe,
@@ -460,6 +467,10 @@ pub fn run_steampipe_upload(
                 "info"
             };
             sink.emit("steam", level, line);
+
+            if fatal_line.is_none() && is_steamcmd_fatal_line(line) {
+                fatal_line = Some(line.to_string());
+            }
 
             if let Some(id) = extract_build_id(line) {
                 detected_build_id = Some(id);
@@ -493,6 +504,12 @@ pub fn run_steampipe_upload(
     if exit_code != 0 {
         return Err(format!(
             "steamcmd.exe finalizou com código de saída {exit_code}. Verifique o log acima para detalhes (ex: login Steam Guard, AppID/DepotID ou permissões da conta)."
+        ));
+    }
+
+    if let Some(line) = fatal_line {
+        return Err(format!(
+            "steamcmd.exe terminou sem código de erro, mas reportou uma falha: \"{line}\". O upload não foi considerado concluído."
         ));
     }
 
@@ -532,6 +549,14 @@ mod tests {
             classify_steamcmd_line("Waiting for user info...OK", &mut active, &mut err_pending),
             SteamLineAction::None
         );
+    }
+
+    #[test]
+    fn steamcmd_fatal_lines_are_detected() {
+        assert!(is_steamcmd_fatal_line("ERROR! Failed to commit build for AppID 480000 : Failure"));
+        assert!(is_steamcmd_fatal_line("Logging in user 'builder' to Steam Public...FAILED (Login Failure)"));
+        assert!(!is_steamcmd_fatal_line("Successfully finished AppID 480000 build (BuildID 12345678)."));
+        assert!(!is_steamcmd_fatal_line("Uploading content..."));
     }
 
     #[test]
