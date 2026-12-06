@@ -103,6 +103,7 @@ import {
   WelcomeView,
 } from "./views/WelcomeAndPatchNotesView";
 import { UserProfileView } from "./views/UserProfileView";
+import { NotificationsView } from "./views/NotificationsView";
 import { playNotificationSound } from "./utils/sound";
 
 const EMPTY_SECRETS: ProfileSecretsStatus = {
@@ -125,6 +126,7 @@ const SCREEN_ORDER: ScreenId[] = [
   "steam",
   "depots",
   "steam_guard",
+  "notifications",
   "review",
   "run",
   "failure",
@@ -1909,6 +1911,15 @@ export const App: React.FC = () => {
                 void handleStartPipeline("zip_only", existingUploadDir || previewOutDir)
               }
               onOpenCleanupModal={() => setCleanupModalOpen(true)}
+              onNavigate={setScreen}
+            />
+          )}
+
+          {screen === "notifications" && (
+            <NotificationsView
+              profile={activeProfile}
+              isRunning={isRunning}
+              onChangeProfile={handleChangeProfile}
               onNavigate={setScreen}
             />
           )}
