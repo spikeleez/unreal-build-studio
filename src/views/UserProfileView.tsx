@@ -280,8 +280,8 @@ export const UserProfileView: React.FC<{
               </div>
 
               <div className="rounded-[12px] border border-[var(--divider)] bg-[var(--fill-primary)] p-[18px] flex flex-col gap-[12px]">
-                <div className="flex items-start justify-between gap-[12px]">
-                  <div className="min-w-0">
+                <div className="flex items-start justify-between gap-[12px] min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="text-[14px] leading-[18px] font-semibold text-[var(--label-primary)] truncate m-0">
                       {activeProfile?.name || t("Perfil Principal", "Main Profile")}
                     </p>
@@ -323,7 +323,7 @@ export const UserProfileView: React.FC<{
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-[10px] pt-[2px]">
+              <div className="flex flex-wrap items-center justify-between gap-[10px] pt-[2px]">
                 <span className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
                   {t(
                     "Pronto para exportar este perfil assinado?",

@@ -135,6 +135,35 @@ pub fn detect_new_commits(
     detection
 }
 
+/// For scheduled daily/interval runs with `only_if_new_commits`: runs the first time a profile
+/// has no recorded commit yet, and afterwards only when its observed commit changes.
+pub fn filter_changed_profiles_for_scheduled_run(
+    profile_ids: &[String],
+    state: &ScheduleRuntimeState,
+    observed: &HashMap<String, String>,
+) -> CommitDetection {
+    let mut detection = CommitDetection {
+        changed_profile_ids: Vec::new(),
+        seen_commits: state.last_seen_commits.clone(),
+    };
+    for profile_id in profile_ids {
+        let Some(commit) = observed.get(profile_id) else {
+            continue;
+        };
+        let unchanged = state
+            .last_seen_commits
+            .get(profile_id)
+            .is_some_and(|prev| prev == commit);
+        if !unchanged {
+            detection.changed_profile_ids.push(profile_id.clone());
+        }
+        detection
+            .seen_commits
+            .insert(profile_id.clone(), commit.clone());
+    }
+    detection
+}
+
 pub fn validate_schedule(schedule: &BuildSchedule) -> Result<(), String> {
     if schedule.name.trim().is_empty() {
         return Err("Dê um nome ao agendamento.".to_string());
@@ -186,6 +215,7 @@ mod tests {
             profile_ids: vec!["p".to_string()],
             mode: PipelineActionMode::FullPipeline,
             trigger,
+            overrides: crate::models::ScheduleBuildOverrides::default(),
             created_at: updated_at.to_rfc3339(),
             updated_at: updated_at.to_rfc3339(),
             state: ScheduleRuntimeState::default(),
@@ -278,5 +308,33 @@ mod tests {
         assert!(validate_schedule(&schedule(daily("02:00", vec![7]), base)).is_err());
         assert!(validate_schedule(&schedule(ScheduleTrigger::Interval { every_minutes: 1 }, base)).is_err());
         assert!(validate_schedule(&schedule(daily("02:00", vec![1, 2]), base)).is_ok());
+    }
+
+    #[test]
+    fn scheduled_commit_guard_runs_initial_then_skips_unchanged() {
+        let mut state = ScheduleRuntimeState::default();
+        let profiles = vec!["a".to_string(), "b".to_string()];
+        let obs1: HashMap<String, String> = [
+            ("a".to_string(), "111".to_string()),
+            ("b".to_string(), "222".to_string()),
+        ]
+        .into_iter()
+        .collect();
+
+        let first = filter_changed_profiles_for_scheduled_run(&profiles, &state, &obs1);
+        assert_eq!(first.changed_profile_ids, profiles);
+
+        state.last_seen_commits = first.seen_commits;
+        let same = filter_changed_profiles_for_scheduled_run(&profiles, &state, &obs1);
+        assert!(same.changed_profile_ids.is_empty());
+
+        let obs2: HashMap<String, String> = [
+            ("a".to_string(), "111".to_string()),
+            ("b".to_string(), "333".to_string()),
+        ]
+        .into_iter()
+        .collect();
+        let changed = filter_changed_profiles_for_scheduled_run(&profiles, &state, &obs2);
+        assert_eq!(changed.changed_profile_ids, vec!["b".to_string()]);
     }
 }

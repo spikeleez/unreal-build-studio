@@ -58,6 +58,25 @@ pub enum OutputRetentionPolicy {
     KeepAll,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputDateFormat {
+    #[default]
+    DdMmYyyy,
+    YyyyMmDd,
+    DdMmYyyyCompact,
+    YyyyMmDdCompact,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputPlatformFormat {
+    #[default]
+    Unreal,
+    Friendly,
+    OsName,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum IdeKind {
@@ -486,6 +505,10 @@ pub struct UnrealBuildConfig {
     pub additional_pak_options: String,
 }
 
+pub fn default_organization_pattern() -> String {
+    "{Date}-{Platform}-v{Version}".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OutputConfig {
@@ -496,6 +519,23 @@ pub struct OutputConfig {
     pub create_zip: bool,
     pub zip_name_pattern: String,
     pub zip_output_dir: String,
+    #[serde(default)]
+    pub organize_builds: bool,
+    #[serde(default = "default_organization_pattern")]
+    pub organization_pattern: String,
+    #[serde(default)]
+    pub date_format: OutputDateFormat,
+    #[serde(default)]
+    pub platform_format: OutputPlatformFormat,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutputLayoutPreview {
+    pub root_dir: String,
+    pub group_dir: Option<String>,
+    pub output_dir: String,
+    pub zip_path: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1000,6 +1040,25 @@ pub enum QueuedBuildStatus {
     Running,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleBuildOverrides {
+    #[serde(default)]
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub configuration: Option<BuildConfiguration>,
+    #[serde(default)]
+    pub clean_build: Option<bool>,
+    #[serde(default)]
+    pub create_zip: Option<bool>,
+    #[serde(default)]
+    pub steam_live_branch: Option<String>,
+    #[serde(default)]
+    pub steam_preview_only: Option<bool>,
+    #[serde(default)]
+    pub only_if_new_commits: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueuedBuild {
@@ -1008,6 +1067,8 @@ pub struct QueuedBuild {
     pub profile_name: String,
     pub mode: PipelineActionMode,
     pub trigger: BuildTrigger,
+    #[serde(default)]
+    pub overrides: ScheduleBuildOverrides,
     pub enqueued_at: String,
     pub status: QueuedBuildStatus,
     #[serde(default)]
@@ -1019,6 +1080,8 @@ pub struct QueuedBuild {
 pub struct EnqueueBuildRequest {
     pub profile_id: String,
     pub mode: PipelineActionMode,
+    #[serde(default)]
+    pub overrides: ScheduleBuildOverrides,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1059,6 +1122,10 @@ pub struct ScheduleRuntimeState {
     #[serde(default)]
     pub last_polled_at: Option<String>,
     #[serde(default)]
+    pub last_skipped_at: Option<String>,
+    #[serde(default)]
+    pub last_status_note: Option<String>,
+    #[serde(default)]
     pub last_seen_commits: std::collections::HashMap<String, String>,
     #[serde(default)]
     pub last_error: Option<String>,
@@ -1074,9 +1141,22 @@ pub struct BuildSchedule {
     pub mode: PipelineActionMode,
     pub trigger: ScheduleTrigger,
     #[serde(default)]
+    pub overrides: ScheduleBuildOverrides,
+    #[serde(default)]
     pub created_at: String,
     #[serde(default)]
     pub updated_at: String,
     #[serde(default)]
     pub state: ScheduleRuntimeState,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScheduleBranchCatalog {
+    pub has_git_repo: bool,
+    pub github_owner_repo: Option<String>,
+    pub default_branch: Option<String>,
+    pub branches: Vec<String>,
+    pub profile_target_summary: Vec<String>,
+    pub warning: Option<String>,
 }

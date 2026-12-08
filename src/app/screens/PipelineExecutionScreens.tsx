@@ -13,7 +13,9 @@ export const ReviewScreen: React.FC = () => {
     gitStatus,
     history,
     inspection,
+    previewGroupDir,
     previewOutDir,
+    previewZipPath,
     profile,
     reviewScope,
     sdkInfo,
@@ -34,7 +36,9 @@ export const ReviewScreen: React.FC = () => {
       gitStatus={gitStatus}
       sdkInfo={sdkInfo}
       diskInfo={diskInfo}
+      previewGroupDir={previewGroupDir}
       previewOutDir={previewOutDir}
+      previewZipPath={previewZipPath}
       existingUploadDir={existingUploadDir}
       history={history}
       onPickExistingUploadDir={async () => {

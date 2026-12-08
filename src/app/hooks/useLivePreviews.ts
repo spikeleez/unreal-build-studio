@@ -15,6 +15,8 @@ const UNREAL_PREVIEW_SCREENS: ReadonlySet<ScreenId> = new Set(["unreal", "advanc
 const STEAM_PREVIEW_SCREENS: ReadonlySet<ScreenId> = new Set(["steam", "depots"]);
 
 export interface LivePreviews {
+  previewRootDir: string;
+  previewGroupDir: string | null;
   previewOutDir: string;
   previewZipPath: string;
   uatPreviewCmd: string;
@@ -40,6 +42,8 @@ export function useLivePreviews(
   ghSummary: GitHubRepoSummary | null,
   screen: ScreenId
 ): LivePreviews {
+  const [previewRootDir, setPreviewRootDir] = useState("");
+  const [previewGroupDir, setPreviewGroupDir] = useState<string | null>(null);
   const [previewOutDir, setPreviewOutDir] = useState("");
   const [previewZipPath, setPreviewZipPath] = useState("");
   const [uatPreviewCmd, setUatPreviewCmd] = useState("");
@@ -53,10 +57,12 @@ export function useLivePreviews(
 
     const timer = setTimeout(() => {
       api
-        .previewOutputPaths(activeProfile, projName, branch, shortSha)
-        .then(([outDir, zipPath]) => {
-          setPreviewOutDir(outDir);
-          setPreviewZipPath(zipPath);
+        .previewOutputLayout(activeProfile, projName, branch, shortSha)
+        .then((layout) => {
+          setPreviewRootDir(layout.rootDir);
+          setPreviewGroupDir(layout.groupDir);
+          setPreviewOutDir(layout.outputDir);
+          setPreviewZipPath(layout.zipPath);
         })
         .catch(() => {});
 
@@ -84,5 +90,12 @@ export function useLivePreviews(
     return () => clearTimeout(timer);
   }, [activeProfile, inspection, gitStatus, ghSummary, screen]);
 
-  return { previewOutDir, previewZipPath, uatPreviewCmd, vdfPreview };
+  return {
+    previewRootDir,
+    previewGroupDir,
+    previewOutDir,
+    previewZipPath,
+    uatPreviewCmd,
+    vdfPreview,
+  };
 }

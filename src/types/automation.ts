@@ -1,4 +1,4 @@
-import type { PipelineActionMode } from "./models";
+import type { BuildConfiguration, PipelineActionMode } from "./models";
 
 export type BuildTriggerKind = "manual" | "queue" | "schedule" | "git_commit";
 
@@ -11,12 +11,32 @@ export interface BuildTrigger {
 
 export type QueuedBuildStatus = "pending" | "running";
 
+export interface ScheduleBuildOverrides {
+  branch?: string | null;
+  configuration?: BuildConfiguration | null;
+  cleanBuild?: boolean | null;
+  createZip?: boolean | null;
+  steamLiveBranch?: string | null;
+  steamPreviewOnly?: boolean | null;
+  onlyIfNewCommits?: boolean;
+}
+
+export interface ScheduleBranchCatalog {
+  hasGitRepo: boolean;
+  githubOwnerRepo?: string | null;
+  defaultBranch?: string | null;
+  branches: string[];
+  profileTargetSummary: string[];
+  warning?: string | null;
+}
+
 export interface QueuedBuild {
   id: string;
   profileId: string;
   profileName: string;
   mode: PipelineActionMode;
   trigger: BuildTrigger;
+  overrides?: ScheduleBuildOverrides;
   enqueuedAt: string;
   status: QueuedBuildStatus;
   runId?: string | null;
@@ -34,6 +54,7 @@ export interface BuildQueueSnapshot {
 export interface EnqueueBuildRequest {
   profileId: string;
   mode: PipelineActionMode;
+  overrides?: ScheduleBuildOverrides;
 }
 
 export type QueueMoveDirection = "up" | "down" | "top";
@@ -48,6 +69,8 @@ export type ScheduleTriggerKind = ScheduleTrigger["kind"];
 export interface ScheduleRuntimeState {
   lastTriggeredAt?: string | null;
   lastPolledAt?: string | null;
+  lastSkippedAt?: string | null;
+  lastStatusNote?: string | null;
   lastSeenCommits: Record<string, string>;
   lastError?: string | null;
 }
@@ -59,6 +82,7 @@ export interface BuildSchedule {
   profileIds: string[];
   mode: PipelineActionMode;
   trigger: ScheduleTrigger;
+  overrides?: ScheduleBuildOverrides;
   createdAt: string;
   updatedAt: string;
   state: ScheduleRuntimeState;

@@ -15,8 +15,8 @@ use crate::models::{
     WebhookTestResult,
 };
 use crate::output_mgr::{
-    compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, resolve_output_dir,
-    resolve_zip_path,
+    compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, resolve_output_layout,
+    resolve_zip_path_for_output, OutputRenderContext,
 };
 use crate::runner::{run_streaming_cmd_line, ActiveRunControl, LogSink};
 use crate::steam::run_steampipe_upload;
@@ -646,38 +646,46 @@ fn execute_inner(
     );
 
     // Output directory resolution
-    let output_dir = if let Some(ov) = existing_output_override {
-        if !ov.trim().is_empty() {
-            PathBuf::from(ov.trim())
-        } else {
-            resolve_output_dir(
-                &profile.output_config,
-                &inspection.project_name,
-                profile.unreal_config.configuration.as_str(),
-                &profile.unreal_config.platform,
-                &version_str,
-                profile.version_config.build_number,
-                &branch_label,
-                if short_commit.is_empty() { "local" } else { &short_commit },
-            )
-        }
+    let effective_commit = if short_commit.is_empty() {
+        "local"
     } else {
-        resolve_output_dir(
-            &profile.output_config,
-            &inspection.project_name,
-            profile.unreal_config.configuration.as_str(),
-            &profile.unreal_config.platform,
-            &version_str,
-            profile.version_config.build_number,
-            &branch_label,
-            if short_commit.is_empty() { "local" } else { &short_commit },
-        )
+        short_commit.as_str()
+    };
+    let out_ctx = OutputRenderContext {
+        project_name: &inspection.project_name,
+        config_name: profile.unreal_config.configuration.as_str(),
+        platform: &profile.unreal_config.platform,
+        version: &version_str,
+        build_number: profile.version_config.build_number,
+        branch: &branch_label,
+        short_commit: effective_commit,
+    };
+    let resolved_layout = resolve_output_layout(&profile.output_config, &out_ctx);
+    let (output_dir, group_dir_opt) = match existing_output_override
+        .map(str::trim)
+        .filter(|ov| !ov.is_empty())
+    {
+        Some(ov) => {
+            let custom = PathBuf::from(ov);
+            let group = if custom == resolved_layout.output_dir {
+                resolved_layout.group_dir.clone()
+            } else {
+                None
+            };
+            (custom, group)
+        }
+        None => (resolved_layout.output_dir, resolved_layout.group_dir),
     };
 
     // Resolve Engine
     let mut engine_version_label = inspection.engine_association.clone();
 
     artifacts.hook_context.set("OUTPUT_DIR", output_dir.to_string_lossy().to_string());
+    if let Some(gd) = &group_dir_opt {
+        artifacts
+            .hook_context
+            .set("OUTPUT_GROUP_DIR", gd.to_string_lossy().to_string());
+    }
 
     // 2. UNREAL BUILD / COOK / PACKAGE
     if run_unreal {
@@ -826,7 +834,12 @@ fn execute_inner(
             true,
             None,
         );
-        let zpath = resolve_zip_path(&profile.output_config, &output_dir, &version_str);
+        let zpath = resolve_zip_path_for_output(
+            &profile.output_config,
+            &out_ctx,
+            &output_dir,
+            group_dir_opt.as_deref(),
+        );
         compress_folder_to_zip(&output_dir, &zpath, |l, m| sink.emit("zip", l, m))?;
         zip_path_result = Some(zpath.to_string_lossy().to_string());
         artifacts.hook_context.set("ZIP_PATH", zpath.to_string_lossy().to_string());

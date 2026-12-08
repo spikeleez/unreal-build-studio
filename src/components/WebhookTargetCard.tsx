@@ -171,14 +171,16 @@ export const WebhookTargetCard: React.FC<{
               )
         }
       >
-        <div className="flex items-center gap-[10px]">
-          <ForgeTextField
-            type="password"
-            autoComplete="off"
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            placeholder={hasUrl ? t("•••••••• (salva)", "•••••••• (saved)") : meta.urlPlaceholder}
-          />
+        <div className="flex flex-wrap xl:flex-nowrap items-center gap-[10px] min-w-0">
+          <div className="min-w-[180px] flex-1">
+            <ForgeTextField
+              type="password"
+              autoComplete="off"
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              placeholder={hasUrl ? t("•••••••• (salva)", "•••••••• (saved)") : meta.urlPlaceholder}
+            />
+          </div>
           <ForgeButton
             disabled={!urlInput.trim() || busy !== null}
             onClick={() => void handleSaveUrl()}

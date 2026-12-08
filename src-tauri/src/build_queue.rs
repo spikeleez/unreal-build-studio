@@ -1,6 +1,6 @@
 use crate::models::{
     BuildQueueSnapshot, BuildTrigger, PipelineActionMode, QueueMoveDirection, QueuedBuild,
-    QueuedBuildStatus,
+    QueuedBuildStatus, ScheduleBuildOverrides,
 };
 use chrono::Utc;
 use uuid::Uuid;
@@ -59,6 +59,7 @@ impl BuildQueue {
         self.paused
     }
 
+    #[cfg(test)]
     pub fn enqueue(
         &mut self,
         profile_id: &str,
@@ -66,12 +67,30 @@ impl BuildQueue {
         mode: PipelineActionMode,
         trigger: BuildTrigger,
     ) -> QueuedBuild {
+        self.enqueue_with_overrides(
+            profile_id,
+            profile_name,
+            mode,
+            trigger,
+            ScheduleBuildOverrides::default(),
+        )
+    }
+
+    pub fn enqueue_with_overrides(
+        &mut self,
+        profile_id: &str,
+        profile_name: &str,
+        mode: PipelineActionMode,
+        trigger: BuildTrigger,
+        overrides: ScheduleBuildOverrides,
+    ) -> QueuedBuild {
         let item = QueuedBuild {
             id: Uuid::new_v4().to_string(),
             profile_id: profile_id.to_string(),
             profile_name: profile_name.to_string(),
             mode,
             trigger,
+            overrides,
             enqueued_at: Utc::now().to_rfc3339(),
             status: QueuedBuildStatus::Pending,
             run_id: None,
@@ -80,12 +99,23 @@ impl BuildQueue {
         item
     }
 
-    pub fn has_pending(&self, profile_id: &str, mode: &PipelineActionMode) -> bool {
+    pub fn has_pending_matching(
+        &self,
+        profile_id: &str,
+        mode: &PipelineActionMode,
+        overrides: &ScheduleBuildOverrides,
+    ) -> bool {
         self.items.iter().any(|item| {
             item.status == QueuedBuildStatus::Pending
                 && item.profile_id == profile_id
                 && &item.mode == mode
+                && &item.overrides == overrides
         })
+    }
+
+    #[cfg(test)]
+    pub fn has_pending(&self, profile_id: &str, mode: &PipelineActionMode) -> bool {
+        self.has_pending_matching(profile_id, mode, &ScheduleBuildOverrides::default())
     }
 
     pub fn remove_pending(&mut self, item_id: &str) -> bool {

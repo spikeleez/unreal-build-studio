@@ -7,6 +7,12 @@ export type GitTargetMode = "default_branch" | "branch" | "commit";
 export type GitDirtyPolicy = "abort" | "auto_stash";
 export type MapSelectionMode = "selected" | "cook_all" | "maps_only" | "ini_default";
 export type OutputRetentionPolicy = "replace_previous" | "keep_last_n" | "keep_all";
+export type OutputDateFormat =
+  | "dd_mm_yyyy"
+  | "yyyy_mm_dd"
+  | "dd_mm_yyyy_compact"
+  | "yyyy_mm_dd_compact";
+export type OutputPlatformFormat = "unreal" | "friendly" | "os_name";
 export type IdeKind = "rider" | "visualstudio" | "vscode" | "custom";
 export type BuildStatus = "success" | "failed" | "cancelled";
 export type ProfileAccentColor =
@@ -302,6 +308,17 @@ export interface OutputConfig {
   createZip: boolean;
   zipNamePattern: string;
   zipOutputDir: string;
+  organizeBuilds?: boolean;
+  organizationPattern?: string;
+  dateFormat?: OutputDateFormat;
+  platformFormat?: OutputPlatformFormat;
+}
+
+export interface OutputLayoutPreview {
+  rootDir: string;
+  groupDir: string | null;
+  outputDir: string;
+  zipPath: string;
 }
 
 export interface SteamFileMapping {

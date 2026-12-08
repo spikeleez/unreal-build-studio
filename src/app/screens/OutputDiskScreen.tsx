@@ -10,6 +10,8 @@ export const OutputScreen: React.FC = () => {
     existingUploadDir,
     history,
     isRunning,
+    previewRootDir,
+    previewGroupDir,
     previewOutDir,
     previewZipPath,
     profile,
@@ -24,6 +26,8 @@ export const OutputScreen: React.FC = () => {
   return (
     <OutputDiskView
       profile={profile}
+      previewRootDir={previewRootDir}
+      previewGroupDir={previewGroupDir}
       previewOutDir={previewOutDir}
       previewZipPath={previewZipPath}
       diskInfo={diskInfo}

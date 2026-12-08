@@ -540,14 +540,29 @@ pub struct RemoteBranchHead {
     pub commit: String,
 }
 
-/// Resolves the remote tip of the branch a profile builds from, without fetching.
-/// Returns `Ok(None)` when the profile targets a fixed commit or the branch does not exist remotely.
-pub fn query_profile_remote_head(
+fn clean_remote_branch_name(raw: &str, remote: &str) -> String {
+    let trimmed = raw.trim();
+    let prefix = format!("{remote}/");
+    trimmed
+        .strip_prefix(&prefix)
+        .or_else(|| trimmed.strip_prefix("origin/"))
+        .unwrap_or(trimmed)
+        .to_string()
+}
+
+/// Resolves the remote tip of the branch a profile (or schedule override) builds from, without fetching.
+/// Returns `Ok(None)` when targeting a fixed commit (without branch override) or the branch does not exist remotely.
+pub fn query_profile_remote_head_with_override(
     uproject_path: &Path,
     config: &GitProfileConfig,
+    branch_override: Option<&str>,
     pat: Option<&str>,
 ) -> Result<Option<RemoteBranchHead>, String> {
-    if config.target_mode == GitTargetMode::Commit {
+    let override_branch = branch_override
+        .map(str::trim)
+        .filter(|b| !b.is_empty());
+
+    if override_branch.is_none() && config.target_mode == GitTargetMode::Commit {
         return Ok(None);
     }
     let project_dir = uproject_path
@@ -556,19 +571,24 @@ pub fn query_profile_remote_head(
     let repo_dir = get_git_repo_root(project_dir)
         .ok_or_else(|| "O projeto não está em um repositório Git.".to_string())?;
 
-    let branch = match config.target_mode {
-        GitTargetMode::Branch if !config.target_branch.trim().is_empty() => {
-            config.target_branch.trim().to_string()
-        }
-        _ => match sync_remote_head_only(&repo_dir, pat)? {
-            Some(b) => b,
-            None => return Ok(None),
-        },
-    };
-
     let Some(remote) = get_primary_remote(&repo_dir) else {
         return Ok(None);
     };
+
+    let branch = if let Some(b) = override_branch {
+        clean_remote_branch_name(b, &remote)
+    } else {
+        match config.target_mode {
+            GitTargetMode::Branch if !config.target_branch.trim().is_empty() => {
+                clean_remote_branch_name(&config.target_branch, &remote)
+            }
+            _ => match sync_remote_head_only(&repo_dir, pat)? {
+                Some(b) => b,
+                None => return Ok(None),
+            },
+        }
+    };
+
     let remote_url = run_git_readonly_capture(&repo_dir, &["remote", "get-url", &remote]).ok();
     let mut cmd = git_cmd_with_pat(&repo_dir, pat, remote_url.as_deref());
     cmd.env("GIT_OPTIONAL_LOCKS", "0");
@@ -586,6 +606,15 @@ pub fn query_profile_remote_head(
 
     Ok(parse_ls_remote_commit(&String::from_utf8_lossy(&out.stdout), &head_ref)
         .map(|commit| RemoteBranchHead { branch, commit }))
+}
+
+#[allow(dead_code)]
+pub fn query_profile_remote_head(
+    uproject_path: &Path,
+    config: &GitProfileConfig,
+    pat: Option<&str>,
+) -> Result<Option<RemoteBranchHead>, String> {
+    query_profile_remote_head_with_override(uproject_path, config, None, pat)
 }
 
 fn parse_ls_remote_commit(stdout: &str, full_ref: &str) -> Option<String> {

@@ -14,6 +14,7 @@ import type {
   GlobalSecretsStatus,
   GlobalSettings,
   IdeInstallation,
+  OutputLayoutPreview,
   PipelineActionMode,
   PreflightReport,
   ProfileSecretsInput,
@@ -98,6 +99,19 @@ export const api = {
     shortCommit: string
   ) =>
     invoke<[string, string]>("preview_output_paths", {
+      profile,
+      projectName,
+      branch,
+      shortCommit,
+    }),
+
+  previewOutputLayout: (
+    profile: BuildProfile,
+    projectName: string,
+    branch: string,
+    shortCommit: string
+  ) =>
+    invoke<OutputLayoutPreview>("preview_output_layout", {
       profile,
       projectName,
       branch,

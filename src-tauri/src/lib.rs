@@ -25,11 +25,11 @@ mod vault;
 mod versioning;
 
 use models::{
-    ArtifactCleanupResult, BuildHistoryEntry, BuildProfile, DiskVolumeInfo, EngineInstallation,
-    GitCommitInfo, GitHubRepoSummary, GitRepoStatus, GlobalSecretsStatus, GlobalSettings,
-    BuildLogSummary, IdeInstallation, PipelineActionMode, PreflightReport, ProfileSecretsInput,
-    ProfileSecretsStatus, ProjectInspection, SteamSdkInfo, VdfPreview, WebhookSecretStatus,
-    WebhookTestResult,
+    ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, DiskVolumeInfo,
+    EngineInstallation, GitCommitInfo, GitHubRepoSummary, GitRepoStatus, GlobalSecretsStatus,
+    GlobalSettings, IdeInstallation, OutputLayoutPreview, PipelineActionMode, PreflightReport,
+    ProfileSecretsInput, ProfileSecretsStatus, ProjectInspection, SteamSdkInfo, VdfPreview,
+    WebhookSecretStatus, WebhookTestResult,
 };
 use runner::ActiveRunControl;
 use serde::Serialize;
@@ -528,6 +528,25 @@ async fn github_fetch_summary(
     git_ops::fetch_github_summary(&owner_repo, pat_opt).await
 }
 
+fn build_output_layout(
+    profile: &BuildProfile,
+    project_name: &str,
+    branch: &str,
+    short_commit: &str,
+) -> output_mgr::ResolvedOutputLayout {
+    let version = versioning::format_version(&profile.version_config);
+    let ctx = output_mgr::OutputRenderContext {
+        project_name,
+        config_name: profile.unreal_config.configuration.as_str(),
+        platform: &profile.unreal_config.platform,
+        version: &version,
+        build_number: profile.version_config.build_number,
+        branch,
+        short_commit,
+    };
+    output_mgr::resolve_output_layout(&profile.output_config, &ctx)
+}
+
 #[tauri::command]
 async fn preview_output_paths(
     profile: BuildProfile,
@@ -535,22 +554,29 @@ async fn preview_output_paths(
     branch: String,
     short_commit: String,
 ) -> Result<(String, String), String> {
-    let version = versioning::format_version(&profile.version_config);
-    let out_dir = output_mgr::resolve_output_dir(
-        &profile.output_config,
-        &project_name,
-        profile.unreal_config.configuration.as_str(),
-        &profile.unreal_config.platform,
-        &version,
-        profile.version_config.build_number,
-        &branch,
-        &short_commit,
-    );
-    let zip_path = output_mgr::resolve_zip_path(&profile.output_config, &out_dir, &version);
+    let layout = build_output_layout(&profile, &project_name, &branch, &short_commit);
     Ok((
-        out_dir.to_string_lossy().to_string(),
-        zip_path.to_string_lossy().to_string(),
+        layout.output_dir.to_string_lossy().to_string(),
+        layout.zip_path.to_string_lossy().to_string(),
     ))
+}
+
+#[tauri::command]
+async fn preview_output_layout(
+    profile: BuildProfile,
+    project_name: String,
+    branch: String,
+    short_commit: String,
+) -> Result<OutputLayoutPreview, String> {
+    let layout = build_output_layout(&profile, &project_name, &branch, &short_commit);
+    Ok(OutputLayoutPreview {
+        root_dir: layout.root_dir.to_string_lossy().to_string(),
+        group_dir: layout
+            .group_dir
+            .map(|p| p.to_string_lossy().to_string()),
+        output_dir: layout.output_dir.to_string_lossy().to_string(),
+        zip_path: layout.zip_path.to_string_lossy().to_string(),
+    })
 }
 
 #[tauri::command]
@@ -569,17 +595,8 @@ async fn preview_unreal_command(
         &project_association,
     )
     .ok_or_else(|| "Nenhuma Unreal Engine instalada encontrada.".to_string())?;
-    let version = versioning::format_version(&profile.version_config);
-    let out_dir = output_mgr::resolve_output_dir(
-        &profile.output_config,
-        &project_name,
-        profile.unreal_config.configuration.as_str(),
-        &profile.unreal_config.platform,
-        &version,
-        profile.version_config.build_number,
-        &branch,
-        &short_commit,
-    );
+    let layout = build_output_layout(&profile, &project_name, &branch, &short_commit);
+    let out_dir = layout.output_dir;
     let client_cmd = unreal::build_uat_command_string(
         Path::new(&engine.install_dir),
         Path::new(&profile.uproject_path),
@@ -620,17 +637,7 @@ async fn preview_steam_vdf(
             &settings.default_steam_sdk_path
         };
         let sdk = discovery::inspect_steam_sdk(sdk_path);
-        let version = versioning::format_version(&profile.version_config);
-        let out_dir = output_mgr::resolve_output_dir(
-            &profile.output_config,
-            &project_name,
-            profile.unreal_config.configuration.as_str(),
-            &profile.unreal_config.platform,
-            &version,
-            profile.version_config.build_number,
-            &branch,
-            &short_commit,
-        );
+        let out_dir = build_output_layout(&profile, &project_name, &branch, &short_commit).output_dir;
         let desc = versioning::format_steam_description(
             &profile.version_config,
             &project_name,
@@ -846,8 +853,16 @@ async fn delete_build_artifacts(
 ) -> Result<ArtifactCleanupResult, String> {
     let data_dir = state.data_dir.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        let mut stop_roots: Vec<PathBuf> = storage::list_profiles(&data_dir)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|p| output_mgr::resolve_root_dir(&p.output_config.output_root_dir))
+            .collect();
+        if let Ok(settings) = storage::load_settings(&data_dir) {
+            stop_roots.push(output_mgr::resolve_root_dir(&settings.default_builds_root));
+        }
         storage::modify_history(&data_dir, |history| {
-            output_mgr::delete_artifacts_for_entries(history, &ids)
+            output_mgr::delete_artifacts_for_entries(history, &ids, &stop_roots)
         })
     })
     .await
@@ -977,6 +992,7 @@ pub fn run() {
             git_list_commits,
             github_fetch_summary,
             preview_output_paths,
+            preview_output_layout,
             preview_unreal_command,
             preview_steam_vdf,
             open_in_unreal_editor,
@@ -1009,6 +1025,7 @@ pub fn run() {
             build_scheduler::delete_build_schedule,
             build_scheduler::set_build_schedule_enabled,
             build_scheduler::run_build_schedule_now,
+            build_scheduler::inspect_schedule_branches,
             app_updater::get_app_updater_snapshot,
             app_updater::check_app_updates,
             app_updater::download_app_update,

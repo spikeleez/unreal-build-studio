@@ -4,6 +4,7 @@ import type {
   BuildSchedule,
   EnqueueBuildRequest,
   QueueMoveDirection,
+  ScheduleBranchCatalog,
 } from "../types/automation";
 
 export const automationApi = {
@@ -27,4 +28,9 @@ export const automationApi = {
   setBuildScheduleEnabled: (id: string, enabled: boolean) =>
     invoke<BuildSchedule[]>("set_build_schedule_enabled", { id, enabled }),
   runBuildScheduleNow: (id: string) => invoke<number>("run_build_schedule_now", { id }),
+  inspectScheduleBranches: (profileIds: string[], fetchRemoteRefs = false) =>
+    invoke<ScheduleBranchCatalog>("inspect_schedule_branches", {
+      profileIds,
+      fetchRemoteRefs,
+    }),
 };

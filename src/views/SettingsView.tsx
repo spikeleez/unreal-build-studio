@@ -565,7 +565,7 @@ export const SettingsView: React.FC<{
               {cardMatches.profileSignature && (
                 <ForgeCard className="flex flex-col gap-[16px]">
                   <div className="flex items-start justify-between gap-[14px]">
-                    <div className="flex flex-col gap-[4px]">
+                    <div className="flex flex-col gap-[4px] min-w-0 flex-1">
                       <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
                         {t(
                           "Assinar perfis exportados",
@@ -791,7 +791,7 @@ export const SettingsView: React.FC<{
                     </p>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-[12px]">
                     {(
                       [
                         {

@@ -187,7 +187,7 @@ export const HistoryView: React.FC<{
 
         {/* History Table */}
         <ForgeCard className="px-[20px] py-[8px]">
-          <div className="grid grid-cols-[190px_200px_1fr_100px_140px] gap-[14px] py-[12px] border-b border-[var(--divider)] text-[11px] leading-[14px] font-semibold text-[var(--label-secondary)] uppercase">
+          <div className="grid grid-cols-[minmax(120px,1.05fr)_minmax(130px,1.15fr)_minmax(110px,1.2fr)_78px_minmax(115px,auto)] gap-[14px] py-[12px] border-b border-[var(--divider)] text-[11px] leading-[14px] font-semibold text-[var(--label-secondary)] uppercase">
             <span>{t("BUILD / VERSÃO", "BUILD / VERSION")}</span>
             <span>{t("ORIGEM", "SOURCE")}</span>
             <span>{t("AUTOR / DATA", "AUTHOR / DATE")}</span>
@@ -200,7 +200,7 @@ export const HistoryView: React.FC<{
               <div
                 key={h.id}
                 onClick={() => onSelectEntry(h)}
-                className="grid grid-cols-[190px_200px_1fr_100px_140px] gap-[14px] items-center py-[14px] text-[13px] cursor-pointer hover:bg-[var(--fill-tertiary)] -mx-[8px] px-[8px] rounded-[10px] transition-colors"
+                className="grid grid-cols-[minmax(120px,1.05fr)_minmax(130px,1.15fr)_minmax(110px,1.2fr)_78px_minmax(115px,auto)] gap-[14px] items-center py-[14px] text-[13px] cursor-pointer hover:bg-[var(--fill-tertiary)] -mx-[8px] px-[8px] rounded-[10px] transition-colors"
               >
                 <span className="font-medium text-[var(--label-primary)] truncate">
                   #{h.buildNumber} · {h.version}
@@ -569,7 +569,7 @@ export const BuildDetailsView: React.FC<{
         </h3>
 
         <ForgeCard className="px-[16px] py-[6px]">
-          <div className="grid grid-cols-[1fr_110px_190px_130px] gap-[12px] py-[10px] border-b border-[var(--divider)] text-[10px] text-[var(--label-secondary)] uppercase">
+          <div className="grid grid-cols-[minmax(160px,1fr)_88px_minmax(125px,auto)_110px] gap-[12px] py-[10px] border-b border-[var(--divider)] text-[10px] text-[var(--label-secondary)] uppercase">
             <span>{t("ARQUIVO / PASTA", "FILE / FOLDER")}</span>
             <span>{t("TAMANHO", "SIZE")}</span>
             <span>{t("ESTADO", "STATE")}</span>
@@ -578,7 +578,7 @@ export const BuildDetailsView: React.FC<{
 
           <div className="divide-y divide-[var(--divider)] text-[12px]">
             {entry.outputPath && (
-              <div className="grid grid-cols-[1fr_110px_190px_130px] gap-[12px] items-center py-[12px]">
+              <div className="grid grid-cols-[minmax(160px,1fr)_88px_minmax(125px,auto)_110px] gap-[12px] items-center py-[12px]">
                 <span className="font-mono-code text-[var(--label-primary)] truncate">
                   {entry.outputPath}
                 </span>
@@ -606,7 +606,7 @@ export const BuildDetailsView: React.FC<{
             )}
 
             {entry.zipPath && (
-              <div className="grid grid-cols-[1fr_110px_190px_130px] gap-[12px] items-center py-[12px]">
+              <div className="grid grid-cols-[minmax(160px,1fr)_88px_minmax(125px,auto)_110px] gap-[12px] items-center py-[12px]">
                 <span className="font-mono-code text-[var(--label-primary)] truncate">
                   {entry.zipPath}
                 </span>
@@ -630,7 +630,7 @@ export const BuildDetailsView: React.FC<{
               </div>
             )}
 
-            <div className="grid grid-cols-[1fr_110px_190px_130px] gap-[12px] items-center py-[12px]">
+            <div className="grid grid-cols-[minmax(160px,1fr)_88px_minmax(125px,auto)_110px] gap-[12px] items-center py-[12px]">
               <span className="font-mono-code text-[var(--label-primary)] truncate">
                 {entry.logFilePath}
               </span>

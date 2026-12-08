@@ -3,7 +3,8 @@ use crate::models::{
     BuildQueueSnapshot, BuildSchedule, CloseBehavior,
     ExportedProfileEnvelope, GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode,
     GlobalSettings, MapSelectionMode, NotificationConfig, NotificationMode,
-    NotificationSoundPreset, OutputConfig, OutputRetentionPolicy, ProfileAccentColor, SidebarMode,
+    NotificationSoundPreset, OutputConfig, OutputDateFormat, OutputPlatformFormat,
+    OutputRetentionPolicy, ProfileAccentColor, SidebarMode,
     SteamConfig, SteamDepotConfig, SteamFileMapping, ThemeMode, UnrealBuildConfig, UpdateChannel,
     VersionConfig,
 };
@@ -294,6 +295,10 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             create_zip: false,
             zip_name_pattern: "{FolderName}.zip".to_string(),
             zip_output_dir: String::new(),
+            organize_builds: false,
+            organization_pattern: crate::models::default_organization_pattern(),
+            date_format: OutputDateFormat::DdMmYyyy,
+            platform_format: OutputPlatformFormat::Unreal,
         },
         steam_config: SteamConfig {
             enabled_in_pipeline: true,

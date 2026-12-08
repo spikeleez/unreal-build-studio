@@ -1,8 +1,8 @@
 use crate::models::{
-    ArtifactCleanupResult, BuildHistoryEntry, DiskVolumeInfo, OutputConfig, OutputRetentionPolicy,
-    StoredBuildFolderInfo,
+    ArtifactCleanupResult, BuildHistoryEntry, DiskVolumeInfo, OutputConfig, OutputDateFormat,
+    OutputPlatformFormat, OutputRetentionPolicy, StoredBuildFolderInfo,
 };
-use chrono::Local;
+use chrono::{DateTime, Local};
 use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -11,81 +11,331 @@ use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
-fn sanitize_folder_name(name: &str) -> String {
-    name.chars()
-        .map(|c| match c {
-            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
-            _ => c,
-        })
-        .collect::<String>()
-        .trim()
-        .to_string()
+pub struct OutputRenderContext<'a> {
+    pub project_name: &'a str,
+    pub config_name: &'a str,
+    pub platform: &'a str,
+    pub version: &'a str,
+    pub build_number: u32,
+    pub branch: &'a str,
+    pub short_commit: &'a str,
 }
 
-pub fn resolve_output_dir(
-    cfg: &OutputConfig,
-    project_name: &str,
-    config_name: &str,
-    platform: &str,
-    version: &str,
-    build_number: u32,
-    branch: &str,
-    short_commit: &str,
-) -> PathBuf {
-    let root = if cfg.output_root_dir.trim().is_empty() {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedOutputLayout {
+    pub root_dir: PathBuf,
+    pub group_dir: Option<PathBuf>,
+    pub output_dir: PathBuf,
+    pub zip_path: PathBuf,
+}
+
+pub fn resolve_root_dir(root_path: &str) -> PathBuf {
+    if root_path.trim().is_empty() {
         std::env::var("USERPROFILE")
             .map(|p| PathBuf::from(p).join("UnrealSteamBuilds"))
             .unwrap_or_else(|_| PathBuf::from("C:\\UnrealSteamBuilds"))
     } else {
-        PathBuf::from(cfg.output_root_dir.trim())
+        PathBuf::from(root_path.trim())
+    }
+}
+
+fn is_windows_reserved_name(segment: &str) -> bool {
+    let stem = segment.split('.').next().unwrap_or(segment);
+    matches!(
+        stem.to_ascii_uppercase().as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+fn sanitize_segment(name: &str) -> String {
+    let mut cleaned = name
+        .chars()
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '_',
+            c if c.is_control() => '_',
+            _ => c,
+        })
+        .collect::<String>()
+        .trim()
+        .trim_end_matches('.')
+        .trim()
+        .to_string();
+
+    if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+        return String::new();
+    }
+    if is_windows_reserved_name(&cleaned) {
+        cleaned.insert(0, '_');
+    }
+    cleaned
+}
+
+fn sanitize_relative_subpath(raw: &str) -> PathBuf {
+    let mut path = PathBuf::new();
+    for part in raw.split(['/', '\\']) {
+        let trimmed = part.trim();
+        if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+            continue;
+        }
+        let seg = sanitize_segment(trimmed);
+        if !seg.is_empty() {
+            path.push(seg);
+        }
+    }
+    path
+}
+
+fn format_date_for_output(format: OutputDateFormat, now: DateTime<Local>) -> String {
+    match format {
+        OutputDateFormat::DdMmYyyy => now.format("%d-%m-%Y").to_string(),
+        OutputDateFormat::YyyyMmDd => now.format("%Y-%m-%d").to_string(),
+        OutputDateFormat::DdMmYyyyCompact => now.format("%d%m%Y").to_string(),
+        OutputDateFormat::YyyyMmDdCompact => now.format("%Y%m%d").to_string(),
+    }
+}
+
+fn format_platform_for_output(format: OutputPlatformFormat, platform: &str) -> &str {
+    match format {
+        OutputPlatformFormat::Unreal => platform,
+        OutputPlatformFormat::Friendly => match platform {
+            "Win64" => "PC",
+            "Linux" => "Linux",
+            "LinuxArm64" => "LinuxARM64",
+            "Mac" => "Mac",
+            other => other,
+        },
+        OutputPlatformFormat::OsName => match platform {
+            "Win64" => "Windows",
+            "Linux" | "LinuxArm64" => "Linux",
+            "Mac" => "macOS",
+            other => other,
+        },
+    }
+}
+
+fn expand_tokens<F>(template: &str, lookup: F) -> String
+where
+    F: Fn(&str) -> Option<String>,
+{
+    let mut out = String::with_capacity(template.len() + 16);
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open + 1..];
+        if let Some(close) = after_open.find('}') {
+            let key = &after_open[..close];
+            if let Some(val) = lookup(key) {
+                out.push_str(&val);
+                rest = &after_open[close + 1..];
+                continue;
+            }
+        }
+        out.push('{');
+        rest = after_open;
+    }
+    out.push_str(rest);
+    out
+}
+
+fn render_output_template(
+    template: &str,
+    cfg: &OutputConfig,
+    ctx: &OutputRenderContext<'_>,
+    now: DateTime<Local>,
+    folder_name: Option<&str>,
+    group_name: Option<&str>,
+) -> String {
+    let date_str = format_date_for_output(cfg.date_format, now);
+    let day_str = now.format("%d").to_string();
+    let month_str = now.format("%m").to_string();
+    let year_str = now.format("%Y").to_string();
+    let time_str = now.format("%H-%M").to_string();
+    let platform_str = format_platform_for_output(cfg.platform_format, ctx.platform);
+    let safe_branch = if ctx.branch.trim().is_empty() {
+        "local".to_string()
+    } else {
+        ctx.branch.trim().replace(['/', '\\'], "-")
+    };
+    let safe_commit = if ctx.short_commit.trim().is_empty() {
+        "local"
+    } else {
+        ctx.short_commit.trim()
+    };
+    let build_str = ctx.build_number.to_string();
+
+    expand_tokens(template, |key| match key.to_ascii_lowercase().as_str() {
+        "projectname" | "project" => Some(ctx.project_name.to_string()),
+        "config" => Some(ctx.config_name.to_string()),
+        "platform" => Some(platform_str.to_string()),
+        "version" => Some(ctx.version.to_string()),
+        "build" => Some(build_str.clone()),
+        "branch" => Some(safe_branch.clone()),
+        "shortcommit" | "short_commit" => Some(safe_commit.to_string()),
+        "date" => Some(date_str.clone()),
+        "day" => Some(day_str.clone()),
+        "month" => Some(month_str.clone()),
+        "year" => Some(year_str.clone()),
+        "time" => Some(time_str.clone()),
+        "foldername" | "folder_name" => folder_name.map(str::to_string),
+        "groupname" | "group_name" | "organizationfolder" => group_name.map(str::to_string),
+        _ => None,
+    })
+}
+
+pub fn resolve_output_layout_with_now(
+    cfg: &OutputConfig,
+    ctx: &OutputRenderContext<'_>,
+    now: DateTime<Local>,
+) -> ResolvedOutputLayout {
+    let root_dir = resolve_root_dir(&cfg.output_root_dir);
+
+    let group_dir = if cfg.organize_builds {
+        let org_tpl = if cfg.organization_pattern.trim().is_empty() {
+            "{Date}-{Platform}-v{Version}"
+        } else {
+            cfg.organization_pattern.as_str()
+        };
+        let rendered_org = render_output_template(org_tpl, cfg, ctx, now, None, None);
+        let mut sub = sanitize_relative_subpath(&rendered_org);
+        if sub.as_os_str().is_empty() {
+            let fallback = render_output_template(
+                "{Date}-{Platform}-v{Version}",
+                cfg,
+                ctx,
+                now,
+                None,
+                None,
+            );
+            sub = sanitize_relative_subpath(&fallback);
+        }
+        if sub.as_os_str().is_empty() {
+            sub.push("Build");
+        }
+        Some(root_dir.join(sub))
+    } else {
+        None
     };
 
-    let date_str = Local::now().format("%Y-%m-%d").to_string();
-    let safe_branch = branch.replace('/', "-").replace('\\', "-");
-    let tpl = if cfg.folder_name_pattern.trim().is_empty() {
-        "{ProjectName}_{Config}_v{Version}"
+    let folder_base = group_dir.as_deref().unwrap_or(&root_dir);
+    let folder_tpl = if cfg.folder_name_pattern.trim().is_empty() {
+        if cfg.organize_builds {
+            "{ProjectName}"
+        } else {
+            "{ProjectName}_{Config}_v{Version}"
+        }
     } else {
         cfg.folder_name_pattern.as_str()
     };
+    let rendered_folder = render_output_template(folder_tpl, cfg, ctx, now, None, None);
+    let mut folder_sub = sanitize_relative_subpath(&rendered_folder);
+    if folder_sub.as_os_str().is_empty() {
+        let fallback_name = sanitize_segment(ctx.project_name);
+        folder_sub.push(if fallback_name.is_empty() {
+            "UnrealBuild".to_string()
+        } else {
+            fallback_name
+        });
+    }
+    let output_dir = folder_base.join(folder_sub);
 
-    let folder = tpl
-        .replace("{ProjectName}", project_name)
-        .replace("{Config}", config_name)
-        .replace("{Platform}", platform)
-        .replace("{Version}", version)
-        .replace("{Build}", &build_number.to_string())
-        .replace("{Branch}", &safe_branch)
-        .replace("{ShortCommit}", short_commit)
-        .replace("{Date}", &date_str);
+    let zip_path = resolve_zip_path_with_now(cfg, ctx, &output_dir, group_dir.as_deref(), now);
 
-    root.join(sanitize_folder_name(&folder))
+    ResolvedOutputLayout {
+        root_dir,
+        group_dir,
+        output_dir,
+        zip_path,
+    }
 }
 
-pub fn resolve_zip_path(cfg: &OutputConfig, output_dir: &Path, version: &str) -> PathBuf {
+pub fn resolve_output_layout(
+    cfg: &OutputConfig,
+    ctx: &OutputRenderContext<'_>,
+) -> ResolvedOutputLayout {
+    resolve_output_layout_with_now(cfg, ctx, Local::now())
+}
+
+pub fn resolve_zip_path_with_now(
+    cfg: &OutputConfig,
+    ctx: &OutputRenderContext<'_>,
+    output_dir: &Path,
+    group_dir: Option<&Path>,
+    now: DateTime<Local>,
+) -> PathBuf {
     let folder_name = output_dir
         .file_name()
         .and_then(|s| s.to_str())
         .unwrap_or("UnrealBuild");
-    let zip_dir = if cfg.zip_output_dir.trim().is_empty() {
+    let group_name = group_dir
+        .and_then(|g| g.file_name())
+        .and_then(|s| s.to_str())
+        .unwrap_or(folder_name);
+
+    let zip_dir = if !cfg.zip_output_dir.trim().is_empty() {
+        PathBuf::from(cfg.zip_output_dir.trim())
+    } else if let Some(gd) = group_dir {
+        gd.to_path_buf()
+    } else {
         output_dir
             .parent()
             .unwrap_or(output_dir)
             .to_path_buf()
-    } else {
-        PathBuf::from(cfg.zip_output_dir.trim())
     };
+
     let tpl = if cfg.zip_name_pattern.trim().is_empty() {
         "{FolderName}.zip"
     } else {
         cfg.zip_name_pattern.as_str()
     };
-    let mut name = tpl
-        .replace("{FolderName}", folder_name)
-        .replace("{Version}", version);
-    if !name.to_lowercase().ends_with(".zip") {
-        name.push_str(".zip");
+    let rendered = render_output_template(
+        tpl,
+        cfg,
+        ctx,
+        now,
+        Some(folder_name),
+        Some(group_name),
+    );
+    let mut safe_name = sanitize_segment(&rendered);
+    if safe_name.is_empty() {
+        safe_name = sanitize_segment(folder_name);
+        if safe_name.is_empty() {
+            safe_name = "UnrealBuild".to_string();
+        }
     }
-    zip_dir.join(sanitize_folder_name(&name))
+    if !safe_name.to_lowercase().ends_with(".zip") {
+        safe_name.push_str(".zip");
+    }
+    zip_dir.join(safe_name)
+}
+
+pub fn resolve_zip_path_for_output(
+    cfg: &OutputConfig,
+    ctx: &OutputRenderContext<'_>,
+    output_dir: &Path,
+    group_dir: Option<&Path>,
+) -> PathBuf {
+    resolve_zip_path_with_now(cfg, ctx, output_dir, group_dir, Local::now())
 }
 
 pub fn dir_size_bytes(dir: &Path) -> u64 {
@@ -113,8 +363,41 @@ struct RetainedArtifact {
     zip_path: Option<PathBuf>,
 }
 
-fn remove_retained_artifact<F>(artifact: &RetainedArtifact, reason: &str, log: &mut F)
-where
+fn prune_empty_ancestor_dirs(start: Option<&Path>, stop_roots: &[PathBuf]) {
+    let stop_keys: HashSet<String> = stop_roots
+        .iter()
+        .map(|p| normalize_path_key(&p.to_string_lossy()))
+        .filter(|k| !k.is_empty())
+        .collect();
+    if stop_keys.is_empty() {
+        return;
+    }
+
+    let mut cur = start.map(Path::to_path_buf);
+    while let Some(dir) = cur {
+        let key = normalize_path_key(&dir.to_string_lossy());
+        if key.is_empty() || stop_keys.contains(&key) || dir.parent().is_none() {
+            break;
+        }
+        let is_inside_stop_root = stop_keys.iter().any(|root| {
+            key.starts_with(root) && key.as_bytes().get(root.len()) == Some(&b'\\')
+        });
+        if !is_inside_stop_root {
+            break;
+        }
+        if fs::remove_dir(&dir).is_err() {
+            break;
+        }
+        cur = dir.parent().map(Path::to_path_buf);
+    }
+}
+
+fn remove_retained_artifact<F>(
+    artifact: &RetainedArtifact,
+    reason: &str,
+    stop_roots: &[PathBuf],
+    log: &mut F,
+) where
     F: FnMut(&str, &str),
 {
     if artifact.output_dir.is_dir() {
@@ -135,6 +418,10 @@ where
             log("warn", &format!("Não foi possível remover ZIP antigo {}: {e}", zip.display()));
         }
     }
+    prune_empty_ancestor_dirs(artifact.output_dir.parent(), stop_roots);
+    if let Some(zip) = artifact.zip_path.as_ref() {
+        prune_empty_ancestor_dirs(zip.parent(), stop_roots);
+    }
 }
 
 pub fn enforce_retention_policy<F>(
@@ -147,6 +434,7 @@ pub fn enforce_retention_policy<F>(
     F: FnMut(&str, &str),
 {
     let cur_norm = normalize_path_key(&current_output.to_string_lossy());
+    let stop_roots = vec![resolve_root_dir(&cfg.output_root_dir)];
 
     let mut past_artifacts: Vec<RetainedArtifact> = Vec::new();
     let mut seen_keys = HashSet::new();
@@ -175,14 +463,14 @@ pub fn enforce_retention_policy<F>(
         OutputRetentionPolicy::KeepAll => {}
         OutputRetentionPolicy::ReplacePrevious => {
             for old in &past_artifacts {
-                remove_retained_artifact(old, "Substituir anterior", &mut log);
+                remove_retained_artifact(old, "Substituir anterior", &stop_roots, &mut log);
             }
         }
         OutputRetentionPolicy::KeepLastN => {
             let keep_previous = cfg.keep_last_count.saturating_sub(1);
             let reason = format!("Manter últimas {}", cfg.keep_last_count);
             for old in past_artifacts.iter().skip(keep_previous) {
-                remove_retained_artifact(old, &reason, &mut log);
+                remove_retained_artifact(old, &reason, &stop_roots, &mut log);
             }
         }
     }
@@ -231,9 +519,13 @@ where
 
     let mut buf = vec![0u8; 256 * 1024];
     let mut file_count = 0usize;
+    let zip_norm = normalize_path_key(&zip_path.to_string_lossy());
 
     for entry in WalkDir::new(source_dir).into_iter().flatten() {
         let path = entry.path();
+        if normalize_path_key(&path.to_string_lossy()) == zip_norm {
+            continue;
+        }
         let rel = match path.strip_prefix(source_dir) {
             Ok(r) => r,
             Err(_) => continue,
@@ -329,13 +621,7 @@ pub fn get_volume_space(_root_path: &Path) -> (u64, u64) {
 }
 
 pub fn collect_disk_volume_info(root_path: &str, history: &[BuildHistoryEntry]) -> DiskVolumeInfo {
-    let root = if root_path.trim().is_empty() {
-        std::env::var("USERPROFILE")
-            .map(|p| PathBuf::from(p).join("UnrealSteamBuilds"))
-            .unwrap_or_else(|_| PathBuf::from("C:\\UnrealSteamBuilds"))
-    } else {
-        PathBuf::from(root_path.trim())
-    };
+    let root = resolve_root_dir(root_path);
     let (free_bytes, total_bytes) = get_volume_space(&root);
     let mut seen_paths = HashSet::new();
     let mut items = Vec::new();
@@ -346,10 +632,7 @@ pub fn collect_disk_volume_info(root_path: &str, history: &[BuildHistoryEntry]) 
         if out_trimmed.is_empty() {
             continue;
         }
-        let norm = out_trimmed
-            .replace('/', "\\")
-            .trim_end_matches('\\')
-            .to_lowercase();
+        let norm = normalize_path_key(out_trimmed);
         if !seen_paths.insert(norm) {
             continue;
         }
@@ -379,10 +662,16 @@ pub fn collect_disk_volume_info(root_path: &str, history: &[BuildHistoryEntry]) 
         }
         tracked_builds_bytes = tracked_builds_bytes.saturating_add(size);
         let folder_label = p
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or(&entry.version)
-            .to_string();
+            .strip_prefix(&root)
+            .ok()
+            .filter(|rel| !rel.as_os_str().is_empty())
+            .map(|rel| rel.to_string_lossy().to_string())
+            .unwrap_or_else(|| {
+                p.file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or(&entry.version)
+                    .to_string()
+            });
         items.push(StoredBuildFolderInfo {
             history_id: entry.id.clone(),
             project_name: entry.project_name.clone(),
@@ -410,6 +699,7 @@ pub fn collect_disk_volume_info(root_path: &str, history: &[BuildHistoryEntry]) 
 pub fn delete_artifacts_for_entries(
     history: &mut Vec<BuildHistoryEntry>,
     ids: &[String],
+    stop_roots: &[PathBuf],
 ) -> ArtifactCleanupResult {
     let target_ids: HashSet<&str> = ids.iter().map(|s| s.as_str()).collect();
     let mut deleted_count = 0usize;
@@ -428,9 +718,9 @@ pub fn delete_artifacts_for_entries(
             continue;
         }
         let mut removed_any = false;
-        let out = entry.output_path.trim();
+        let out = entry.output_path.trim().to_string();
         if !out.is_empty() {
-            let p = Path::new(out);
+            let p = Path::new(&out);
             if p.exists() {
                 let sz = if entry.output_size_bytes > 0 {
                     entry.output_size_bytes
@@ -442,6 +732,7 @@ pub fn delete_artifacts_for_entries(
                         freed_bytes = freed_bytes.saturating_add(sz);
                         entry.output_size_bytes = 0;
                         removed_any = true;
+                        prune_empty_ancestor_dirs(p.parent(), stop_roots);
                     }
                     Err(e) => errors.push(format!("Erro removendo {}: {e}", p.display())),
                 }
@@ -456,6 +747,7 @@ pub fn delete_artifacts_for_entries(
                         freed_bytes = freed_bytes.saturating_add(sz);
                         entry.zip_path = None;
                         removed_any = true;
+                        prune_empty_ancestor_dirs(zp_path.parent(), stop_roots);
                     }
                     Err(e) => {
                         errors.push(format!("Erro removendo ZIP {}: {e}", zp_path.display()))
@@ -472,5 +764,196 @@ pub fn delete_artifacts_for_entries(
         deleted_count,
         freed_bytes,
         errors,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{BuildStatus, BuildTrigger};
+    use chrono::TimeZone;
+    use uuid::Uuid;
+
+    fn sample_output_config(root: &Path) -> OutputConfig {
+        OutputConfig {
+            output_root_dir: root.to_string_lossy().to_string(),
+            folder_name_pattern: "{ProjectName}_{Config}_v{Version}".to_string(),
+            retention_policy: OutputRetentionPolicy::KeepLastN,
+            keep_last_count: 1,
+            create_zip: true,
+            zip_name_pattern: "{FolderName}.zip".to_string(),
+            zip_output_dir: String::new(),
+            organize_builds: false,
+            organization_pattern: "{Date}-{Platform}-v{Version}".to_string(),
+            date_format: OutputDateFormat::DdMmYyyy,
+            platform_format: OutputPlatformFormat::Friendly,
+        }
+    }
+
+    fn sample_context() -> OutputRenderContext<'static> {
+        OutputRenderContext {
+            project_name: "MyGame",
+            config_name: "Development",
+            platform: "Win64",
+            version: "1.0.11-dev",
+            build_number: 42,
+            branch: "feature/ui",
+            short_commit: "abc1234",
+        }
+    }
+
+    fn fixed_now() -> DateTime<Local> {
+        Local.with_ymd_and_hms(2026, 12, 7, 14, 5, 0).unwrap()
+    }
+
+    #[test]
+    fn organized_layout_places_project_folder_and_zip_inside_release_folder() {
+        let root = PathBuf::from("C:\\Builds");
+        let mut cfg = sample_output_config(&root);
+        cfg.organize_builds = true;
+        cfg.folder_name_pattern = "{ProjectName}".to_string();
+
+        let layout = resolve_output_layout_with_now(&cfg, &sample_context(), fixed_now());
+        assert_eq!(
+            layout.group_dir.as_deref(),
+            Some(Path::new("C:\\Builds\\07-12-2026-PC-v1.0.11-dev"))
+        );
+        assert_eq!(
+            layout.output_dir,
+            Path::new("C:\\Builds\\07-12-2026-PC-v1.0.11-dev\\MyGame")
+        );
+        assert_eq!(
+            layout.zip_path,
+            Path::new("C:\\Builds\\07-12-2026-PC-v1.0.11-dev\\MyGame.zip")
+        );
+    }
+
+    #[test]
+    fn unorganized_layout_preserves_flat_structure() {
+        let root = PathBuf::from("C:\\Builds");
+        let mut cfg = sample_output_config(&root);
+        cfg.organize_builds = false;
+        cfg.platform_format = OutputPlatformFormat::Unreal;
+
+        let layout = resolve_output_layout_with_now(&cfg, &sample_context(), fixed_now());
+        assert!(layout.group_dir.is_none());
+        assert_eq!(
+            layout.output_dir,
+            Path::new("C:\\Builds\\MyGame_Development_v1.0.11-dev")
+        );
+        assert_eq!(
+            layout.zip_path,
+            Path::new("C:\\Builds\\MyGame_Development_v1.0.11-dev.zip")
+        );
+    }
+
+    #[test]
+    fn tokens_support_custom_combinations_nested_slashes_and_sanitization() {
+        let root = PathBuf::from("C:\\Builds");
+        let mut cfg = sample_output_config(&root);
+        cfg.organize_builds = true;
+        cfg.organization_pattern = "{Date}/{Platform}/{Version}-b{Build}/../escape".to_string();
+        cfg.folder_name_pattern = "{Date}{Platform}{Version}{Build}".to_string();
+        cfg.zip_name_pattern = "{GroupName}-{ProjectName}.zip".to_string();
+        cfg.date_format = OutputDateFormat::YyyyMmDd;
+        cfg.platform_format = OutputPlatformFormat::OsName;
+
+        let layout = resolve_output_layout_with_now(&cfg, &sample_context(), fixed_now());
+        assert_eq!(
+            layout.group_dir.as_deref(),
+            Some(Path::new("C:\\Builds\\2026-12-07\\Windows\\1.0.11-dev-b42\\escape"))
+        );
+        assert_eq!(
+            layout.output_dir,
+            Path::new(
+                "C:\\Builds\\2026-12-07\\Windows\\1.0.11-dev-b42\\escape\\2026-12-07Windows1.0.11-dev42"
+            )
+        );
+        assert_eq!(
+            layout.zip_path,
+            Path::new(
+                "C:\\Builds\\2026-12-07\\Windows\\1.0.11-dev-b42\\escape\\escape-MyGame.zip"
+            )
+        );
+    }
+
+    #[test]
+    fn legacy_output_config_json_deserializes_with_safe_defaults() {
+        let legacy_json = r#"{
+            "outputRootDir": "D:\\Builds",
+            "folderNamePattern": "{ProjectName}_{Config}_v{Version}",
+            "retentionPolicy": "keep_last_n",
+            "keepLastCount": 3,
+            "createZip": true,
+            "zipNamePattern": "{FolderName}.zip",
+            "zipOutputDir": ""
+        }"#;
+        let parsed: OutputConfig = serde_json::from_str(legacy_json).unwrap();
+        assert!(!parsed.organize_builds);
+        assert_eq!(parsed.organization_pattern, "{Date}-{Platform}-v{Version}");
+        assert_eq!(parsed.date_format, OutputDateFormat::DdMmYyyy);
+        assert_eq!(parsed.platform_format, OutputPlatformFormat::Unreal);
+    }
+
+    #[test]
+    fn retention_and_cleanup_prune_empty_organized_folders_only() {
+        let root = std::env::temp_dir().join(format!("ubs_org_clean_{}", Uuid::new_v4()));
+        let old_group = root.join("07-12-2026-PC-v1.0.11-dev");
+        let old_build = old_group.join("MyGame");
+        let old_zip = old_group.join("MyGame.zip");
+        let cur_group = root.join("07-12-2026-PC-v1.0.12-dev");
+        let cur_build = cur_group.join("MyGame");
+        fs::create_dir_all(&old_build).unwrap();
+        fs::write(old_build.join("Game.exe"), b"old").unwrap();
+        fs::write(&old_zip, b"zip").unwrap();
+        fs::create_dir_all(&cur_build).unwrap();
+        fs::write(cur_build.join("Game.exe"), b"new").unwrap();
+
+        let mut cfg = sample_output_config(&root);
+        cfg.organize_builds = true;
+        cfg.retention_policy = OutputRetentionPolicy::ReplacePrevious;
+
+        let history = vec![BuildHistoryEntry {
+            id: "h1".to_string(),
+            profile_id: "p1".to_string(),
+            profile_name: "Dev".to_string(),
+            project_name: "MyGame".to_string(),
+            started_at: "2026-12-07T10:00:00Z".to_string(),
+            finished_at: "2026-12-07T10:05:00Z".to_string(),
+            duration_secs: 300.0,
+            author: "Spike".to_string(),
+            git_branch: "main".to_string(),
+            git_commit: "abc".to_string(),
+            git_commit_subject: String::new(),
+            version: "1.0.11-dev".to_string(),
+            build_number: 11,
+            engine_version: "5.5".to_string(),
+            platform: "Win64".to_string(),
+            configuration: "Development".to_string(),
+            output_path: old_build.to_string_lossy().to_string(),
+            zip_path: Some(old_zip.to_string_lossy().to_string()),
+            output_size_bytes: 3,
+            steam_uploaded: false,
+            steam_app_id: None,
+            steam_build_id: None,
+            steam_branch: None,
+            steam_preview: false,
+            stages_executed: Vec::new(),
+            status: BuildStatus::Success,
+            error_message: None,
+            log_file_path: String::new(),
+            pinned: false,
+            maps_used: Vec::new(),
+            trigger: BuildTrigger::default(),
+        }];
+
+        enforce_retention_policy(&cfg, &cur_build, "p1", &history, |_, _| {});
+        assert!(!old_build.exists());
+        assert!(!old_zip.exists());
+        assert!(!old_group.exists());
+        assert!(cur_build.exists());
+        assert!(root.exists());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

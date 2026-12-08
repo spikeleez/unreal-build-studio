@@ -1,6 +1,7 @@
 use crate::build_queue::BuildQueue;
 use crate::models::{
-    BuildQueueSnapshot, BuildTrigger, EnqueueBuildRequest, QueueMoveDirection,
+    BuildProfile, BuildQueueSnapshot, BuildTrigger, EnqueueBuildRequest, GitTargetMode,
+    QueueMoveDirection, ScheduleBuildOverrides,
 };
 use crate::run_launcher::{launch_pipeline, LaunchError, PipelineLaunchRequest, RunOutcome};
 use crate::storage;
@@ -73,14 +74,17 @@ pub fn enqueue_builds(
     let added = with_queue(app, |queue| {
         let mut added = 0usize;
         for (request, profile_name) in &resolved {
-            if skip_duplicates && queue.has_pending(&request.profile_id, &request.mode) {
+            if skip_duplicates
+                && queue.has_pending_matching(&request.profile_id, &request.mode, &request.overrides)
+            {
                 continue;
             }
-            queue.enqueue(
+            queue.enqueue_with_overrides(
                 &request.profile_id,
                 profile_name,
                 request.mode.clone(),
                 trigger.clone(),
+                request.overrides.clone(),
             );
             added += 1;
         }
@@ -93,6 +97,36 @@ pub fn enqueue_builds(
     Ok(added)
 }
 
+pub fn apply_schedule_overrides(profile: &mut BuildProfile, overrides: &ScheduleBuildOverrides) {
+    if let Some(branch) = overrides
+        .branch
+        .as_deref()
+        .map(str::trim)
+        .filter(|b| !b.is_empty())
+    {
+        profile.git_config.enabled_in_pipeline = true;
+        profile.git_config.target_mode = GitTargetMode::Branch;
+        profile.git_config.target_branch = branch.to_string();
+        profile.git_config.target_commit = None;
+    }
+    if let Some(config) = &overrides.configuration {
+        profile.unreal_config.configuration = config.clone();
+    }
+    if let Some(clean) = overrides.clean_build {
+        profile.unreal_config.clean = clean;
+        profile.unreal_config.incremental_cook = !clean;
+    }
+    if let Some(create_zip) = overrides.create_zip {
+        profile.output_config.create_zip = create_zip;
+    }
+    if let Some(steam_branch) = &overrides.steam_live_branch {
+        profile.steam_config.set_live_branch = steam_branch.trim().to_string();
+    }
+    if let Some(preview_only) = overrides.steam_preview_only {
+        profile.steam_config.preview_only = preview_only;
+    }
+}
+
 /// Starts the next queued build when no pipeline is running. Blocking: call from a worker thread.
 pub fn dispatch_next(app: &AppHandle) {
     loop {
@@ -103,7 +137,8 @@ pub fn dispatch_next(app: &AppHandle) {
         let data_dir = app.state::<BuildQueueState>().data_dir.clone();
         let launch = storage::get_profile(&data_dir, &item.profile_id)
             .map_err(LaunchError::Failed)
-            .and_then(|profile| {
+            .and_then(|mut profile| {
+                apply_schedule_overrides(&mut profile, &item.overrides);
                 launch_pipeline(
                     app,
                     PipelineLaunchRequest {
@@ -212,4 +247,70 @@ pub fn set_build_queue_stop_on_failure(
 ) -> Result<BuildQueueSnapshot, String> {
     with_queue(&app, |queue| queue.set_stop_on_failure(stop_on_failure))?;
     current_snapshot(&app)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{BuildConfiguration, PipelineActionMode};
+
+    #[test]
+    fn schedule_overrides_apply_without_losing_branch_and_deduplicate_per_override() {
+        let mut profile = storage::create_blank_profile("Egg Smash", "D:\\Builds");
+        profile.git_config.enabled_in_pipeline = false;
+        profile.git_config.target_mode = GitTargetMode::Commit;
+        profile.git_config.target_commit = Some("deadbeef".to_string());
+        profile.unreal_config.configuration = BuildConfiguration::Development;
+        profile.unreal_config.clean = false;
+        profile.unreal_config.incremental_cook = true;
+        profile.output_config.create_zip = false;
+        profile.steam_config.set_live_branch = "beta".to_string();
+        profile.steam_config.preview_only = false;
+
+        let ov_release = ScheduleBuildOverrides {
+            branch: Some("release".to_string()),
+            configuration: Some(BuildConfiguration::Shipping),
+            clean_build: Some(true),
+            create_zip: Some(true),
+            steam_live_branch: Some("nightly".to_string()),
+            steam_preview_only: Some(true),
+            only_if_new_commits: true,
+        };
+
+        apply_schedule_overrides(&mut profile, &ov_release);
+        assert!(profile.git_config.enabled_in_pipeline);
+        assert_eq!(profile.git_config.target_mode, GitTargetMode::Branch);
+        assert_eq!(profile.git_config.target_branch, "release");
+        assert!(profile.git_config.target_commit.is_none());
+        assert_eq!(profile.unreal_config.configuration, BuildConfiguration::Shipping);
+        assert!(profile.unreal_config.clean);
+        assert!(!profile.unreal_config.incremental_cook);
+        assert!(profile.output_config.create_zip);
+        assert_eq!(profile.steam_config.set_live_branch, "nightly");
+        assert!(profile.steam_config.preview_only);
+
+        let mut queue = BuildQueue::default();
+        queue.enqueue_with_overrides(
+            &profile.id,
+            &profile.name,
+            PipelineActionMode::FullPipeline,
+            BuildTrigger::manual(),
+            ov_release.clone(),
+        );
+        assert!(queue.has_pending_matching(
+            &profile.id,
+            &PipelineActionMode::FullPipeline,
+            &ov_release
+        ));
+
+        let ov_dev = ScheduleBuildOverrides {
+            branch: Some("develop".to_string()),
+            ..Default::default()
+        };
+        assert!(!queue.has_pending_matching(
+            &profile.id,
+            &PipelineActionMode::FullPipeline,
+            &ov_dev
+        ));
+    }
 }

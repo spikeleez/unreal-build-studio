@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, Check, Plus, SunMoon, X } from "lucide-react";
@@ -68,7 +69,7 @@ export const ForgeCard: React.FC<{
   highlighted?: boolean;
 }> = ({ children, className = "", highlighted = false }) => (
   <div
-    className={`rounded-[12px] border border-solid p-[24px] transition-colors ${
+    className={`min-w-0 rounded-[12px] border border-solid p-[24px] transition-colors ${
       highlighted
         ? "forge-card-highlighted"
         : "bg-[var(--fill-primary)] border-[var(--divider)]"
@@ -80,11 +81,40 @@ export const ForgeCard: React.FC<{
 
 export type BadgeTone = "accent" | "green" | "yellow" | "red" | "cyan" | "neutral";
 
+function renderBadgeChildren(children: React.ReactNode): React.ReactNode {
+  const nodes = React.Children.toArray(children);
+  if (!nodes.some((node) => React.isValidElement(node))) {
+    return <span className="truncate min-w-0">{children}</span>;
+  }
+  const result: React.ReactNode[] = [];
+  let textBuffer: (string | number)[] = [];
+  const flushText = (key: string) => {
+    if (textBuffer.length === 0) return;
+    result.push(
+      <span key={key} className="truncate min-w-0">
+        {textBuffer}
+      </span>
+    );
+    textBuffer = [];
+  };
+  nodes.forEach((node, index) => {
+    if (typeof node === "string" || typeof node === "number") {
+      textBuffer.push(node);
+    } else {
+      flushText(`txt-${index}`);
+      result.push(node);
+    }
+  });
+  flushText("txt-end");
+  return result;
+}
+
 export const ForgeStatusBadge: React.FC<{
   children: React.ReactNode;
   tone?: BadgeTone;
   className?: string;
-}> = ({ children, tone = "accent", className = "" }) => {
+  title?: string;
+}> = ({ children, tone = "accent", className = "", title }) => {
   const styles: Record<BadgeTone, string> = {
     accent: "forge-badge-accent",
     green: "bg-[var(--tint-green)] text-[var(--green)] border border-[var(--green)]/20",
@@ -94,11 +124,13 @@ export const ForgeStatusBadge: React.FC<{
     neutral:
       "bg-[var(--fill-tertiary)] border border-[var(--divider)] text-[var(--label-secondary)]",
   };
+  const resolvedTitle = title ?? (typeof children === "string" ? children : undefined);
   return (
     <span
-      className={`inline-flex items-center gap-[6px] rounded-[8px] px-[10px] py-[4px] text-[12px] leading-[15px] font-medium whitespace-nowrap ${styles[tone]} ${className}`}
+      title={resolvedTitle}
+      className={`inline-flex items-center gap-[6px] max-w-full min-w-0 overflow-hidden rounded-[8px] px-[10px] py-[4px] text-[12px] leading-[15px] font-medium whitespace-nowrap ${styles[tone]} ${className}`}
     >
-      {children}
+      {renderBadgeChildren(children)}
     </span>
   );
 };
@@ -169,13 +201,13 @@ export const ForgeFieldLabel: React.FC<{
   children: React.ReactNode;
   className?: string;
 }> = ({ label, hint, children, className = "" }) => (
-  <div className={`flex flex-col gap-[8px] w-full ${className}`}>
+  <div className={`flex flex-col gap-[8px] w-full min-w-0 ${className}`}>
     <label className="text-[12px] leading-[15px] font-semibold text-[var(--label-secondary)]">
       {label}
     </label>
     {children}
     {hint && (
-      <p className="text-[11px] leading-[14px] font-normal text-[var(--label-secondary)] m-0">
+      <p className="text-[11px] leading-[14px] font-normal text-[var(--label-secondary)] m-0 break-words [overflow-wrap:anywhere]">
         {hint}
       </p>
     )}
@@ -368,11 +400,13 @@ export const ForgeKeyValue: React.FC<{
   value: React.ReactNode;
   valueClassName?: string;
 }> = ({ label, value, valueClassName = "text-[var(--label-primary)]" }) => (
-  <div className="flex items-start justify-between gap-[14px] w-full py-[2px]">
+  <div className="flex items-start justify-between gap-[14px] w-full min-w-0 py-[2px]">
     <span className="text-[12px] leading-[15px] text-[var(--label-secondary)] font-normal shrink-0">
       {label}
     </span>
-    <span className={`text-[13px] leading-[16px] font-semibold text-right break-all ${valueClassName}`}>
+    <span
+      className={`min-w-0 text-[13px] leading-[16px] font-semibold text-right break-words [overflow-wrap:anywhere] ${valueClassName}`}
+    >
       {value}
     </span>
   </div>
@@ -1019,9 +1053,9 @@ export const ForgePageHeader: React.FC<{
   title: string;
   subtitle: string;
 }> = ({ breadcrumb, rightMeta, title, subtitle }) => (
-  <div className="flex flex-col gap-[6px] pt-[26px] pb-[22px] px-[40px] shrink-0">
-    <div className="flex items-start justify-between gap-[16px] text-[12px] leading-[15px] text-[var(--label-secondary)]">
-      <span className="uppercase whitespace-pre truncate">{breadcrumb}</span>
+  <div className="flex flex-col gap-[6px] pt-[26px] pb-[22px] px-[40px] shrink-0 min-w-0">
+    <div className="flex items-start justify-between gap-[16px] min-w-0 text-[12px] leading-[15px] text-[var(--label-secondary)]">
+      <span className="uppercase whitespace-pre truncate min-w-0 flex-1">{breadcrumb}</span>
       <span className="whitespace-pre shrink-0">{rightMeta}</span>
     </div>
     <h1 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)] m-0">
@@ -1037,8 +1071,8 @@ export const ForgeFooterBar: React.FC<{
   leftMeta: string;
   children: React.ReactNode;
 }> = ({ leftMeta, children }) => (
-  <footer className="h-[76px] w-full shrink-0 bg-[var(--fill-tertiary)] border-t border-[var(--divider)] px-[40px] flex items-center justify-between gap-[16px]">
-    <span className="text-[12px] leading-[15px] uppercase text-[var(--label-secondary)] whitespace-pre truncate">
+  <footer className="h-[76px] w-full shrink-0 min-w-0 bg-[var(--fill-tertiary)] border-t border-[var(--divider)] px-[40px] flex items-center justify-between gap-[16px]">
+    <span className="text-[12px] leading-[15px] uppercase text-[var(--label-secondary)] whitespace-pre truncate min-w-0 flex-1">
       {leftMeta}
     </span>
     <div className="flex items-center gap-[12px] shrink-0">{children}</div>
@@ -1050,30 +1084,37 @@ export const ForgeModal: React.FC<{
   onClose: () => void;
   children: React.ReactNode;
   maxWidth?: string;
-}> = ({ open, onClose, children, maxWidth = "max-w-[560px]" }) => (
-  <AnimatePresence>
-    {open && (
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.18, ease: PREMIUM_EASE }}
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-[24px]"
-        style={{ backdropFilter: "blur(6px)" }}
-        onMouseDown={(e) => {
-          if (e.target === e.currentTarget) onClose();
-        }}
-      >
+}> = ({ open, onClose, children, maxWidth = "max-w-[560px]" }) => {
+  const content = (
+    <AnimatePresence>
+      {open && (
         <motion.div
-          initial={{ opacity: 0, scale: 0.96, y: 10 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.97, y: 6 }}
-          transition={MODAL_SPRING}
-          className={`w-full ${maxWidth} rounded-[16px] border border-[var(--divider)] forge-ambient-window p-[30px] shadow-[var(--shadow-popover)] flex flex-col gap-[18px]`}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.18, ease: PREMIUM_EASE }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-[24px]"
+          style={{ backdropFilter: "blur(6px)" }}
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) onClose();
+          }}
         >
-          {children}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 6 }}
+            transition={MODAL_SPRING}
+            className={`w-full ${maxWidth} max-h-[calc(100vh-48px)] overflow-y-auto overscroll-contain rounded-[16px] border border-[var(--divider)] forge-ambient-window p-[30px] shadow-[var(--shadow-popover)] flex flex-col gap-[18px]`}
+          >
+            {children}
+          </motion.div>
         </motion.div>
-      </motion.div>
-    )}
-  </AnimatePresence>
-);
+      )}
+    </AnimatePresence>
+  );
+
+  if (typeof document === "undefined") {
+    return content;
+  }
+  return createPortal(content, document.body);
+};

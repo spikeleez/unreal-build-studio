@@ -270,7 +270,7 @@ export const UnrealView: React.FC<{
             </div>
 
             {uc.buildServerAlso && (
-              <div className="grid grid-cols-3 gap-[8px] pt-[4px]">
+              <div className="grid grid-cols-1 xl:grid-cols-3 gap-[8px] pt-[4px]">
                 <ForgeFieldLabel label={t("Plataforma Server", "Server platform")}>
                   <ForgeSelect
                     value={uc.serverPlatform}
@@ -764,7 +764,7 @@ export const MapsPickerView: React.FC<{
         </div>
 
         <ForgeCard className="px-[16px] py-[6px]">
-          <div className="grid grid-cols-[80px_180px_1fr_160px] gap-[12px] py-[10px] border-b border-[var(--divider)] text-[10px] leading-[13px] text-[var(--label-secondary)] uppercase">
+          <div className="grid grid-cols-[64px_minmax(120px,1fr)_minmax(140px,1.4fr)_minmax(115px,auto)] gap-[12px] py-[10px] border-b border-[var(--divider)] text-[10px] leading-[13px] text-[var(--label-secondary)] uppercase">
             <span>{t("INCLUIR", "INCLUDE")}</span>
             <span>{t("MAPA", "MAP")}</span>
             <span>{t("CAMINHO NO PROJETO", "PROJECT PATH")}</span>
@@ -790,7 +790,7 @@ export const MapsPickerView: React.FC<{
                 <div
                   key={m.packagePath}
                   onClick={() => toggleMap(m.packagePath)}
-                  className="grid grid-cols-[80px_180px_1fr_160px] gap-[12px] items-center py-[11px] text-[12px] cursor-pointer hover:bg-[var(--fill-tertiary)] -mx-[8px] px-[8px] rounded-[6px] transition-colors"
+                  className="grid grid-cols-[64px_minmax(120px,1fr)_minmax(140px,1.4fr)_minmax(115px,auto)] gap-[12px] items-center py-[11px] text-[12px] cursor-pointer hover:bg-[var(--fill-tertiary)] -mx-[8px] px-[8px] rounded-[6px] transition-colors"
                 >
                   <ForgeCheckbox checked={checked} onChange={() => toggleMap(m.packagePath)} />
                   <span className="font-medium text-[var(--label-primary)] truncate">

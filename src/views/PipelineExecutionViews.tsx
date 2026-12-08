@@ -51,7 +51,9 @@ export const ReviewView: React.FC<{
   gitStatus: GitRepoStatus | null;
   sdkInfo: SteamSdkInfo | null;
   diskInfo: DiskVolumeInfo | null;
+  previewGroupDir: string | null;
   previewOutDir: string;
+  previewZipPath: string;
   existingUploadDir: string | null;
   history: BuildHistoryEntry[];
   onPickExistingUploadDir: () => void;
@@ -66,7 +68,9 @@ export const ReviewView: React.FC<{
   gitStatus,
   sdkInfo,
   diskInfo,
+  previewGroupDir,
   previewOutDir,
+  previewZipPath,
   existingUploadDir,
   history,
   onPickExistingUploadDir,
@@ -302,15 +306,25 @@ export const ReviewView: React.FC<{
             </h2>
             {scope !== "upload" && (
               <>
+                {profile.outputConfig.organizeBuilds && previewGroupDir && (
+                  <ForgeKeyValue
+                    label={t("Pasta organizadora", "Organization folder")}
+                    value={previewGroupDir}
+                  />
+                )}
                 <ForgeKeyValue
-                  label={t("Pasta de destino", "Destination folder")}
+                  label={
+                    profile.outputConfig.organizeBuilds
+                      ? t("Pasta do projeto", "Project folder")
+                      : t("Pasta de destino", "Destination folder")
+                  }
                   value={previewOutDir || "—"}
                 />
                 <ForgeKeyValue
                   label={t("ZIP adicional", "Additional ZIP")}
                   value={
                     profile.outputConfig.createZip
-                      ? t("Sim · Preservar pasta", "Yes · Preserve folder")
+                      ? previewZipPath || t("Sim · Preservar pasta", "Yes · Preserve folder")
                       : t("Desativado", "Disabled")
                   }
                 />
@@ -570,7 +584,7 @@ export const ExecutionLogsView: React.FC<{
 
       <div className="flex-1 min-h-0 overflow-hidden px-[40px] pb-[20px] flex flex-col gap-[14px]">
         {hasSteamGuardPrompt && (
-          <ForgeCallout tone="yellow" className="flex items-center justify-between">
+          <ForgeCallout tone="yellow" className="flex flex-wrap items-center justify-between gap-[12px]">
             <span>
               {t(
                 "O SteamCMD está aguardando autenticação Steam Guard para prosseguir com o upload.",
@@ -585,8 +599,8 @@ export const ExecutionLogsView: React.FC<{
 
         {/* Progress Card */}
         <ForgeCard className="flex flex-col gap-[10px] shrink-0">
-          <div className="flex items-start justify-between gap-[12px]">
-            <div className="flex flex-col gap-[4px]">
+          <div className="flex flex-wrap items-start justify-between gap-[12px]">
+            <div className="flex flex-col gap-[4px] min-w-0 flex-1">
               <h2 className="text-[17px] leading-[22px] text-[var(--label-primary)]">
                 {profile.name} &nbsp;/&nbsp; {versionStr} &nbsp;/&nbsp; #
                 {profile.versionConfig.buildNumber}
@@ -646,7 +660,7 @@ export const ExecutionLogsView: React.FC<{
             })}
           </div>
 
-          <div className="grid grid-cols-2 gap-[12px]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px]">
             <ForgeKeyValue
               label={t("Tempo decorrido", "Elapsed time")}
               value={formatDurationSecs(elapsedSecs)}
@@ -669,7 +683,7 @@ export const ExecutionLogsView: React.FC<{
               <ForgeSelect
                 value={levelFilter}
                 onChange={(e) => setLevelFilter(e.target.value)}
-                className="!h-[28px] !text-[11px] !w-[140px]"
+                className="!h-[28px] !text-[11px] !w-[140px] max-w-full"
               >
                 <option value="all">{t("Todos os níveis", "All levels")}</option>
                 <option value="error">{t("Somente erros", "Errors only")}</option>
@@ -684,7 +698,7 @@ export const ExecutionLogsView: React.FC<{
                 value={search}
                 onChange={setSearch}
                 placeholder={t("Filtrar logs…", "Filter logs…")}
-                className="!h-[28px] !w-[180px]"
+                className="!h-[28px] !w-[180px] max-w-full"
               />
 
               <ForgeButton
@@ -786,7 +800,7 @@ export const CancelledView: React.FC<{
           <span className="text-[11px] font-semibold text-[var(--yellow)] uppercase">
             {t("CANCELADA PELO USUÁRIO", "CANCELLED BY USER")}
           </span>
-          <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
+          <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)] break-words [overflow-wrap:anywhere]">
             Build #{lastCancelledEntry?.buildNumber || profile.versionConfig.buildNumber} ·{" "}
             {t("Encerrada", "Stopped")}{" "}
             {lastCancelledEntry
@@ -924,7 +938,7 @@ export const FailureResumeView: React.FC<{
               {t("FALHA NA EXECUÇÃO", "EXECUTION FAILED")}
             </ForgeStatusBadge>
           </div>
-          <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)]">
+          <h2 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)] break-words [overflow-wrap:anywhere]">
             {errorMessage ||
               t(
                 "A execução encontrou um erro e foi interrompida.",

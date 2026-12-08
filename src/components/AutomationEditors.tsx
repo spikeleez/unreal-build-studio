@@ -127,7 +127,7 @@ const EnvironmentRow: React.FC<{
 }> = ({ variable, onChange, onRemove }) => {
   const { t } = useI18n();
   return (
-    <div className="grid grid-cols-[minmax(0,200px)_1fr_auto_auto] items-center gap-[10px]">
+    <div className="grid grid-cols-1 md:grid-cols-[minmax(0,170px)_minmax(0,1fr)_auto_auto] items-center gap-[10px]">
       <ForgeTextField
         value={variable.key}
         placeholder="NOME"
@@ -228,7 +228,7 @@ export const AutomationSettingsCard: React.FC<{
         )}
         <p className="text-[11px] leading-[15px] text-[var(--label-secondary)]">
           {t("Variáveis disponíveis nos hooks: ", "Variables available to hooks: ")}
-          <span className="font-mono">{HOOK_VARIABLES}</span>
+          <span className="font-mono break-all">{HOOK_VARIABLES}</span>
         </p>
       </div>
 

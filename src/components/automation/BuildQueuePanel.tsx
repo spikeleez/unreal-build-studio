@@ -18,6 +18,7 @@ import {
   pipelineModeLabel,
   QUEUEABLE_MODES,
   queuePausedReasonLabel,
+  scheduleOverridesBadges,
 } from "../../utils/automationLabels";
 import { ProfileMultiSelect } from "./ProfileMultiSelect";
 
@@ -161,6 +162,7 @@ export const BuildQueuePanel: React.FC<{
         <ol className="flex flex-col gap-[8px] m-0 p-0 list-none">
           {queue.items.map((item, index) => {
             const running = item.status === "running";
+            const itemBadges = scheduleOverridesBadges(item.overrides, t);
             return (
               <li
                 key={item.id}
@@ -178,7 +180,9 @@ export const BuildQueuePanel: React.FC<{
                     {item.profileName}
                   </span>
                   <span className="text-[11px] leading-[14px] text-[var(--label-secondary)] truncate">
-                    {pipelineModeLabel(item.mode, t)} · {buildTriggerLabel(item.trigger, t)} ·{" "}
+                    {pipelineModeLabel(item.mode, t)}
+                    {itemBadges.length > 0 ? ` · ${itemBadges.join(" · ")}` : ""} ·{" "}
+                    {buildTriggerLabel(item.trigger, t)} ·{" "}
                     {formatRelativePtBr(item.enqueuedAt, lang)}
                   </span>
                 </div>

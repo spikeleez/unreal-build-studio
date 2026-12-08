@@ -271,7 +271,7 @@ export const CloseAppModal: React.FC<{
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.97, y: 6 }}
           transition={MODAL_SPRING}
-          className="w-full max-w-[576px]"
+          className="w-full max-w-[576px] max-h-[calc(100vh-48px)] overflow-y-auto overscroll-contain"
         >
           <CloseAppDialogCard onCancel={onCancel} onConfirm={onConfirm} />
         </motion.div>
@@ -413,7 +413,7 @@ export const ActiveTaskExitModal: React.FC<{
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.97, y: 6 }}
           transition={MODAL_SPRING}
-          className="w-full max-w-[576px]"
+          className="w-full max-w-[576px] max-h-[calc(100vh-48px)] overflow-y-auto overscroll-contain"
         >
           <ActiveTaskExitCard
             mode="exit"

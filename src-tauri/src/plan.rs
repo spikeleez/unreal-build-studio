@@ -12,7 +12,9 @@ impl PipelinePlan {
     pub fn for_mode(mode: &PipelineActionMode, profile: &BuildProfile) -> Self {
         let full = *mode == PipelineActionMode::FullPipeline;
         let run_git = match mode {
-            PipelineActionMode::FullPipeline => profile.git_config.enabled_in_pipeline,
+            PipelineActionMode::FullPipeline | PipelineActionMode::UnrealOnly => {
+                profile.git_config.enabled_in_pipeline
+            }
             PipelineActionMode::GitOnly => true,
             _ => false,
         };
@@ -21,7 +23,9 @@ impl PipelinePlan {
             PipelineActionMode::UnrealOnly => true,
             _ => false,
         };
-        let run_zip = (full && profile.output_config.create_zip && run_unreal)
+        let run_zip = ((full || *mode == PipelineActionMode::UnrealOnly)
+            && profile.output_config.create_zip
+            && run_unreal)
             || *mode == PipelineActionMode::ZipOnly;
         let run_steam = match mode {
             PipelineActionMode::FullPipeline => profile.steam_config.enabled_in_pipeline,

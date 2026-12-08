@@ -104,7 +104,7 @@ export const OnboardingView: React.FC<{
           </ForgeStatusBadge>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-[16px] items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px] gap-[16px] items-start">
           <ForgeCard className="flex flex-col gap-[14px]">
             <div>
               <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
@@ -405,7 +405,7 @@ export const OverviewView: React.FC<{
             </ForgeStatusBadge>
           </div>
 
-          <p className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
+          <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] break-words [overflow-wrap:anywhere]">
             {repoLabel} · {branch} @ {shortSha} &nbsp;·&nbsp; UE{" "}
             {activeEngine?.version || inspection?.engineAssociation || "—"} &nbsp;·&nbsp;{" "}
             {profile.unrealConfig.platform} {profile.unrealConfig.configuration} &nbsp;·&nbsp;{" "}

@@ -142,7 +142,7 @@ export const SteamView: React.FC<{
               </ForgeButton>
             </div>
 
-            <div className="grid grid-cols-2 gap-[10px]">
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-[10px]">
               <ForgeFieldLabel label={t("Conta de build (DPAPI local)", "Build account (local DPAPI)")}>
                 <ForgeTextField
                   value={userInput}
@@ -516,7 +516,7 @@ export const DepotsView: React.FC<{
         className="px-[40px] pb-[28px]"
         contentClassName="flex flex-col gap-[16px]"
       >
-        <div className="grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-[16px] items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)] gap-[16px] items-start">
           {/* Left card: Depots list */}
           <ForgeCard className="flex flex-col gap-[12px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
@@ -583,7 +583,7 @@ export const DepotsView: React.FC<{
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-[10px]">
+              <div className="grid grid-cols-1 xl:grid-cols-3 gap-[10px]">
                 <ForgeFieldLabel label={t("Nome / descrição", "Label / description")}>
                   <ForgeTextField
                     value={activeDepot.label}
@@ -653,7 +653,7 @@ export const DepotsView: React.FC<{
         {/* FileMapping & Exclusions Table */}
         {activeDepot && (
           <ForgeCard className="px-[16px] py-[10px] flex flex-col gap-[8px]">
-            <div className="grid grid-cols-[1fr_1fr_100px_110px_80px] gap-[12px] py-[8px] border-b border-[var(--divider)] text-[10px] text-[var(--label-secondary)] uppercase">
+            <div className="grid grid-cols-[minmax(110px,1fr)_minmax(110px,1fr)_82px_88px_64px] gap-[12px] py-[8px] border-b border-[var(--divider)] text-[10px] text-[var(--label-secondary)] uppercase">
               <span>LOCALPATH</span>
               <span>DEPOTPATH</span>
               <span>{t("RECURSIVO", "RECURSIVE")}</span>
@@ -665,7 +665,7 @@ export const DepotsView: React.FC<{
               {activeDepot.fileMappings.map((fm, idx) => (
                 <div
                   key={`inc-${idx}`}
-                  className="grid grid-cols-[1fr_1fr_100px_110px_80px] gap-[12px] items-center py-[10px] text-[12px]"
+                  className="grid grid-cols-[minmax(110px,1fr)_minmax(110px,1fr)_82px_88px_64px] gap-[12px] items-center py-[10px] text-[12px]"
                 >
                   <span className="font-mono-code text-[var(--label-primary)] truncate">
                     {fm.localPath}
@@ -696,7 +696,7 @@ export const DepotsView: React.FC<{
               {activeDepot.fileExclusions.map((ex, idx) => (
                 <div
                   key={`exc-${idx}`}
-                  className="grid grid-cols-[1fr_1fr_100px_110px_80px] gap-[12px] items-center py-[10px] text-[12px]"
+                  className="grid grid-cols-[minmax(110px,1fr)_minmax(110px,1fr)_82px_88px_64px] gap-[12px] items-center py-[10px] text-[12px]"
                 >
                   <span className="font-mono-code text-[var(--label-primary)] truncate">
                     {ex}
@@ -796,7 +796,7 @@ export const DepotsView: React.FC<{
               }
             />
             {showVdfModal && vdfPreview && (
-              <pre className="mt-[4px] max-h-[180px] overflow-y-auto rounded-[8px] bg-[var(--surface-code)] border border-[var(--divider)] p-[12px] font-mono-code text-[11px] text-[var(--profile-ink)] whitespace-pre-wrap">
+              <pre className="mt-[4px] max-h-[180px] overflow-y-auto rounded-[8px] bg-[var(--surface-code)] border border-[var(--divider)] p-[12px] font-mono-code text-[11px] text-[var(--profile-ink)] whitespace-pre-wrap break-all">
                 {`// ${vdfPreview.appVdfName}\n${vdfPreview.appVdfContent}\n\n${vdfPreview.depotVdfs
                   .map(([name, body]) => `// ${name}\n${body}`)
                   .join("\n\n")}`}

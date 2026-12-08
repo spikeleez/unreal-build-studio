@@ -172,7 +172,7 @@ export const SourceView: React.FC<{
       >
         <PipelineStepTabs activeStep={1} onNavigate={onNavigate} />
 
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-[12px] items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px] gap-[12px] items-start">
           {/* Left card */}
           <ForgeCard className="flex flex-col gap-[14px]">
             <div>
@@ -626,7 +626,7 @@ export const SourceView: React.FC<{
         </div>
 
         <ForgeCard className="px-[20px] py-[8px]">
-          <div className="grid grid-cols-[180px_110px_1fr_210px] gap-[14px] py-[12px] border-b border-[var(--divider)] text-[11px] leading-[14px] font-semibold text-[var(--label-secondary)] uppercase">
+          <div className="grid grid-cols-[minmax(115px,1fr)_84px_minmax(160px,1.5fr)_minmax(150px,auto)] gap-[14px] py-[12px] border-b border-[var(--divider)] text-[11px] leading-[14px] font-semibold text-[var(--label-secondary)] uppercase">
             <span>{t("SELEÇÃO", "SELECT")}</span>
             <span>COMMIT</span>
             <span>{t("MENSAGEM", "MESSAGE")}</span>
@@ -634,7 +634,7 @@ export const SourceView: React.FC<{
           </div>
 
           <div className="max-h-[260px] overflow-y-auto divide-y divide-[var(--divider)]">
-            <div className="grid grid-cols-[180px_110px_1fr_210px] gap-[14px] items-center py-[13px] text-[13px]">
+            <div className="grid grid-cols-[minmax(115px,1fr)_84px_minmax(160px,1.5fr)_minmax(150px,auto)] gap-[14px] items-center py-[13px] text-[13px]">
               <ForgeRadio
                 selected={
                   gitConfig.targetMode !== "commit" || !gitConfig.targetCommit
@@ -693,7 +693,7 @@ export const SourceView: React.FC<{
                       },
                     })
                   }
-                  className="grid grid-cols-[180px_110px_1fr_210px] gap-[14px] items-center py-[13px] text-[13px] cursor-pointer hover:bg-[var(--fill-tertiary)] -mx-[8px] px-[8px] rounded-[10px] transition-colors"
+                  className="grid grid-cols-[minmax(115px,1fr)_84px_minmax(160px,1.5fr)_minmax(150px,auto)] gap-[14px] items-center py-[13px] text-[13px] cursor-pointer hover:bg-[var(--fill-tertiary)] -mx-[8px] px-[8px] rounded-[10px] transition-colors"
                 >
                   <ForgeRadio
                     selected={isSelected}
@@ -832,14 +832,14 @@ export const VersionView: React.FC<{
       >
         <PipelineStepTabs activeStep={2} onNavigate={onNavigate} />
 
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-[12px] items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_380px] gap-[12px] items-start">
           {/* Left card */}
           <ForgeCard className="flex flex-col gap-[14px]">
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
               {t("Versão do pacote", "Package version")}
             </h2>
 
-            <div className="grid grid-cols-3 gap-[12px]">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-[12px]">
               <ForgeFieldLabel label="Major">
                 <ForgeTextField
                   type="number"

@@ -1,14 +1,18 @@
-use crate::git_ops::query_profile_remote_head;
+use crate::git_ops::{
+    fetch_remote, get_git_repo_root, inspect_git_repo, query_profile_remote_head_with_override,
+};
 use crate::models::{
-    BuildSchedule, BuildTrigger, BuildTriggerKind, EnqueueBuildRequest, ScheduleRuntimeState,
+    BuildSchedule, BuildTrigger, BuildTriggerKind, EnqueueBuildRequest, GitTargetMode,
+    ScheduleBranchCatalog, ScheduleBuildOverrides, ScheduleRuntimeState,
 };
 use crate::queue_dispatcher::enqueue_builds;
 use crate::schedule_triggers::{
-    detect_new_commits, evaluate_schedule, validate_schedule, ScheduleCheck,
+    detect_new_commits, evaluate_schedule, filter_changed_profiles_for_scheduled_run,
+    validate_schedule, ScheduleCheck,
 };
 use crate::{storage, vault};
 use chrono::{Local, Utc};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -36,6 +40,7 @@ impl BuildSchedulerState {
 struct ScheduleFiring {
     trigger: BuildTrigger,
     profile_ids: Vec<String>,
+    overrides: ScheduleBuildOverrides,
 }
 
 fn update_schedules<R>(
@@ -71,6 +76,7 @@ fn poll_remote_heads(
 ) -> (HashMap<String, String>, Option<String>) {
     let pat = vault::get_github_pat(data_dir).unwrap_or_default();
     let pat = if pat.trim().is_empty() { None } else { Some(pat.as_str()) };
+    let branch_override = schedule.overrides.branch.as_deref();
     let mut observed = HashMap::new();
     let mut errors = Vec::new();
     for profile_id in &schedule.profile_ids {
@@ -81,7 +87,12 @@ fn poll_remote_heads(
                 continue;
             }
         };
-        match query_profile_remote_head(Path::new(profile.uproject_path.trim()), &profile.git_config, pat) {
+        match query_profile_remote_head_with_override(
+            Path::new(profile.uproject_path.trim()),
+            &profile.git_config,
+            branch_override,
+            pat,
+        ) {
             Ok(Some(head)) => {
                 observed.insert(profile_id.clone(), head.commit);
             }
@@ -104,6 +115,7 @@ fn evaluate_git_schedule(
     state.last_polled_at = Some(now_iso.to_string());
     state.last_seen_commits = detection.seen_commits;
     state.last_error = error;
+    state.last_status_note = None;
 
     let firings: Vec<ScheduleFiring> = detection
         .changed_profile_ids
@@ -113,6 +125,7 @@ fn evaluate_git_schedule(
             ScheduleFiring {
                 trigger: schedule_trigger(schedule, BuildTriggerKind::GitCommit, commit),
                 profile_ids: vec![profile_id],
+                overrides: schedule.overrides.clone(),
             }
         })
         .collect();
@@ -120,6 +133,54 @@ fn evaluate_git_schedule(
         state.last_triggered_at = Some(now_iso.to_string());
     }
     (state, firings)
+}
+
+fn evaluate_scheduled_fire(
+    data_dir: &Path,
+    schedule: &BuildSchedule,
+    now_iso: &str,
+) -> (ScheduleRuntimeState, Vec<ScheduleFiring>) {
+    let mut next_state = schedule.state.clone();
+    next_state.last_triggered_at = Some(now_iso.to_string());
+    next_state.last_error = None;
+    next_state.last_status_note = None;
+
+    if !schedule.overrides.only_if_new_commits {
+        let firing = ScheduleFiring {
+            trigger: schedule_trigger(schedule, BuildTriggerKind::Schedule, None),
+            profile_ids: schedule.profile_ids.clone(),
+            overrides: schedule.overrides.clone(),
+        };
+        return (next_state, vec![firing]);
+    }
+
+    let (observed, error) = poll_remote_heads(data_dir, schedule);
+    let detection =
+        filter_changed_profiles_for_scheduled_run(&schedule.profile_ids, &schedule.state, &observed);
+    next_state.last_polled_at = Some(now_iso.to_string());
+    next_state.last_seen_commits = detection.seen_commits;
+    next_state.last_error = error.clone();
+
+    if detection.changed_profile_ids.is_empty() {
+        next_state.last_skipped_at = Some(now_iso.to_string());
+        if error.is_none() {
+            next_state.last_status_note =
+                Some("Sem novos commits na branch desde o último disparo.".to_string());
+        }
+        return (next_state, Vec::new());
+    }
+
+    let commit = if detection.changed_profile_ids.len() == 1 {
+        observed.get(&detection.changed_profile_ids[0]).cloned()
+    } else {
+        None
+    };
+    let firing = ScheduleFiring {
+        trigger: schedule_trigger(schedule, BuildTriggerKind::Schedule, commit),
+        profile_ids: detection.changed_profile_ids,
+        overrides: schedule.overrides.clone(),
+    };
+    (next_state, vec![firing])
 }
 
 fn tick(app: &AppHandle) {
@@ -145,16 +206,9 @@ fn tick(app: &AppHandle) {
     for (schedule, check) in due {
         match check {
             ScheduleCheck::Fire => {
-                let mut next_state = schedule.state.clone();
-                next_state.last_triggered_at = Some(now_iso.clone());
-                next_state.last_error = None;
-                firings.push((
-                    schedule.mode.clone(),
-                    ScheduleFiring {
-                        trigger: schedule_trigger(&schedule, BuildTriggerKind::Schedule, None),
-                        profile_ids: schedule.profile_ids.clone(),
-                    },
-                ));
+                let (next_state, fire_list) =
+                    evaluate_scheduled_fire(&data_dir, &schedule, &now_iso);
+                firings.extend(fire_list.into_iter().map(|f| (schedule.mode.clone(), f)));
                 state_updates.insert(schedule.id.clone(), next_state);
             }
             ScheduleCheck::PollRemote => {
@@ -182,6 +236,7 @@ fn tick(app: &AppHandle) {
             .map(|profile_id| EnqueueBuildRequest {
                 profile_id: profile_id.clone(),
                 mode: mode.clone(),
+                overrides: firing.overrides.clone(),
             })
             .collect();
         if let Err(err) = enqueue_builds(app, &requests, &firing.trigger, true) {
@@ -234,11 +289,19 @@ pub fn save_build_schedule(
         incoming.updated_at = now_iso.clone();
         match schedules.iter_mut().find(|s| !incoming.id.is_empty() && s.id == incoming.id) {
             Some(existing) => {
-                if existing.trigger != incoming.trigger {
+                if existing.trigger != incoming.trigger
+                    || existing.overrides.branch != incoming.overrides.branch
+                {
                     incoming.state.last_polled_at = None;
                 }
-                incoming.state.last_seen_commits = existing.state.last_seen_commits.clone();
+                if existing.overrides.branch != incoming.overrides.branch {
+                    incoming.state.last_seen_commits.clear();
+                } else {
+                    incoming.state.last_seen_commits = existing.state.last_seen_commits.clone();
+                }
                 incoming.state.last_triggered_at = existing.state.last_triggered_at.clone();
+                incoming.state.last_skipped_at = existing.state.last_skipped_at.clone();
+                incoming.state.last_status_note = None;
                 incoming.created_at = existing.created_at.clone();
                 *existing = incoming;
             }
@@ -295,10 +358,129 @@ pub async fn run_build_schedule_now(app: AppHandle, id: String) -> Result<usize,
             .map(|profile_id| EnqueueBuildRequest {
                 profile_id: profile_id.clone(),
                 mode: schedule.mode.clone(),
+                overrides: schedule.overrides.clone(),
             })
             .collect();
         let trigger = schedule_trigger(&schedule, BuildTriggerKind::Schedule, None);
         enqueue_builds(&app, &requests, &trigger, false)
+    })
+    .await
+    .map_err(|e| format!("Erro interno: {e}"))?
+}
+
+#[tauri::command]
+pub async fn inspect_schedule_branches(
+    app: AppHandle,
+    profile_ids: Vec<String>,
+    fetch_remote_refs: bool,
+) -> Result<ScheduleBranchCatalog, String> {
+    let data_dir = app.state::<BuildSchedulerState>().data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let pat = vault::get_github_pat(&data_dir).unwrap_or_default();
+        let pat_opt = if pat.trim().is_empty() {
+            None
+        } else {
+            Some(pat)
+        };
+
+        let mut seen_repos: HashSet<PathBuf> = HashSet::new();
+        let mut seen_branches: HashSet<String> = HashSet::new();
+        let mut branches: Vec<String> = Vec::new();
+        let mut github_owner_repo: Option<String> = None;
+        let mut default_branch: Option<String> = None;
+        let mut profile_target_summary: Vec<String> = Vec::new();
+        let mut warnings: Vec<String> = Vec::new();
+        let mut has_git_repo = false;
+
+        for profile_id in &profile_ids {
+            let Ok(profile) = storage::get_profile(&data_dir, profile_id) else {
+                continue;
+            };
+            let target_desc = match profile.git_config.target_mode {
+                GitTargetMode::DefaultBranch => "branch padrão".to_string(),
+                GitTargetMode::Branch if !profile.git_config.target_branch.trim().is_empty() => {
+                    profile.git_config.target_branch.trim().to_string()
+                }
+                GitTargetMode::Branch => "branch padrão".to_string(),
+                GitTargetMode::Commit => profile
+                    .git_config
+                    .target_commit
+                    .as_deref()
+                    .map(|c| format!("commit {}", &c[..c.len().min(7)]))
+                    .unwrap_or_else(|| "commit fixo".to_string()),
+            };
+            profile_target_summary.push(format!("{}: {}", profile.name, target_desc));
+
+            let uproj_trimmed = profile.uproject_path.trim();
+            if uproj_trimmed.is_empty() {
+                continue;
+            }
+            let Some(project_dir) = Path::new(uproj_trimmed).parent() else {
+                continue;
+            };
+            let Some(repo_root) = get_git_repo_root(project_dir) else {
+                continue;
+            };
+            has_git_repo = true;
+            if !seen_repos.insert(repo_root.clone()) {
+                continue;
+            }
+
+            if fetch_remote_refs {
+                if let Err(err) = fetch_remote(&repo_root, pat_opt.as_deref()) {
+                    warnings.push(err);
+                }
+            }
+
+            match inspect_git_repo(&repo_root) {
+                Ok(status) => {
+                    if github_owner_repo.is_none() {
+                        github_owner_repo = status.github_owner_repo.clone();
+                    }
+                    if default_branch.is_none() && !status.default_branch.trim().is_empty() {
+                        default_branch = Some(status.default_branch.clone());
+                    }
+                    for b in status.branches {
+                        let clean = if b.is_remote {
+                            b.name
+                                .split_once('/')
+                                .map(|(_, rest)| rest.to_string())
+                                .unwrap_or(b.name)
+                        } else {
+                            b.name
+                        };
+                        let trimmed = clean.trim();
+                        if trimmed.is_empty() || trimmed == "HEAD" {
+                            continue;
+                        }
+                        if seen_branches.insert(trimmed.to_string()) {
+                            branches.push(trimmed.to_string());
+                        }
+                    }
+                }
+                Err(err) => warnings.push(err),
+            }
+        }
+
+        let def_ref = default_branch.clone();
+        branches.sort_by(|a, b| {
+            let a_def = def_ref.as_deref() == Some(a.as_str());
+            let b_def = def_ref.as_deref() == Some(b.as_str());
+            b_def.cmp(&a_def).then_with(|| a.cmp(b))
+        });
+
+        Ok(ScheduleBranchCatalog {
+            has_git_repo,
+            github_owner_repo,
+            default_branch,
+            branches,
+            profile_target_summary,
+            warning: if warnings.is_empty() {
+                None
+            } else {
+                Some(warnings.join(" | "))
+            },
+        })
     })
     .await
     .map_err(|e| format!("Erro interno: {e}"))?

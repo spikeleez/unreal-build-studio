@@ -73,6 +73,8 @@ function flattenWorkspace(c: AppController, profile: BuildProfile, settings: Glo
     clearSteamGuardPrompt: c.pipeline.clearSteamGuardPrompt,
     lastRunError: c.pipeline.lastRunError,
     lastRunActionMode: c.pipeline.lastRunActionMode,
+    previewRootDir: c.previews.previewRootDir,
+    previewGroupDir: c.previews.previewGroupDir,
     previewOutDir: c.previews.previewOutDir,
     previewZipPath: c.previews.previewZipPath,
     uatPreviewCmd: c.previews.uatPreviewCmd,
