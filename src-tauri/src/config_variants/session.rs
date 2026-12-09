@@ -309,7 +309,9 @@ mod tests {
             let root =
                 std::env::temp_dir().join(format!("ubs_session_{name}_{}", uuid::Uuid::new_v4()));
             let project = root.join("Project");
-            let variant_config = project.join("Variants").join("Spacewar").join("Config");
+            let variant_config = crate::config_variants::catalog::variants_root(&project)
+                .join("Spacewar")
+                .join("Config");
             fs::create_dir_all(project.join("Config")).unwrap();
             fs::create_dir_all(&variant_config).unwrap();
             fs::write(

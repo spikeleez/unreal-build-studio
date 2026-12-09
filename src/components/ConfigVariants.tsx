@@ -18,7 +18,7 @@ import {
   ForgeStatusBadge,
 } from "./ForgeUI";
 
-export const VARIANTS_FOLDER_NAME = "Variants";
+export const VARIANTS_FOLDER_NAME = "Build/Variants";
 
 const OPERATION_PREFIX: Record<ConfigOverrideOperation, string> = {
   set: "",

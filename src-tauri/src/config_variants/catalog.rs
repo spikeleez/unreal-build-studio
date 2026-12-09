@@ -5,7 +5,8 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
 
-pub const VARIANTS_DIR_NAME: &str = "Variants";
+const VARIANTS_PARENT_DIR_NAME: &str = "Build";
+const VARIANTS_DIR_NAME: &str = "Variants";
 pub const VARIANT_MANIFEST_FILE: &str = "Variant.json";
 const PROJECT_CONFIG_DIR: &str = "Config";
 
@@ -17,7 +18,9 @@ struct VariantManifest {
 }
 
 pub fn variants_root(project_dir: &Path) -> PathBuf {
-    project_dir.join(VARIANTS_DIR_NAME)
+    project_dir
+        .join(VARIANTS_PARENT_DIR_NAME)
+        .join(VARIANTS_DIR_NAME)
 }
 
 pub fn discover_config_variants(
@@ -168,7 +171,7 @@ mod tests {
     #[test]
     fn discovers_variants_with_manifest_and_ignored_files() {
         let project = temp_project("discover");
-        let no_steam = project.join("Variants").join("NoSteam").join("Config");
+        let no_steam = variants_root(&project).join("NoSteam").join("Config");
         fs::create_dir_all(&no_steam).unwrap();
         fs::write(
             no_steam.join("DefaultEngine.ini"),
@@ -176,14 +179,13 @@ mod tests {
         )
         .unwrap();
         fs::write(
-            project
-                .join("Variants")
+            variants_root(&project)
                 .join("NoSteam")
                 .join(VARIANT_MANIFEST_FILE),
             r#"{"displayName":"Sem Steam","description":"Null OSS"}"#,
         )
         .unwrap();
-        let spacewar = project.join("Variants").join("Spacewar");
+        let spacewar = variants_root(&project).join("Spacewar");
         fs::create_dir_all(&spacewar).unwrap();
         fs::write(
             spacewar.join("DefaultEngine.ini"),
