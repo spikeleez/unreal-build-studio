@@ -1,5 +1,11 @@
 import { useCallback, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import { api } from "../../api/tauri";
+import {
+  getCachedGitStatus,
+  getCachedInspection,
+  setCachedGitStatus,
+  setCachedInspection,
+} from "../services/fastCache";
 import type {
   BuildProfile,
   GitCommitInfo,
@@ -39,13 +45,26 @@ export function useProjectInspection(
         setGhSummary(null);
         return;
       }
+
+      // Immediate zero-latency population from warm cache while refreshing in background
+      const cachedInsp = getCachedInspection(profile.uprojectPath);
+      if (cachedInsp) {
+        setInspection(cachedInsp);
+        const cachedGit = getCachedGitStatus(cachedInsp.projectDir);
+        if (cachedGit) {
+          setGitStatus(cachedGit);
+        }
+      }
+
       try {
         const insp = await api.inspectProject(profile.uprojectPath);
         if (reqSeq !== gitRefreshSeqRef.current) return;
+        setCachedInspection(profile.uprojectPath, insp);
         setInspection(insp);
         if (insp.gitRepoRoot) {
           const gs = await api.gitInspectRepo(insp.projectDir);
           if (reqSeq !== gitRefreshSeqRef.current) return;
+          setCachedGitStatus(insp.projectDir, gs);
           setGitStatus(gs);
 
           // Normalize legacy default targetBranch ("main") when using default_branch mode

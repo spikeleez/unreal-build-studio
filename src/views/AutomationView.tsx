@@ -29,8 +29,8 @@ export const AutomationView: React.FC<{
         )}
         title={t("Deixe as builds trabalharem por você.", "Let builds work for you.")}
         subtitle={t(
-          "Enfileire vários perfis, agende builds noturnas e dispare builds a cada novo commit.",
-          "Queue several profiles, schedule nightly builds, and trigger builds on every new commit."
+          "Enfileire vários projetos, agende builds noturnas e dispare builds a cada novo commit.",
+          "Queue several projects, schedule nightly builds, and trigger builds on every new commit."
         )}
       />
       <ElasticScrollArea

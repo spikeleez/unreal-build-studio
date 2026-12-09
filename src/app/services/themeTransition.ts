@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import type { ThemeMode } from "../../types/models";
+import type { ProfileAccentColor, ThemeMode } from "../../types/models";
 
 type ViewTransitionDocument = Document & {
   startViewTransition?: (cb: () => void) => { finished: Promise<void> };
@@ -7,10 +7,10 @@ type ViewTransitionDocument = Document & {
 
 const FALLBACK_FADE_MS = 300;
 
-export async function runThemeRevealTransition(
-  theme: ThemeMode,
+async function runRootRevealTransition(
+  mutateRoot: (root: HTMLElement) => void,
   origin: HTMLElement | null | undefined,
-  applyThemeState: () => void
+  applyState: () => void
 ): Promise<void> {
   const rect = origin?.getBoundingClientRect();
   const x = rect ? rect.left + rect.width / 2 : 112;
@@ -34,8 +34,8 @@ export async function runThemeRevealTransition(
     root.classList.add("vt-theme-freeze");
     try {
       const transition = doc.startViewTransition(() => {
-        root.setAttribute("data-theme", theme);
-        flushSync(applyThemeState);
+        mutateRoot(root);
+        flushSync(applyState);
       });
       await transition.finished.catch(() => {});
     } finally {
@@ -43,7 +43,32 @@ export async function runThemeRevealTransition(
     }
   } else {
     root.classList.add("theme-fade-fallback");
-    applyThemeState();
+    mutateRoot(root);
+    applyState();
     window.setTimeout(() => root.classList.remove("theme-fade-fallback"), FALLBACK_FADE_MS);
   }
+}
+
+export async function runThemeRevealTransition(
+  theme: ThemeMode,
+  origin: HTMLElement | null | undefined,
+  applyThemeState: () => void
+): Promise<void> {
+  await runRootRevealTransition(
+    (root) => root.setAttribute("data-theme", theme),
+    origin,
+    applyThemeState
+  );
+}
+
+export async function runAccentRevealTransition(
+  accent: ProfileAccentColor,
+  origin: HTMLElement | null | undefined,
+  applyAccentState: () => void
+): Promise<void> {
+  await runRootRevealTransition(
+    (root) => root.setAttribute("data-accent", accent),
+    origin,
+    applyAccentState
+  );
 }

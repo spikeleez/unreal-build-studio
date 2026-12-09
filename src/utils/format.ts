@@ -24,14 +24,14 @@ export interface AccentMeta {
 }
 
 export const PROFILE_ACCENTS: AccentMeta[] = [
-  { id: "mint", label: "Mint", labelEn: "Mint", hex: "#00dac3", hexEnd: "#00b4d8", darkTextOnAccent: true },
-  { id: "blue", label: "Azul", labelEn: "Blue", hex: "#0091ff", hexEnd: "#38bdf8", darkTextOnAccent: false },
-  { id: "indigo", label: "Índigo", labelEn: "Indigo", hex: "#6d7cff", hexEnd: "#9b6dff", darkTextOnAccent: false },
-  { id: "purple", label: "Roxo", labelEn: "Purple", hex: "#db34f2", hexEnd: "#9d4edd", darkTextOnAccent: false },
-  { id: "pink", label: "Rosa", labelEn: "Pink", hex: "#ff375f", hexEnd: "#ff6b8b", darkTextOnAccent: false },
-  { id: "orange", label: "Laranja", labelEn: "Orange", hex: "#ff9230", hexEnd: "#ffb340", darkTextOnAccent: true },
-  { id: "yellow", label: "Amarelo", labelEn: "Yellow", hex: "#ffd600", hexEnd: "#ffaa00", darkTextOnAccent: true },
-  { id: "cyan", label: "Ciano", labelEn: "Cyan", hex: "#3cd3fe", hexEnd: "#00a8ff", darkTextOnAccent: true },
+  { id: "mint", label: "Esmeralda", labelEn: "Emerald", hex: "#10b981", hexEnd: "#059669", darkTextOnAccent: true },
+  { id: "blue", label: "Azul Safira", labelEn: "Sapphire", hex: "#2563eb", hexEnd: "#3b82f6", darkTextOnAccent: false },
+  { id: "purple", label: "Violeta", labelEn: "Violet", hex: "#8b5cf6", hexEnd: "#7c3aed", darkTextOnAccent: false },
+  { id: "pink", label: "Magenta", labelEn: "Magenta", hex: "#ec4899", hexEnd: "#db2777", darkTextOnAccent: false },
+  { id: "ruby", label: "Rubi", labelEn: "Ruby", hex: "#ef4444", hexEnd: "#dc2626", darkTextOnAccent: false },
+  { id: "orange", label: "Laranja", labelEn: "Orange", hex: "#f97316", hexEnd: "#ea580c", darkTextOnAccent: false },
+  { id: "yellow", label: "Dourado", labelEn: "Gold", hex: "#eab308", hexEnd: "#ca8a04", darkTextOnAccent: true },
+  { id: "titanium", label: "Titânio", labelEn: "Titanium", hex: "#94a3b8", hexEnd: "#64748b", darkTextOnAccent: true },
 ];
 
 export function getAccentMeta(id?: ProfileAccentColor): AccentMeta {

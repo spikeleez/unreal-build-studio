@@ -10,6 +10,7 @@ export type TraySnapshotSource = Omit<TraySnapshotInput, "elapsedSecs"> & {
 export function useTraySnapshotSync(source: TraySnapshotSource, enabled: boolean): TraySnapshot {
   const {
     theme,
+    appAccent,
     language,
     profiles,
     activeProfile,
@@ -33,6 +34,7 @@ export function useTraySnapshotSync(source: TraySnapshotSource, enabled: boolean
     () =>
       buildTraySnapshot({
         theme,
+        appAccent,
         language,
         profiles,
         activeProfile,
@@ -53,6 +55,7 @@ export function useTraySnapshotSync(source: TraySnapshotSource, enabled: boolean
       }),
     [
       theme,
+      appAccent,
       language,
       profiles,
       activeProfile,

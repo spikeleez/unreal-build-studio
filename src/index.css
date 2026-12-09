@@ -132,110 +132,186 @@
   --switch-knob: #ffffff;
 }
 
-/* 8 Profile Accents with Harmonious Gradient Endpoints */
+/* 8 Distinct Spectrum Accents (Zero overlapping Cyan/Teal clusters) */
 :root,
 [data-accent="mint"] {
-  --profile-accent: #00dac3;
-  --profile-accent-end: #00b4d8;
-  --profile-ink: #00dac3;
-  --profile-tint: rgba(0, 218, 195, 0.13);
-  --profile-on-accent: #0d1317;
+  --profile-accent: #10b981;
+  --profile-accent-end: #059669;
+  --profile-ink: #34d399;
+  --profile-tint: rgba(16, 185, 129, 0.14);
+  --profile-on-accent: #071912;
 }
 [data-theme="light"][data-accent="mint"] {
-  --profile-ink: #00796b;
+  --profile-ink: #047857;
 }
 
 [data-accent="blue"] {
-  --profile-accent: #0091ff;
-  --profile-accent-end: #38bdf8;
-  --profile-ink: #38a8ff;
-  --profile-tint: rgba(0, 145, 255, 0.13);
+  --profile-accent: #2563eb;
+  --profile-accent-end: #3b82f6;
+  --profile-ink: #60a5fa;
+  --profile-tint: rgba(37, 99, 235, 0.14);
   --profile-on-accent: #ffffff;
 }
 [data-theme="light"][data-accent="blue"] {
-  --profile-ink: #0062c4;
+  --profile-ink: #1d4ed8;
 }
 
+[data-accent="titanium"],
 [data-accent="indigo"] {
-  --profile-accent: #6d7cff;
-  --profile-accent-end: #9b6dff;
-  --profile-ink: #8894ff;
-  --profile-tint: rgba(109, 124, 255, 0.13);
-  --profile-on-accent: #ffffff;
+  --profile-accent: #94a3b8;
+  --profile-accent-end: #64748b;
+  --profile-ink: #cbd5e1;
+  --profile-tint: rgba(148, 163, 184, 0.14);
+  --profile-on-accent: #0f172a;
 }
+[data-theme="light"][data-accent="titanium"],
 [data-theme="light"][data-accent="indigo"] {
-  --profile-ink: #4450c7;
+  --profile-ink: #475569;
 }
 
 [data-accent="purple"] {
-  --profile-accent: #db34f2;
-  --profile-accent-end: #9d4edd;
-  --profile-ink: #e564f7;
-  --profile-tint: rgba(219, 52, 242, 0.13);
+  --profile-accent: #8b5cf6;
+  --profile-accent-end: #7c3aed;
+  --profile-ink: #a78bfa;
+  --profile-tint: rgba(139, 92, 246, 0.14);
   --profile-on-accent: #ffffff;
 }
 [data-theme="light"][data-accent="purple"] {
-  --profile-ink: #9619aa;
+  --profile-ink: #6d28d9;
 }
 
 [data-accent="pink"] {
-  --profile-accent: #ff375f;
-  --profile-accent-end: #ff6b8b;
-  --profile-ink: #ff5c7c;
-  --profile-tint: rgba(255, 55, 95, 0.13);
+  --profile-accent: #ec4899;
+  --profile-accent-end: #db2777;
+  --profile-ink: #f472b6;
+  --profile-tint: rgba(236, 72, 153, 0.14);
   --profile-on-accent: #ffffff;
 }
 [data-theme="light"][data-accent="pink"] {
-  --profile-ink: #c4163b;
+  --profile-ink: #be185d;
 }
 
 [data-accent="orange"] {
-  --profile-accent: #ff9230;
-  --profile-accent-end: #ffb340;
-  --profile-ink: #ff9f47;
-  --profile-tint: rgba(255, 146, 48, 0.13);
-  --profile-on-accent: #101317;
+  --profile-accent: #f97316;
+  --profile-accent-end: #ea580c;
+  --profile-ink: #fb923c;
+  --profile-tint: rgba(249, 115, 22, 0.14);
+  --profile-on-accent: #ffffff;
 }
 [data-theme="light"][data-accent="orange"] {
-  --profile-ink: #b35300;
+  --profile-ink: #c2410c;
 }
 
 [data-accent="yellow"] {
-  --profile-accent: #ffd600;
-  --profile-accent-end: #ffaa00;
-  --profile-ink: #ffd600;
-  --profile-tint: rgba(255, 214, 0, 0.13);
+  --profile-accent: #eab308;
+  --profile-accent-end: #ca8a04;
+  --profile-ink: #facc15;
+  --profile-tint: rgba(234, 179, 8, 0.14);
   --profile-on-accent: #101317;
 }
 [data-theme="light"][data-accent="yellow"] {
-  --profile-ink: #8a6500;
+  --profile-ink: #a16207;
 }
 
+[data-accent="ruby"],
 [data-accent="cyan"] {
-  --profile-accent: #3cd3fe;
-  --profile-accent-end: #00a8ff;
-  --profile-ink: #3cd3fe;
-  --profile-tint: rgba(60, 211, 254, 0.13);
-  --profile-on-accent: #0d1317;
+  --profile-accent: #ef4444;
+  --profile-accent-end: #dc2626;
+  --profile-ink: #f87171;
+  --profile-tint: rgba(239, 68, 68, 0.14);
+  --profile-on-accent: #ffffff;
 }
+[data-theme="light"][data-accent="ruby"],
 [data-theme="light"][data-accent="cyan"] {
-  --profile-ink: #007498;
+  --profile-ink: #b91c1c;
 }
 
-/* Signature Gradient Surfaces & Controls */
+:root,
+[data-aura="idle"] {
+  --aura-primary: transparent;
+  --aura-secondary: transparent;
+  --aura-overlay-opacity: 0;
+}
+
+[data-aura="running"] {
+  --aura-primary: #0091ff;
+  --aura-secondary: #38bdf8;
+  --aura-overlay-opacity: 1;
+}
+
+[data-aura="warning"],
+[data-aura="steam_guard"] {
+  --aura-primary: #ffd600;
+  --aura-secondary: #f59e0b;
+  --aura-overlay-opacity: 1;
+}
+
+[data-aura="success"] {
+  --aura-primary: #30d158;
+  --aura-secondary: #34d399;
+  --aura-overlay-opacity: 1;
+}
+
+[data-aura="failed"] {
+  --aura-primary: #ff4245;
+  --aura-secondary: #f43f5e;
+  --aura-overlay-opacity: 1;
+}
+
+/* Base Window Surface: pure theme color in idle (zero background tint) */
 .forge-ambient-window {
   background-color: var(--window-background);
+  transition: background-color 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Smooth crossfading full-app build-state color aura overlay */
+.forge-aura-overlay {
+  opacity: var(--aura-overlay-opacity, 0);
   background-image:
     radial-gradient(
-      820px 440px at 4% -4%,
-      color-mix(in srgb, var(--profile-accent) var(--ambient-opacity-a), transparent),
+      920px 520px at 8% -6%,
+      color-mix(in srgb, var(--aura-primary) 20%, transparent),
       transparent 72%
     ),
     radial-gradient(
-      680px 380px at 96% -6%,
-      color-mix(in srgb, var(--profile-accent-end) var(--ambient-opacity-b), transparent),
+      840px 460px at 94% 4%,
+      color-mix(in srgb, var(--aura-secondary) 14%, transparent),
       transparent 72%
+    ),
+    radial-gradient(
+      880px 380px at 50% 106%,
+      color-mix(in srgb, var(--aura-primary) 13%, transparent),
+      transparent 74%
     );
+  box-shadow:
+    inset 0 0 96px color-mix(in srgb, var(--aura-primary) 16%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--aura-primary) 34%, transparent);
+  transition:
+    opacity 650ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 650ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes forge-reactive-shimmer {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.forge-reactive-progress {
+  background-image: linear-gradient(
+    90deg,
+    var(--aura-primary) 0%,
+    var(--aura-secondary) 50%,
+    var(--aura-primary) 100%
+  );
+  background-size: 200% 100%;
+  animation: forge-reactive-shimmer 2.2s linear infinite;
 }
 
 .forge-ambient-tray {

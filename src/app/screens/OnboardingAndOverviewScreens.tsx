@@ -1,6 +1,7 @@
 import React from "react";
 import { api } from "../../api/tauri";
-import { OnboardingView, OverviewView } from "../../views/OnboardingAndOverviewView";
+import { OnboardingView } from "../../views/OnboardingAndOverviewView";
+import { HubOverviewView } from "../../views/HubOverviewView";
 import { useWorkspace } from "../AppControllerContext";
 
 export const OnboardingScreen: React.FC = () => {
@@ -44,69 +45,76 @@ export const OnboardingScreen: React.FC = () => {
 
 export const OverviewScreen: React.FC = () => {
   const {
+    changeProfile,
+    createHubGameProfile,
+    deleteProfile,
     diskInfo,
     engines,
     gitStatus,
     history,
     ides,
+    importProfileJson,
     inspection,
     isRunning,
     openBuildDetails,
-    openReview,
+    openExportProfile,
+    openPlatformBuild,
+    persistSettings,
     profile,
+    profiles,
+    refreshProjectAndGit,
+    rescanEnvironment,
+    rescanning,
+    resetProjectToRepo,
+    saveProjectToRepo,
+    saveSpecificProfile,
+    selectProfile,
+    setCancelModalOpen,
     setScreen,
     settings,
     showToast,
-    startPipeline,
-    t,
   } = useWorkspace();
 
   return (
-    <OverviewView
-      profile={profile}
-      authorDisplayName={settings.authorDisplayName}
+    <HubOverviewView
+      profiles={profiles}
+      activeProfile={profile}
+      settings={settings}
       engines={engines}
       ides={ides}
+      diskInfo={diskInfo}
       inspection={inspection}
       gitStatus={gitStatus}
       history={history}
-      diskInfo={diskInfo}
+      rescanning={rescanning}
       isRunning={isRunning}
+      onPersistSettings={persistSettings}
+      onRescanEnvironment={rescanEnvironment}
+      onSelectProfile={selectProfile}
+      onChangeProfile={changeProfile}
+      onSaveSpecificProfile={async (updated) => {
+        await saveSpecificProfile(updated);
+      }}
+      onCreateGameProfile={createHubGameProfile}
+      onResetToRepo={async (p) => {
+        await resetProjectToRepo(p, null);
+      }}
+      onSaveToRepo={async (p) => {
+        await saveProjectToRepo(p);
+      }}
+      onExportConfig={(p) => void openExportProfile(p)}
+      onImportConfig={importProfileJson}
+      onDeleteProfile={async (p) => {
+        await deleteProfile(p);
+      }}
+      onRefreshActiveGit={async () => {
+        await refreshProjectAndGit(profile, true);
+      }}
       onNavigate={setScreen}
-      onOpenUnrealEditor={() => {
-        api
-          .openInUnrealEditor(
-            profile.uprojectPath,
-            profile.engineIdOverride
-          )
-          .catch((e) =>
-            showToast(
-              t(
-                `Erro abrindo Unreal Editor: ${String(e)}`,
-                `Failed to open Unreal Editor: ${String(e)}`
-              )
-            )
-          );
-      }}
-      onOpenIde={(ideId) => {
-        api
-          .openInIde(profile.uprojectPath, ideId)
-          .catch((e) =>
-            showToast(
-              t(
-                `Erro abrindo IDE: ${String(e)}`,
-                `Failed to open IDE: ${String(e)}`
-              )
-            )
-          );
-      }}
-      onRunPipelineMode={(m) => void startPipeline(m)}
-      onSelectBuildDetails={(entry) => {
-        openBuildDetails(entry);
-      }}
-      onOpenReviewWithScope={(sc) => {
-        openReview(sc);
-      }}
+      onOpenPlatformBuild={openPlatformBuild}
+      onOpenBuildDetails={openBuildDetails}
+      onCancelPipeline={() => setCancelModalOpen(true)}
+      onShowToast={showToast}
     />
   );
 };

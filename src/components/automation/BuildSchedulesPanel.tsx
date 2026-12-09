@@ -25,7 +25,7 @@ export const BuildSchedulesPanel: React.FC<{
   const [editorOpen, setEditorOpen] = useState(false);
 
   const profileName = (id: string) =>
-    profiles.find((p) => p.id === id)?.name ?? t("Perfil removido", "Removed profile");
+    profiles.find((p) => p.id === id)?.name ?? t("Projeto removido", "Removed project");
 
   const openEditor = (schedule: BuildSchedule | null) => {
     setEditing(schedule ?? createBlankSchedule(activeProfileId ? [activeProfileId] : []));

@@ -10,7 +10,7 @@ import type {
 } from "../../types/models";
 import { resolveTargetBranchDisplay, resolveTargetCommitDisplay } from "../../utils/format";
 
-const PREVIEW_DEBOUNCE_MS = 180;
+const PREVIEW_DEBOUNCE_MS = 65;
 const UNREAL_PREVIEW_SCREENS: ReadonlySet<ScreenId> = new Set(["unreal", "advanced", "review"]);
 const STEAM_PREVIEW_SCREENS: ReadonlySet<ScreenId> = new Set(["steam", "depots"]);
 

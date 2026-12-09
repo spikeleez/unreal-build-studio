@@ -30,6 +30,8 @@ export const MapsScreen: React.FC = () => {
     inspection,
     profile,
     refreshProjectAndGit,
+    resetProjectToRepo,
+    saveProjectToRepo,
     setScreen,
   } = useWorkspace();
 
@@ -39,6 +41,8 @@ export const MapsScreen: React.FC = () => {
       inspection={inspection}
       onChangeProfile={changeProfile}
       onReinspectProject={() => void refreshProjectAndGit(profile, false)}
+      onResetToRepo={() => void resetProjectToRepo(profile, profile.unrealConfig.configuration)}
+      onSaveToRepo={() => void saveProjectToRepo(profile)}
       onNavigate={setScreen}
     />
   );

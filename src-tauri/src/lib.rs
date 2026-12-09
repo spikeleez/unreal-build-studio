@@ -13,6 +13,7 @@ mod pipeline;
 mod plan;
 mod preflight;
 mod queue_dispatcher;
+mod repo_config;
 mod run_launcher;
 mod schedule_triggers;
 mod runner;
@@ -26,8 +27,9 @@ mod versioning;
 
 use models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, DiskVolumeInfo,
-    EngineInstallation, GitCommitInfo, GitHubRepoSummary, GitRepoStatus, GlobalSecretsStatus,
-    GlobalSettings, IdeInstallation, OutputLayoutPreview, PipelineActionMode, PreflightReport,
+    EngineInstallation, GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary, GitRepoStatus, GlobalSecretsStatus,
+    GlobalSettings, HubProjectQuickInfo, IdeInstallation, OutputLayoutPreview,
+    PipelineActionMode, PreflightReport, ProjectRepoConfigStatus,
     ProfileSecretsInput, ProfileSecretsStatus, ProjectInspection, SteamSdkInfo, VdfPreview,
     WebhookSecretStatus, WebhookTestResult,
 };
@@ -314,6 +316,48 @@ async fn inspect_project(uproject_path: String) -> Result<ProjectInspection, Str
 }
 
 #[tauri::command]
+async fn inspect_hub_project_quick(uproject_path: String) -> Result<HubProjectQuickInfo, String> {
+    tauri::async_runtime::spawn_blocking(move || discovery::inspect_hub_project_quick(&uproject_path))
+        .await
+        .map_err(|e| format!("Erro interno: {e}"))?
+}
+
+#[tauri::command]
+async fn inspect_project_repo_config(
+    profile: BuildProfile,
+) -> Result<ProjectRepoConfigStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || Ok(repo_config::inspect_repo_config_status(&profile)))
+        .await
+        .map_err(|e| format!("Erro interno: {e}"))?
+}
+
+#[tauri::command]
+async fn save_project_repo_config(
+    profile: BuildProfile,
+    save_preset_for_config: bool,
+) -> Result<ProjectRepoConfigStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        repo_config::save_profile_to_repo_config(&profile, save_preset_for_config)
+    })
+    .await
+    .map_err(|e| format!("Erro interno: {e}"))?
+}
+
+#[tauri::command]
+async fn reset_project_to_repo_config(
+    state: State<'_, AppState>,
+    profile: BuildProfile,
+    preset_name: Option<String>,
+) -> Result<BuildProfile, String> {
+    let data_dir = state.data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        repo_config::reset_profile_to_repo(&data_dir, profile, preset_name)
+    })
+    .await
+    .map_err(|e| format!("Erro interno: {e}"))?
+}
+
+#[tauri::command]
 async fn inspect_steam_sdk(sdk_path: String) -> Result<SteamSdkInfo, String> {
     tauri::async_runtime::spawn_blocking(move || discovery::inspect_steam_sdk(&sdk_path))
         .await
@@ -461,6 +505,15 @@ async fn git_inspect_repo(project_dir: String) -> Result<GitRepoStatus, String> 
 }
 
 #[tauri::command]
+async fn git_list_branches_fast(project_dir: String) -> Result<GitBranchesSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git_ops::inspect_git_branches_fast(Path::new(&project_dir))
+    })
+    .await
+    .map_err(|e| format!("Erro interno: {e}"))?
+}
+
+#[tauri::command]
 async fn git_sync_remote_head(
     state: State<'_, AppState>,
     repo_dir: String,
@@ -491,6 +544,15 @@ async fn git_fetch(state: State<'_, AppState>, repo_dir: String) -> Result<Strin
             Some(pat.as_str())
         };
         git_ops::fetch_remote(Path::new(&repo_dir), pat_opt)
+    })
+    .await
+    .map_err(|e| format!("Erro interno: {e}"))?
+}
+
+#[tauri::command]
+async fn git_checkout_branch(repo_dir: String, branch: String) -> Result<GitRepoStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        git_ops::checkout_branch(Path::new(&repo_dir), &branch)
     })
     .await
     .map_err(|e| format!("Erro interno: {e}"))?
@@ -714,6 +776,13 @@ async fn open_folder_in_explorer(path: String) -> Result<(), String> {
     })
     .await
     .map_err(|e| format!("Erro interno: {e}"))?
+}
+
+#[tauri::command]
+async fn open_git_bash(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || git_ops::launch_git_bash(Path::new(&path)))
+        .await
+        .map_err(|e| format!("Erro interno: {e}"))?
 }
 
 #[tauri::command]
@@ -976,6 +1045,10 @@ pub fn run() {
             discover_ides,
             rescan_environment,
             inspect_project,
+            inspect_hub_project_quick,
+            inspect_project_repo_config,
+            save_project_repo_config,
+            reset_project_to_repo_config,
             inspect_steam_sdk,
             list_profiles,
             create_profile,
@@ -987,8 +1060,10 @@ pub fn run() {
             write_text_file,
             read_text_file,
             git_inspect_repo,
+            git_list_branches_fast,
             git_sync_remote_head,
             git_fetch,
+            git_checkout_branch,
             git_list_commits,
             github_fetch_summary,
             preview_output_paths,
@@ -998,6 +1073,7 @@ pub fn run() {
             open_in_unreal_editor,
             open_in_ide,
             open_folder_in_explorer,
+            open_git_bash,
             sync_version_ini_now,
             start_pipeline,
             cancel_pipeline,

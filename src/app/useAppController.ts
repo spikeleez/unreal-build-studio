@@ -1,14 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type React from "react";
 import { api } from "../api/tauri";
 import { tx } from "../i18n";
 import type { ScreenId } from "../components/ForgeUI";
 import type {
+  AppAuraState,
   BuildHistoryEntry,
   BuildProfile,
   GlobalSettings,
+  HubProjectQuickInfo,
   PipelineActionMode,
   PipelineStageCompletedEvent,
+  ProfileAccentColor,
   ThemeMode,
 } from "../types/models";
 import { normalizeThemeMode } from "../utils/format";
@@ -34,12 +37,19 @@ import {
   notifyPipelineSucceeded,
   notifyStageCompleted,
 } from "./services/pipelineNotifications";
-import { runThemeRevealTransition } from "./services/themeTransition";
+import {
+  runAccentRevealTransition,
+  runThemeRevealTransition,
+} from "./services/themeTransition";
+import {
+  setCachedBranches,
+  setCachedGitStatus,
+  setCachedHubQuick,
+  setCachedInspection,
+  setCachedRepoConfig,
+} from "./services/fastCache";
+import { resolveUniqueProjectCoverMap } from "../utils/projectCover";
 import { loadWorkspaceSnapshot, resolveInitialRoute } from "./services/workspaceBootstrap";
-
-export type ProfileNameRequest =
-  | { kind: "create"; initialName: string }
-  | { kind: "duplicate"; source: BuildProfile; initialName: string };
 
 interface PipelineFinishedEvent {
   runId: string;
@@ -66,6 +76,15 @@ function opensFailureScreen(mode: PipelineActionMode): boolean {
 
 export function useAppController() {
   const [booting, setBooting] = useState(true);
+  const [startup, setStartup] = useState<{
+    progress: number;
+    stageLabel: string;
+    countsLabel: string;
+  }>({
+    progress: 14,
+    stageLabel: "Iniciando workspace…",
+    countsLabel: "",
+  });
   const { toast, showToast } = useToast();
   const navigation = useScreenNavigation();
   const { setScreen } = navigation;
@@ -110,7 +129,7 @@ export function useAppController() {
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
   const [patchNotesOpen, setPatchNotesOpen] = useState(false);
-  const [profileNameRequest, setProfileNameRequest] = useState<ProfileNameRequest | null>(null);
+  const [previewAuraState, setPreviewAuraState] = useState<AppAuraState | null>(null);
 
   const previews = useLivePreviews(
     activeProfile,
@@ -125,6 +144,7 @@ export function useAppController() {
   const traySnapshot = useTraySnapshotSync(
     {
       theme: settings?.theme,
+      appAccent: settings?.appAccent,
       language: settings?.language,
       profiles,
       activeProfile,
@@ -146,12 +166,53 @@ export function useAppController() {
     !booting && Boolean(settings)
   );
 
+  const auraState: AppAuraState = useMemo(() => {
+    if (previewAuraState) return previewAuraState;
+    if (pipeline.steamGuardPrompt) return "steam_guard";
+    if (pipeline.isRunning) {
+      return pipeline.hasWarnings ? "warning" : "running";
+    }
+    if (pipeline.outcomeHold) {
+      if (pipeline.lastRunOutcome === "failed") return "failed";
+      if (pipeline.lastRunOutcome === "success") return "success";
+    }
+    return "idle";
+  }, [
+    previewAuraState,
+    pipeline.steamGuardPrompt,
+    pipeline.isRunning,
+    pipeline.hasWarnings,
+    pipeline.outcomeHold,
+    pipeline.lastRunOutcome,
+  ]);
+
+  const auraProgressPercent =
+    previewAuraState === "running" || previewAuraState === "warning"
+      ? 68
+      : previewAuraState === "success"
+      ? 100
+      : pipeline.isRunning
+      ? pipeline.progress?.percent ?? 12
+      : auraState === "success"
+      ? 100
+      : 0;
+
+  useEffect(() => {
+    if (navigation.screen !== "appearance" && previewAuraState !== null) {
+      setPreviewAuraState(null);
+    }
+    if (navigation.screen === "overview" && pipeline.outcomeHold) {
+      pipeline.clearOutcomeHold();
+    }
+  }, [navigation.screen, previewAuraState, pipeline.outcomeHold, pipeline.clearOutcomeHold]);
+
   useEffect(() => {
     const theme: ThemeMode = normalizeThemeMode(settings?.theme);
-    const accent = activeProfile?.accentColor || "mint";
+    const accent = settings?.appAccent || "mint";
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.setAttribute("data-accent", accent);
-  }, [settings?.theme, activeProfile?.accentColor]);
+    document.documentElement.setAttribute("data-aura", auraState);
+  }, [settings?.theme, settings?.appAccent, auraState]);
 
   const { setUpdateStatus, setUpdaterSnapshot } = updates;
   const { setGlobalSecrets } = settingsState;
@@ -163,9 +224,18 @@ export function useAppController() {
     const isAlive = () => alive;
 
     async function bootstrap() {
+      const startedAt = performance.now();
       try {
+        setStartup({
+          progress: 18,
+          stageLabel: "Carregando configurações e projetos…",
+          countsLabel: "",
+        });
         const snapshot = await loadWorkspaceSnapshot();
         if (!alive) return;
+
+        const langNow = snapshot.settings.language || "pt-BR";
+        const tr = (pt: string, en: string) => tx(langNow, pt, en);
 
         setSettings(snapshot.settings);
         setProfiles(snapshot.profiles);
@@ -181,19 +251,98 @@ export function useAppController() {
           if (route.screen) setScreen(route.screen);
           if (route.openPatchNotes) setPatchNotesOpen(true);
         }
-        setBooting(false);
+
+        const configured = snapshot.profiles.filter((p) => p.uprojectPath.trim().length > 0);
+        // Pre-assign distinct Figma covers consistently across all projects upfront
+        resolveUniqueProjectCoverMap(snapshot.profiles);
+
+        setStartup({
+          progress: 48,
+          stageLabel: tr(
+            "Detectando Unreal Engines e IDEs…",
+            "Discovering Unreal Engines & IDEs…"
+          ),
+          countsLabel: tr(
+            `${configured.length} projeto(s) encontrado(s)`,
+            `${configured.length} project(s) found`
+          ),
+        });
+
+        await discoverEnvironment(isAlive);
+        if (!alive) return;
+
+        setStartup({
+          progress: 78,
+          stageLabel: tr(
+            "Sincronizando capas, ícones e branches Git…",
+            "Syncing covers, thumbnails & Git branches…"
+          ),
+          countsLabel: tr(
+            `Pré-carregando ${configured.length} projeto(s)…`,
+            `Pre-warming ${configured.length} project(s)…`
+          ),
+        });
 
         const initial = route.profile;
-        void Promise.allSettled([
-          discoverEnvironment(isAlive),
+        await Promise.allSettled([
+          ...configured.map(async (proj) => {
+            const up = proj.uprojectPath.trim();
+            try {
+              const quick = await api.inspectHubProjectQuick(up);
+              setCachedHubQuick(up, quick);
+              const gitDir = quick.gitRepoRoot || quick.projectDir;
+              if (gitDir) {
+                const br = await api.gitListBranchesFast(gitDir).catch(() => null);
+                if (br) setCachedBranches(gitDir, br);
+              }
+            } catch {
+              // skip broken/missing path quietly
+            }
+          }),
           initial
             ? api
                 .getProfileSecretsStatus(initial.id)
                 .then((s) => alive && setProfileSecrets(s))
+                .catch(() => {})
             : Promise.resolve(),
-          refreshProjectAndGit(initial, true),
+          initial?.uprojectPath.trim()
+            ? api
+                .inspectProject(initial.uprojectPath)
+                .then(async (insp) => {
+                  setCachedInspection(initial.uprojectPath, insp);
+                  if (insp.gitRepoRoot) {
+                    const gs = await api.gitInspectRepo(insp.projectDir).catch(() => null);
+                    if (gs) setCachedGitStatus(insp.projectDir, gs);
+                  }
+                })
+                .catch(() => {})
+            : Promise.resolve(),
+          initial?.uprojectPath.trim()
+            ? api
+                .inspectProjectRepoConfig(initial)
+                .then((rc) => setCachedRepoConfig(initial.id, initial.uprojectPath, rc))
+                .catch(() => {})
+            : Promise.resolve(),
+          refreshProjectAndGit(initial, false),
           refreshDiskAndSdk(initial, snapshot.settings),
         ]);
+
+        if (!alive) return;
+        setStartup({
+          progress: 100,
+          stageLabel: tr("Workspace pronto!", "Workspace ready!"),
+          countsLabel: tr(
+            `${configured.length} projeto(s) sincronizado(s)`,
+            `${configured.length} project(s) synced`
+          ),
+        });
+
+        // Smooth floor (~650ms total startup) so splash animation settles cleanly
+        const elapsed = performance.now() - startedAt;
+        const remaining = Math.max(180, 680 - elapsed);
+        await new Promise((r) => window.setTimeout(r, remaining));
+        if (!alive) return;
+        setBooting(false);
       } catch (e) {
         console.error("Bootstrap error:", e);
         if (alive) {
@@ -231,18 +380,23 @@ export function useAppController() {
     showToast,
   ]);
 
-  const activateProfile = async (profile: BuildProfile, nextList: BuildProfile[]) => {
+  const activateProfile = async (
+    profile: BuildProfile,
+    nextList: BuildProfile[],
+    nextScreen: ScreenId = "overview",
+    loadCommits = true
+  ) => {
     setProfiles(nextList);
     setActiveProfileId(profile.id);
+    setScreen(nextScreen);
     if (settings) {
       void persistSettings({ ...settings, activeProfileId: profile.id });
     }
-    await refreshProjectAndGit(profile, true);
-    await refreshDiskAndSdk(profile, settings);
-    setScreen(profile.uprojectPath.trim() ? "overview" : "onboarding");
+    void refreshProjectAndGit(profile, loadCommits);
+    void refreshDiskAndSdk(profile, settings);
   };
 
-  const selectProfile = async (id: string) => {
+  const selectProfile = (id: string) => {
     setActiveProfileId(id);
     const target = profiles.find((p) => p.id === id) ?? null;
     if (settings) {
@@ -253,18 +407,188 @@ export function useAppController() {
         .getProfileSecretsStatus(target.id)
         .then(setProfileSecrets)
         .catch(() => setProfileSecrets(EMPTY_PROFILE_SECRETS));
-      void refreshProjectAndGit(target, true);
+      void refreshProjectAndGit(target, false);
       void refreshDiskAndSdk(target, settings);
-      if (!target.uprojectPath.trim()) {
-        setScreen("onboarding");
+    }
+  };
+
+  const saveSpecificProfile = async (updated: BuildProfile): Promise<BuildProfile> => {
+    const saved = await api.saveProfile(updated);
+    replaceProfile(saved);
+    if (saved.id === activeProfileId) {
+      setDirtyDraft(false);
+    }
+    return saved;
+  };
+
+  const openPlatformBuild = async (
+    targetProfile: BuildProfile,
+    platform: "Win64" | "Android" | "Linux"
+  ) => {
+    const updated: BuildProfile = {
+      ...targetProfile,
+      unrealConfig: {
+        ...targetProfile.unrealConfig,
+        platform,
+      },
+    };
+    const nextList = profiles.some((p) => p.id === updated.id)
+      ? profiles.map((p) => (p.id === updated.id ? updated : p))
+      : [...profiles, updated];
+
+    // Switch immediately on frame 1 (zero blocking awaits!)
+    setProfiles(nextList);
+    setActiveProfileId(updated.id);
+    setScreen("platform_build");
+
+    if (settings) {
+      void persistSettings({ ...settings, activeProfileId: updated.id });
+    }
+    api
+      .saveProfile(updated)
+      .then((saved) => {
+        replaceProfile(saved);
+        if (saved.id === activeProfileId) setDirtyDraft(false);
+      })
+      .catch(() => {});
+    api
+      .getProfileSecretsStatus(updated.id)
+      .then(setProfileSecrets)
+      .catch(() => setProfileSecrets(EMPTY_PROFILE_SECRETS));
+    void refreshProjectAndGit(updated, false);
+    void refreshDiskAndSdk(updated, settings);
+  };
+
+  const createHubGameProfile = async (params: {
+    uprojectPath: string;
+    engineId: string;
+    steamAppId: string;
+    quickInfo: HubProjectQuickInfo | null;
+    importedRawJson?: string | null;
+  }) => {
+    const normalizedNew = params.uprojectPath
+      .trim()
+      .replace(/\//g, "\\")
+      .replace(/\\+$/, "")
+      .toLowerCase();
+    const existing = profiles.find(
+      (p) =>
+        p.uprojectPath
+          .trim()
+          .replace(/\//g, "\\")
+          .replace(/\\+$/, "")
+          .toLowerCase() === normalizedNew
+    );
+
+    const insp = await api.inspectProject(params.uprojectPath).catch(() => null);
+    const derivedName =
+      insp?.displayName ||
+      params.quickInfo?.displayName ||
+      insp?.projectName ||
+      params.quickInfo?.projectName ||
+      "Unreal Project";
+
+    const hasConfigured = profiles.some((p) => p.uprojectPath.trim().length > 0);
+    const reusableBlank = !hasConfigured
+      ? profiles.find((p) => !p.uprojectPath.trim()) ?? null
+      : null;
+
+    let baseProfile: BuildProfile;
+    if (existing) {
+      baseProfile = existing;
+    } else if (params.importedRawJson) {
+      baseProfile = await api.importProfileJson(params.importedRawJson);
+    } else {
+      baseProfile = reusableBlank ?? (await api.createProfile(derivedName));
+    }
+
+    const firstGameTarget =
+      insp?.targets.find((trg) => trg.targetType === "Game")?.name ||
+      insp?.targets[0]?.name ||
+      params.quickInfo?.targets.find((trg) => trg.targetType === "Game")?.name ||
+      baseProfile.unrealConfig.targetName;
+
+    let nextProfile: BuildProfile = {
+      ...baseProfile,
+      name: derivedName,
+      uprojectPath: params.uprojectPath,
+      engineIdOverride: params.engineId || null,
+      unrealConfig: {
+        ...baseProfile.unrealConfig,
+        targetName: baseProfile.unrealConfig.targetName || firstGameTarget,
+      },
+      gitConfig: {
+        ...baseProfile.gitConfig,
+        targetBranch:
+          params.quickInfo?.gitBranch || baseProfile.gitConfig.targetBranch,
+      },
+      steamConfig: {
+        ...baseProfile.steamConfig,
+        appId: params.steamAppId || baseProfile.steamConfig.appId,
+      },
+    };
+
+    // Auto-load repository default config (unreal-build.config.json) when scanning .uproject
+    let loadedRepoFile: string | null = null;
+    if (!params.importedRawJson) {
+      const repoStatus = await api
+        .inspectProjectRepoConfig(nextProfile)
+        .catch(() => null);
+      if (repoStatus?.found && repoStatus.config) {
+        nextProfile = await api
+          .resetProjectToRepoConfig(nextProfile, null)
+          .catch(() => nextProfile);
+        nextProfile = {
+          ...nextProfile,
+          name: derivedName,
+          uprojectPath: params.uprojectPath,
+          engineIdOverride: params.engineId || null,
+        };
+        if (params.steamAppId && !nextProfile.steamConfig.appId.trim()) {
+          nextProfile = {
+            ...nextProfile,
+            steamConfig: {
+              ...nextProfile.steamConfig,
+              appId: params.steamAppId,
+            },
+          };
+        }
+        loadedRepoFile = repoStatus.fileName;
       }
     }
+
+    const saved = await api.saveProfile(nextProfile);
+    const nextList = profiles.some((p) => p.id === saved.id)
+      ? profiles.map((p) => (p.id === saved.id ? saved : p))
+      : [...profiles, saved];
+    await activateProfile(saved, nextList, "overview");
+    showToast(
+      loadedRepoFile
+        ? t(
+            `Projeto "${derivedName}" adicionado com config do repositório (${loadedRepoFile}).`,
+            `Project "${derivedName}" added with repository config (${loadedRepoFile}).`
+          )
+        : t(
+            `Projeto "${derivedName}" adicionado ao Hub.`,
+            `Project "${derivedName}" added to Hub.`
+          )
+    );
   };
 
   const changeTheme = async (theme: ThemeMode, ev?: React.MouseEvent<HTMLButtonElement>) => {
     if (!settings || normalizeThemeMode(settings.theme) === theme) return;
     const next = { ...settings, theme };
     await runThemeRevealTransition(theme, ev?.currentTarget, () => setSettings(next));
+    await api.saveGlobalSettings(next).catch(() => {});
+  };
+
+  const changeAppAccent = async (
+    appAccent: ProfileAccentColor,
+    ev?: React.MouseEvent<HTMLButtonElement>
+  ) => {
+    if (!settings || (settings.appAccent || "mint") === appAccent) return;
+    const next = { ...settings, appAccent };
+    await runAccentRevealTransition(appAccent, ev?.currentTarget, () => setSettings(next));
     await api.saveGlobalSettings(next).catch(() => {});
   };
 
@@ -371,19 +695,51 @@ export function useAppController() {
 
   const importProfileJson = async () => {
     const file = await api.pickFile(
-      t("Importar perfil JSON (.buildprofile.json)", "Import profile JSON (.buildprofile.json)"),
-      [{ name: "JSON Profile", extensions: ["json"] }]
+      t("Importar configuração de build (.json)", "Import build configuration (.json)"),
+      [{ name: "Build Config JSON", extensions: ["json"] }]
     );
     if (!file) return;
     try {
       const raw = await api.readTextFile(file);
       const imported = await api.importProfileJson(raw);
-      await activateProfile(imported, [imported, ...profiles]);
-      setProfileSecrets(EMPTY_PROFILE_SECRETS);
+      const cleanName = imported.name.replace(/\s*\(Importado\)\s*$/i, "").trim();
+      const target =
+        activeProfile && activeProfile.uprojectPath.trim()
+          ? {
+              ...activeProfile,
+              gitConfig: imported.gitConfig,
+              versionConfig: imported.versionConfig,
+              unrealConfig: {
+                ...imported.unrealConfig,
+                signPakKeyFile: activeProfile.unrealConfig.signPakKeyFile,
+                packageEncryptionKeyFile:
+                  activeProfile.unrealConfig.packageEncryptionKeyFile,
+              },
+              outputConfig: {
+                ...imported.outputConfig,
+                outputRootDir:
+                  activeProfile.outputConfig.outputRootDir ||
+                  imported.outputConfig.outputRootDir,
+                zipOutputDir: activeProfile.outputConfig.zipOutputDir,
+              },
+              steamConfig: {
+                ...imported.steamConfig,
+                steamSdkPathOverride:
+                  activeProfile.steamConfig.steamSdkPathOverride,
+              },
+              automation: imported.automation,
+              notificationConfig: imported.notificationConfig,
+            }
+          : { ...imported, name: cleanName || imported.name };
+      const saved = await api.saveProfile(target);
+      const nextList = profiles.some((p) => p.id === saved.id)
+        ? profiles.map((p) => (p.id === saved.id ? saved : p))
+        : [saved, ...profiles];
+      await activateProfile(saved, nextList);
       showToast(
         t(
-          `Perfil "${imported.name}" importado! Revise os caminhos locais e credenciais.`,
-          `Profile "${imported.name}" imported! Review local paths and credentials.`
+          `Configuração aplicada a "${saved.name}"!`,
+          `Configuration applied to "${saved.name}"!`
         )
       );
     } catch (e) {
@@ -391,38 +747,76 @@ export function useAppController() {
     }
   };
 
-  const submitProfileName = async (name: string) => {
-    const request = profileNameRequest;
-    const cleanName = name.trim();
-    if (!cleanName || !request) return;
+  const resetProjectToRepo = async (
+    targetProfile: BuildProfile,
+    presetName: string | null = null
+  ): Promise<BuildProfile | null> => {
     try {
-      const created =
-        request.kind === "duplicate"
-          ? await api.duplicateProfile(request.source.id, cleanName)
-          : await api.createProfile(cleanName);
-      setProfileNameRequest(null);
-      await activateProfile(created, [created, ...profiles]);
-      showToast(t(`Perfil "${created.name}" pronto!`, `Profile "${created.name}" ready!`));
-    } catch (err) {
+      const updated = await api.resetProjectToRepoConfig(targetProfile, presetName);
+      replaceProfile(updated);
+      if (updated.id === activeProfileId) {
+        setDirtyDraft(false);
+        void refreshProjectAndGit(updated, true);
+      }
       showToast(
-        t(`Erro criando perfil: ${String(err)}`, `Error creating profile: ${String(err)}`)
+        presetName
+          ? t(
+              `Configuração redefinida para o padrão '${presetName}' do repositório.`,
+              `Configuration reset to repository '${presetName}' default.`
+            )
+          : t(
+              "Configuração redefinida para o padrão do repositório.",
+              "Configuration reset to repository default."
+            )
       );
+      return updated;
+    } catch (e) {
+      showToast(String(e));
+      return null;
+    }
+  };
+
+  const saveProjectToRepo = async (targetProfile: BuildProfile) => {
+    try {
+      const status = await api.saveProjectRepoConfig(targetProfile, true);
+      showToast(
+        t(
+          `Padrão salvo no repositório (${status.fileName}) para ${targetProfile.unrealConfig.configuration}.`,
+          `Saved repository default (${status.fileName}) for ${targetProfile.unrealConfig.configuration}.`
+        )
+      );
+      return status;
+    } catch (e) {
+      showToast(String(e));
+      return null;
     }
   };
 
   const deleteProfile = async (profile: BuildProfile) => {
-    if (profiles.length <= 1) return;
+    if (profiles.length <= 1) {
+      // Clear uproject binding cleanly instead of refusing removal on the only project
+      const cleared: BuildProfile = {
+        ...profile,
+        uprojectPath: "",
+        name: t("Novo Projeto", "New Project"),
+      };
+      await saveSpecificProfile(cleared);
+      showToast(t(`Projeto "${profile.name}" removido do Hub.`, `Project "${profile.name}" removed from Hub.`));
+      return;
+    }
     await api.deleteProfile(profile.id);
     const remaining = profiles.filter((x) => x.id !== profile.id);
     setProfiles(remaining);
     if (activeProfileId === profile.id && remaining[0]) {
       await selectProfile(remaining[0].id);
     }
-    showToast(t(`Perfil "${profile.name}" removido.`, `Profile "${profile.name}" deleted.`));
+    showToast(t(`Projeto "${profile.name}" removido do Hub.`, `Project "${profile.name}" removed from Hub.`));
   };
 
   const openExportProfile = async (target: BuildProfile) => {
     setExportedProfileTarget(target);
+    setExportedJson("");
+    setScreen("export_config");
     try {
       setExportedJson(await api.exportProfileJson(target.id));
     } catch (e) {
@@ -430,7 +824,6 @@ export function useAppController() {
         t(`Erro gerando prévia: ${String(e)}`, `Error generating preview: ${String(e)}`)
       );
     }
-    setScreen("export_profile");
   };
 
   const exportLogsTxt = async () => {
@@ -471,9 +864,7 @@ export function useAppController() {
       hasCompletedWelcome: true,
       lastSeenAppVersion: updates.currentAppVersion,
     });
-    setScreen(
-      !activeProfile.uprojectPath.trim() ? "onboarding" : pipeline.isRunning ? "run" : "overview"
-    );
+    setScreen(pipeline.isRunning ? "run" : "overview");
   };
 
   const dismissPatchNotes = () => {
@@ -482,15 +873,6 @@ export function useAppController() {
       void persistSettings({ ...settings, lastSeenAppVersion: updates.currentAppVersion });
     }
   };
-
-  const requestNewProfile = () => setProfileNameRequest({ kind: "create", initialName: "" });
-
-  const requestDuplicateProfile = (source: BuildProfile) =>
-    setProfileNameRequest({
-      kind: "duplicate",
-      source,
-      initialName: `${source.name} (${t("Cópia", "Copy")})`,
-    });
 
   const handlePipelineFinished = async (payload: PipelineFinishedEvent) => {
     const stageAtEnd = pipeline.progress?.stage || "build";
@@ -525,7 +907,7 @@ export function useAppController() {
     const bannerBase = {
       subtitle: `${profName} · Build #${buildNum}`,
       theme: normalizeThemeMode(settings?.theme),
-      accentColor: refreshedActive?.accentColor || "mint",
+      accentColor: settings?.appAccent || "mint",
       language,
     };
 
@@ -648,6 +1030,7 @@ export function useAppController() {
 
   return {
     booting,
+    startup,
     toast,
     showToast,
     t,
@@ -671,6 +1054,13 @@ export function useAppController() {
     exportedProfileTarget,
     exportedJson,
     fetchingGit,
+    aura: {
+      state: auraState,
+      progressPercent: auraProgressPercent,
+      previewState: previewAuraState,
+      setPreviewState: setPreviewAuraState,
+      particlesEnabled: settings?.ambientParticles !== false,
+    },
     modals: {
       cancelModalOpen,
       setCancelModalOpen,
@@ -678,19 +1068,17 @@ export function useAppController() {
       setCleanupModalOpen,
       patchNotesOpen,
       setPatchNotesOpen,
-      profileNameRequest,
-      setProfileNameRequest,
     },
     actions: {
       selectProfile,
       changeTheme,
+      changeAppAccent,
       saveSettingsNow,
       browseUproject,
       rescanEnvironment,
       fetchRemote,
       startPipeline,
       importProfileJson,
-      submitProfileName,
       deleteProfile,
       openExportProfile,
       exportLogsTxt,
@@ -699,8 +1087,11 @@ export function useAppController() {
       toggleSidebarMode,
       completeWelcome,
       dismissPatchNotes,
-      requestNewProfile,
-      requestDuplicateProfile,
+      saveSpecificProfile,
+      openPlatformBuild,
+      createHubGameProfile,
+      resetProjectToRepo,
+      saveProjectToRepo,
     },
   };
 }

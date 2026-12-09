@@ -13,7 +13,7 @@ export const ProfileMultiSelect: React.FC<{
   if (profiles.length === 0) {
     return (
       <span className="text-[12px] leading-[15px] text-[var(--label-secondary)]">
-        {t("Nenhum perfil criado ainda.", "No profiles created yet.")}
+        {t("Nenhum projeto adicionado ainda.", "No projects added yet.")}
       </span>
     );
   }
