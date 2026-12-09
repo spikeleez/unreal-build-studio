@@ -1,14 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
+import { useMotionTokens } from "./motion/MotionPreference";
 
-export const PREMIUM_EASE = [0.22, 1, 0.36, 1] as const;
-
-export const TAB_SPRING = {
-  type: "spring" as const,
-  stiffness: 520,
-  damping: 38,
-  mass: 0.72,
-};
+export { PREMIUM_EASE } from "./motion/motionTokens";
 
 export const MODAL_SPRING = {
   type: "spring" as const,
@@ -17,23 +11,8 @@ export const MODAL_SPRING = {
   mass: 0.78,
 };
 
-export const POPOVER_SPRING = {
-  type: "spring" as const,
-  stiffness: 500,
-  damping: 34,
-  mass: 0.65,
-};
-
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
-}
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
 }
 
 /**
@@ -98,6 +77,8 @@ export const ElasticScrollArea = React.forwardRef<
     const internalScrollRef = useRef<HTMLDivElement | null>(null);
     const rubberRef = useRef<HTMLDivElement | null>(null);
     const [scrolled, setScrolled] = useState(false);
+    const scrolledRef = useRef(false);
+    const { elasticScroll } = useMotionTokens();
 
     const setScrollNode = (node: HTMLDivElement | null) => {
       internalScrollRef.current = node;
@@ -193,7 +174,7 @@ export const ElasticScrollArea = React.forwardRef<
 
       const onWheel = (e: WheelEvent) => {
         if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) < 0.01) return;
-        if (prefersReducedMotion()) return;
+        if (!elasticScroll) return;
         if (canAncestorConsumeScroll(e.target as HTMLElement | null, el, e.deltaY)) {
           return;
         }
@@ -231,13 +212,11 @@ export const ElasticScrollArea = React.forwardRef<
 
       const onScroll = () => {
         const nextScrolled = el.scrollTop > 4;
-        setScrolled((prev) => {
-          if (prev !== nextScrolled) {
-            onScrollStateChange?.(nextScrolled);
-            return nextScrolled;
-          }
-          return prev;
-        });
+        if (scrolledRef.current !== nextScrolled) {
+          scrolledRef.current = nextScrolled;
+          setScrolled(nextScrolled);
+          onScrollStateChange?.(nextScrolled);
+        }
 
         // Sync if external interaction (scrollbar drag, PgUp/PgDn, programmatic scroll) occurred
         if (Math.abs(el.scrollTop - state.currentTop) > 2.5) {
@@ -254,7 +233,7 @@ export const ElasticScrollArea = React.forwardRef<
         if (state.rafId) window.cancelAnimationFrame(state.rafId);
         rubber.style.transform = "";
       };
-    }, [maxBounce, resistance, onScrollStateChange]);
+    }, [maxBounce, resistance, onScrollStateChange, elasticScroll]);
 
     return (
       <div className={`relative flex flex-col min-h-0 ${wrapperClassName}`}>
@@ -284,39 +263,6 @@ export const ElasticScrollArea = React.forwardRef<
 );
 ElasticScrollArea.displayName = "ElasticScrollArea";
 
-export const SCREEN_VARIANTS = {
-  enter: (direction: number) => ({
-    opacity: 0,
-    y: direction >= 0 ? 10 : -10,
-    scale: 0.996,
-  }),
-  center: {
-    opacity: 1,
-    y: 0,
-    scale: 1,
-  },
-  exit: (direction: number) => ({
-    opacity: 0,
-    y: direction >= 0 ? -7 : 7,
-    scale: 0.998,
-  }),
-};
-
-export const H_TAB_VARIANTS = {
-  enter: (direction: number) => ({
-    opacity: 0,
-    x: direction >= 0 ? 14 : -14,
-  }),
-  center: {
-    opacity: 1,
-    x: 0,
-  },
-  exit: (direction: number) => ({
-    opacity: 0,
-    x: direction >= 0 ? -10 : 10,
-  }),
-};
-
 /**
  * Smooth screen/tab content wrapper with crisp directional slide + fade.
  */
@@ -327,18 +273,47 @@ export const AnimatedTabContent: React.FC<{
   children: React.ReactNode;
   className?: string;
 }> = ({ tabKey, direction = 1, axis = "y", children, className = "" }) => {
+  const tokens = useMotionTokens();
+  const preset = axis === "x" ? tokens.tabContent : tokens.screen;
   return (
     <motion.div
       key={tabKey}
       custom={direction}
-      variants={axis === "x" ? H_TAB_VARIANTS : SCREEN_VARIANTS}
+      variants={preset.variants}
       initial="enter"
       animate="center"
       exit="exit"
-      transition={{ duration: 0.19, ease: PREMIUM_EASE }}
+      transition={preset.transition}
       className={className}
     >
       {children}
     </motion.div>
   );
 };
+
+/**
+ * Shared-layout highlight used by segmented controls and tab strips. Follows the
+ * user's motion preference.
+ */
+export const ActiveIndicator: React.FC<{
+  layoutId: string;
+  className: string;
+}> = ({ layoutId, className }) => {
+  const { indicator } = useMotionTokens();
+  return <motion.span layoutId={layoutId} transition={indicator} className={className} />;
+};
+
+/**
+ * Scrolls only the given container, unlike Element.scrollIntoView which also
+ * scrolls every overflow-hidden ancestor and shifts the whole window layout.
+ */
+export function scrollChildIntoContainer(
+  container: HTMLElement | null,
+  child: HTMLElement | null,
+  behavior: ScrollBehavior = "smooth"
+): void {
+  if (!container || !child) return;
+  const top =
+    child.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
+  container.scrollTo({ top: Math.max(0, top), behavior });
+}

@@ -17,6 +17,8 @@ import { useLatestRef } from "../hooks/useLatestRef";
 import { useAutomationRunEvents } from "../hooks/useAutomationRunEvents";
 import { useTauriEvent } from "../hooks/useTauriEvent";
 import { useToast } from "../hooks/useToast";
+import { useAppearance } from "./appearance/useAppearance";
+import { useUiScaleShortcuts } from "./appearance/useUiScaleShortcuts";
 import { useAppCloseFlow } from "./hooks/useAppCloseFlow";
 import { useAppUpdates } from "./hooks/useAppUpdates";
 import { useEnvironmentStatus } from "./hooks/useEnvironmentStatus";
@@ -72,6 +74,8 @@ export function useAppController() {
   const settingsState = useSettingsState();
   const { settings, setSettings, persistSettings, t, language } = settingsState;
   const settingsRef = useLatestRef(settings);
+  const appearance = useAppearance(settingsState);
+  useUiScaleShortcuts(Boolean(settings), appearance.stepUiScale, appearance.resetUiScale);
 
   const profilesState = useProfilesState((e) =>
     showToast(
@@ -654,6 +658,7 @@ export function useAppController() {
     language,
     navigation,
     settingsState,
+    appearance,
     profilesState,
     project,
     environment,

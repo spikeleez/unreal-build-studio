@@ -1,4 +1,6 @@
 import { flushSync } from "react-dom";
+import { readDocumentMotionLevel } from "../../components/motion/MotionPreference";
+import { createMotionTokens } from "../../components/motion/motionTokens";
 import type { ThemeMode } from "../../types/models";
 
 type ViewTransitionDocument = Document & {
@@ -26,11 +28,9 @@ export async function runThemeRevealTransition(
   root.style.setProperty("--theme-reveal-r", `${Math.ceil(maxR)}px`);
 
   const doc = document as ViewTransitionDocument;
-  const reduced =
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const { themeReveal } = createMotionTokens(readDocumentMotionLevel());
 
-  if (typeof doc.startViewTransition === "function" && !reduced) {
+  if (typeof doc.startViewTransition === "function" && themeReveal) {
     root.classList.add("vt-theme-freeze");
     try {
       const transition = doc.startViewTransition(() => {

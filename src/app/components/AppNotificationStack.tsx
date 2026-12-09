@@ -2,7 +2,7 @@ import React from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { api } from "../../api/tauri";
 import { ForgeButton } from "../../components/ForgeUI";
-import { MODAL_SPRING, PREMIUM_EASE } from "../../components/MotionPrimitives";
+import { useMotionTokens } from "../../components/motion/MotionPreference";
 import { useWorkspace } from "../AppControllerContext";
 import { shouldShowUpdateBanner } from "../hooks/useAppUpdates";
 
@@ -18,16 +18,14 @@ export const AppNotificationStack: React.FC = () => {
     toast,
     updaterSnapshot,
   } = useWorkspace();
+  const motionTokens = useMotionTokens();
   const showUpdateBanner = shouldShowUpdateBanner(updaterSnapshot, settings, dismissedUpdateVersion);
 
   return (
     <AnimatePresence>
       {(toast || showUpdateBanner) && (
         <motion.div
-          initial={{ opacity: 0, y: 14, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 10, scale: 0.97 }}
-          transition={MODAL_SPRING}
+          {...motionTokens.toast}
           className="fixed bottom-[88px] right-[28px] z-50 flex flex-col items-end gap-[8px] max-w-[380px]"
         >
           {showUpdateBanner && (
@@ -112,17 +110,17 @@ export const AppNotificationStack: React.FC = () => {
             </div>
           )}
 
-          {toast && (
-            <motion.div
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 6 }}
-              transition={{ duration: 0.16, ease: PREMIUM_EASE }}
-              className="rounded-[10px] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-[16px] py-[10px] text-[12px] text-[var(--label-primary)] shadow-[var(--shadow-popover)]"
-            >
-              {toast}
-            </motion.div>
-          )}
+          <AnimatePresence initial={false} mode="popLayout">
+            {toast && (
+              <motion.div
+                key={toast}
+                {...motionTokens.toast}
+                className="rounded-[10px] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-[16px] py-[10px] text-[12px] text-[var(--label-primary)] shadow-[var(--shadow-popover)]"
+              >
+                {toast}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </motion.div>
       )}
     </AnimatePresence>

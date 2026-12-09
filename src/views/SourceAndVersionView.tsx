@@ -1,7 +1,6 @@
 import React from "react";
-import { motion } from "motion/react";
 import { useI18n } from "../i18n";
-import { ElasticScrollArea, TAB_SPRING } from "../components/MotionPrimitives";
+import { ActiveIndicator, ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -63,9 +62,8 @@ const PipelineStepTabs: React.FC<{
             }`}
           >
             {isCurrent && (
-              <motion.span
+              <ActiveIndicator
                 layoutId="pipeline-step-pill"
-                transition={TAB_SPRING}
                 className="absolute inset-0 rounded-[10px] forge-tab-active"
               />
             )}

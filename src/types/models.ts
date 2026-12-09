@@ -495,6 +495,16 @@ export interface TrayNotificationPayload {
   accentColor: ProfileAccentColor;
 }
 
+export type TextSize = "small" | "default" | "large" | "extra_large";
+
+export type MotionLevel = "system" | "off" | "subtle" | "standard" | "expressive";
+
+export interface AppearanceSettings {
+  uiScalePercent: number;
+  textSize: TextSize;
+  motionLevel: MotionLevel;
+}
+
 export interface GlobalSettings {
   defaultSteamSdkPath: string;
   customEngines: string[];
@@ -530,6 +540,7 @@ export interface GlobalSettings {
   notifyOnFailure?: boolean;
   notifySoundWhenFocused?: boolean;
   notifyBannerWhenFocused?: boolean;
+  appearance?: AppearanceSettings;
 }
 
 export type AppUpdatePhase =
