@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { ForgeButton, ForgeFieldLabel, ForgeModal, ForgeTextField } from "../../components/ForgeUI";
+import { useRetainedValue } from "../../hooks/useRetainedValue";
 import { useI18n } from "../../i18n";
 import type { ProfileNameRequest } from "../useAppController";
 
@@ -46,6 +47,7 @@ const ProfileNameForm: React.FC<{
 
 export const ProfileNameModal: React.FC<ProfileNameModalProps> = ({ request, onClose, onSubmit }) => {
   const { t } = useI18n();
+  const displayedRequest = useRetainedValue(request);
 
   return (
     <ForgeModal open={Boolean(request)} onClose={onClose} maxWidth="max-w-[440px]">
@@ -53,14 +55,14 @@ export const ProfileNameModal: React.FC<ProfileNameModalProps> = ({ request, onC
         {t("PERFIS DE PROJETO", "PROJECT PROFILES")}
       </span>
       <h2 className="text-[20px] leading-[24px] font-bold text-[var(--label-primary)]">
-        {request?.kind === "duplicate"
+        {displayedRequest?.kind === "duplicate"
           ? t("Duplicar configuração do perfil", "Duplicate profile settings")
           : t("Criar novo perfil", "Create new profile")}
       </h2>
-      {request && (
+      {displayedRequest && (
         <ProfileNameForm
-          key={`${request.kind}:${request.initialName}`}
-          request={request}
+          key={`${displayedRequest.kind}:${displayedRequest.initialName}`}
+          request={displayedRequest}
           onClose={onClose}
           onSubmit={onSubmit}
         />

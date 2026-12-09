@@ -137,6 +137,7 @@ pub fn default_global_settings() -> GlobalSettings {
         notify_on_failure: true,
         notify_sound_when_focused: true,
         notify_banner_when_focused: false,
+        appearance: crate::models::AppearanceSettings::default(),
     }
 }
 

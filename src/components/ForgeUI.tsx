@@ -3,12 +3,8 @@ import { createPortal } from "react-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, Check, Plus, SunMoon, X } from "lucide-react";
-import {
-  MODAL_SPRING,
-  POPOVER_SPRING,
-  PREMIUM_EASE,
-  TAB_SPRING,
-} from "./MotionPrimitives";
+import { useLatestRef } from "../hooks/useLatestRef";
+import { useMotionTokens } from "./motion/MotionPreference";
 import {
   ForgeIconBell,
   ForgeIconCode,
@@ -575,6 +571,7 @@ export const ForgeSidebar: React.FC<{
   onOpenUpdates,
 }) => {
   const { t } = useI18n();
+  const motionTokens = useMotionTokens();
   const [menuOpen, setMenuOpen] = useState(false);
   const [hoveredTooltip, setHoveredTooltip] = useState<{
     label: string;
@@ -659,7 +656,7 @@ export const ForgeSidebar: React.FC<{
         {active && (
           <motion.span
             layoutId="sidebar-nav-pill"
-            transition={TAB_SPRING}
+            transition={motionTokens.indicator}
             className="absolute inset-0 rounded-[12px] forge-tab-active"
           />
         )}
@@ -803,10 +800,7 @@ export const ForgeSidebar: React.FC<{
         <AnimatePresence>
           {menuOpen && (
             <motion.div
-              initial={{ opacity: 0, y: -6, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -6, scale: 0.96 }}
-              transition={POPOVER_SPRING}
+              {...motionTokens.popover}
               className={`absolute ${
                 isCompact ? "left-[calc(100%+10px)] top-0" : "left-0 top-[calc(100%+8px)]"
               } z-50 w-[272px] rounded-[16px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[10px] flex flex-col gap-[4px]`}
@@ -883,16 +877,22 @@ export const ForgeSidebar: React.FC<{
         </AnimatePresence>
       </div>
 
-      {/* Primary Section Navigation */}
-      <nav className="flex flex-col gap-[4px] pt-[6px]">
-        {PRIMARY_NAV.map(renderNavItem)}
-      </nav>
+      {/* Navigation scrolls on short windows so the footer stays reachable */}
+      <div
+        className="flex-1 min-h-0 flex flex-col gap-[10px] overflow-y-auto overflow-x-hidden overscroll-contain -mx-[6px] px-[6px] pt-[6px]"
+        onScroll={() => setHoveredTooltip(null)}
+      >
+        <nav className="flex flex-col gap-[4px]">
+          {PRIMARY_NAV.map(renderNavItem)}
+        </nav>
 
-      {/* Bottom Management + Theme Switcher + Storage */}
-      <div className="mt-auto flex flex-col gap-[10px] pt-[8px]">
-        <div className="flex flex-col gap-[4px]">
+        <div className="mt-auto flex flex-col gap-[4px] pt-[8px]">
           {SECONDARY_NAV.map(renderNavItem)}
         </div>
+      </div>
+
+      {/* Theme Switcher + Update + Storage */}
+      <div className="shrink-0 flex flex-col gap-[10px]">
 
         {/* APARÊNCIA segmented switcher (Expanded) or Quick Cycle Button (Compact) */}
         {isCompact ? (
@@ -938,7 +938,7 @@ export const ForgeSidebar: React.FC<{
                     {active && (
                       <motion.span
                         layoutId="sidebar-theme-pill"
-                        transition={TAB_SPRING}
+                        transition={motionTokens.indicator}
                         className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
                       />
                     )}
@@ -1029,10 +1029,7 @@ export const ForgeSidebar: React.FC<{
       <AnimatePresence>
         {isCompact && hoveredTooltip && (
           <motion.div
-            initial={{ opacity: 0, x: -4 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -4 }}
-            transition={{ duration: 0.12 }}
+            {...motionTokens.tooltip}
             style={{
               top: `${hoveredTooltip.top}px`,
               backdropFilter: "blur(18px)",
@@ -1085,14 +1082,24 @@ export const ForgeModal: React.FC<{
   children: React.ReactNode;
   maxWidth?: string;
 }> = ({ open, onClose, children, maxWidth = "max-w-[560px]" }) => {
+  const motionTokens = useMotionTokens();
+  const onCloseRef = useLatestRef(onClose);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseRef.current();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onCloseRef]);
+
   const content = (
     <AnimatePresence>
       {open && (
         <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18, ease: PREMIUM_EASE }}
+          key="forge-modal-backdrop"
+          {...motionTokens.backdrop}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-[24px]"
           style={{ backdropFilter: "blur(6px)" }}
           onMouseDown={(e) => {
@@ -1100,10 +1107,9 @@ export const ForgeModal: React.FC<{
           }}
         >
           <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 6 }}
-            transition={MODAL_SPRING}
+            {...motionTokens.dialog}
+            role="dialog"
+            aria-modal="true"
             className={`w-full ${maxWidth} max-h-[calc(100vh-48px)] overflow-y-auto overscroll-contain rounded-[16px] border border-[var(--divider)] forge-ambient-window p-[30px] shadow-[var(--shadow-popover)] flex flex-col gap-[18px]`}
           >
             {children}

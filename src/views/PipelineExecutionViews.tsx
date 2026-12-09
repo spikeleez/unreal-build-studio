@@ -1,7 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
 import { useI18n } from "../i18n";
-import { ElasticScrollArea, TAB_SPRING } from "../components/MotionPrimitives";
+import { ActiveIndicator, ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -197,9 +196,8 @@ export const ReviewView: React.FC<{
                 }`}
               >
                 {active && (
-                  <motion.span
+                  <ActiveIndicator
                     layoutId="review-scope-pill"
-                    transition={TAB_SPRING}
                     className="absolute inset-0 rounded-[11px] forge-tab-active"
                   />
                 )}

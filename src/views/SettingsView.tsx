@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { motion } from "motion/react";
 import {
   Bell,
   BellOff,
@@ -10,7 +9,11 @@ import {
   Sparkles,
   Volume2,
 } from "lucide-react";
-import { ElasticScrollArea, TAB_SPRING } from "../components/MotionPrimitives";
+import {
+  ActiveIndicator,
+  ElasticScrollArea,
+  scrollChildIntoContainer,
+} from "../components/MotionPrimitives";
 import type {
   AppLanguage,
   AppUpdaterSnapshot,
@@ -43,12 +46,14 @@ import {
 } from "../components/ForgeUI";
 import { TrayRadioOption } from "../components/TrayUI";
 import { useI18n } from "../i18n";
+import { AppearanceSettingsSection, type AppearanceControls } from "./settings/AppearanceSettingsSection";
 import { api, type AppUpdateStatus } from "../api/tauri";
 import { playNotificationSound } from "../utils/sound";
 
 export type SettingsTab =
   | "profile"
   | "prefs"
+  | "appearance"
   | "notifications"
   | "tray"
   | "env"
@@ -59,6 +64,7 @@ export type SettingsTab =
 type CategoryId =
   | "profile"
   | "prefs"
+  | "appearance"
   | "notifications"
   | "tray"
   | "env"
@@ -91,6 +97,7 @@ export const SettingsView: React.FC<{
   requestedTab?: SettingsTab | null;
   onOpenPatchNotes?: () => void;
   onReopenWelcome?: () => void;
+  appearanceControls?: AppearanceControls;
 }> = ({
   settings,
   profile,
@@ -110,6 +117,7 @@ export const SettingsView: React.FC<{
   requestedTab,
   onOpenPatchNotes,
   onReopenWelcome,
+  appearanceControls,
 }) => {
   const { lang, t } = useI18n();
   const [searchQuery, setSearchQuery] = useState("");
@@ -122,9 +130,11 @@ export const SettingsView: React.FC<{
   );
   const [manualBusy, setManualBusy] = useState(false);
 
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Record<CategoryId, HTMLElement | null>>({
     profile: null,
     prefs: null,
+    appearance: null,
     notifications: null,
     tray: null,
     env: null,
@@ -138,10 +148,7 @@ export const SettingsView: React.FC<{
       requestedTab === "security" ? "integrations" : requestedTab;
     setSearchQuery("");
     const timer = window.setTimeout(() => {
-      sectionRefs.current[mapped]?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+      scrollChildIntoContainer(scrollAreaRef.current, sectionRefs.current[mapped]);
     }, 60);
     return () => window.clearTimeout(timer);
   }, [requestedTab]);
@@ -331,6 +338,12 @@ export const SettingsView: React.FC<{
       prefsLangLogs: check(
         "idioma portugues english linguagem logs console rolagem automatica compacto limite historico language scroll history"
       ),
+      appearanceScale: check(
+        "aparencia escala zoom interface tamanho fonte texto letra aumentar diminuir ctrl acessibilidade appearance scale font text size accessibility"
+      ),
+      appearanceMotion: check(
+        "aparencia movimento animacao animacoes motion transicao reduzir desligar expressivo sutil windows appearance animation transition reduce"
+      ),
       notifMode: check(
         "notificacoes sons modo alerta mensagem silencioso desligar ativar aviso popup notification sound banner mute"
       ),
@@ -367,6 +380,9 @@ export const SettingsView: React.FC<{
   const categoryVisibility = {
     profile: cardMatches.profileIdentity || cardMatches.profileSignature,
     prefs: cardMatches.prefsSidebar || cardMatches.prefsLangLogs,
+    appearance:
+      Boolean(appearanceControls) &&
+      (cardMatches.appearanceScale || cardMatches.appearanceMotion),
     notifications: cardMatches.notifMode || cardMatches.notifSoundTriggers,
     tray: cardMatches.trayClose || cardMatches.trayStartup,
     env: cardMatches.envEngines || cardMatches.envIdes,
@@ -375,6 +391,7 @@ export const SettingsView: React.FC<{
   };
 
   const matchedCardsCount = Object.values(cardMatches).filter(Boolean).length;
+  const categoryCount = Object.keys(categoryVisibility).length - (appearanceControls ? 0 : 1);
   const matchedCategoriesCount =
     Object.values(categoryVisibility).filter(Boolean).length;
 
@@ -439,8 +456,8 @@ export const SettingsView: React.FC<{
                   }`
                 )
               : t(
-                  "7 categorias disponíveis · alterações rápidas são aplicadas imediatamente",
-                  "7 categories available · quick toggles apply immediately"
+                  `${categoryCount} categorias disponíveis · alterações rápidas são aplicadas imediatamente`,
+                  `${categoryCount} categories available · quick toggles apply immediately`
                 )}
           </span>
           {!normalizedQuery && (
@@ -455,6 +472,7 @@ export const SettingsView: React.FC<{
       </div>
 
       <ElasticScrollArea
+        ref={scrollAreaRef}
         wrapperClassName="flex-1 min-h-0"
         className="px-[40px] pb-[32px]"
         contentClassName="flex flex-col gap-[32px]"
@@ -692,9 +710,8 @@ export const SettingsView: React.FC<{
                             }`}
                           >
                             {active && (
-                              <motion.span
+                              <ActiveIndicator
                                 layoutId="settings-lang-pill"
-                                transition={TAB_SPRING}
                                 className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
                               />
                             )}
@@ -750,6 +767,32 @@ export const SettingsView: React.FC<{
                 </ForgeCard>
               )}
             </div>
+          </section>
+        )}
+
+        {appearanceControls && categoryVisibility.appearance && (
+          <section
+            ref={(el) => {
+              sectionRefs.current.appearance = el;
+            }}
+            className="flex flex-col gap-[16px]"
+          >
+            <div className="border-b border-[var(--divider)] pb-[10px]">
+              <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
+                {t("Aparência e acessibilidade", "Appearance & accessibility")}
+              </h2>
+              <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
+                {t(
+                  "Escala da interface, tamanho do texto e intensidade das animações. Salvo neste PC.",
+                  "Interface scale, text size and animation intensity. Saved on this PC."
+                )}
+              </p>
+            </div>
+            <AppearanceSettingsSection
+              controls={appearanceControls}
+              showScaleCard={cardMatches.appearanceScale}
+              showMotionCard={cardMatches.appearanceMotion}
+            />
           </section>
         )}
 
