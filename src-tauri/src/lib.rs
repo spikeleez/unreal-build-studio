@@ -5,6 +5,7 @@ mod changelog;
 mod discovery;
 mod git_ops;
 mod hooks;
+mod http_client;
 mod log_summary;
 mod models;
 mod notifications;
@@ -744,6 +745,7 @@ async fn start_pipeline(
                 existing_output_override,
                 trigger: models::BuildTrigger::manual(),
                 persist_profile: true,
+                run_id: None,
             },
         )
         .map_err(run_launcher::LaunchError::into_message)

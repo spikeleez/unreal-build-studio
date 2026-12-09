@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { automationApi } from "../api/automation";
+import { useTauriEvent } from "./useTauriEvent";
 import type { BuildSchedule } from "../types/automation";
 
 export interface BuildSchedulesController {
@@ -16,25 +16,16 @@ export function useBuildSchedules(): BuildSchedulesController {
   const [schedules, setSchedules] = useState<BuildSchedule[]>([]);
   const [error, setError] = useState<string | null>(null);
 
+  useTauriEvent<BuildSchedule[]>("build-schedules-changed", setSchedules);
+
   useEffect(() => {
     let alive = true;
-    let unlisten: (() => void) | null = null;
-
     automationApi
       .listBuildSchedules()
       .then((list) => alive && setSchedules(list))
       .catch((e) => alive && setError(String(e)));
-
-    listen<BuildSchedule[]>("build-schedules-changed", (ev) => setSchedules(ev.payload)).then(
-      (u) => {
-        if (alive) unlisten = u;
-        else u();
-      }
-    );
-
     return () => {
       alive = false;
-      unlisten?.();
     };
   }, []);
 

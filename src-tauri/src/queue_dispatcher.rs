@@ -9,6 +9,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager};
+use uuid::Uuid;
 
 pub struct BuildQueueState {
     data_dir: PathBuf,
@@ -41,9 +42,10 @@ fn with_queue<R>(app: &AppHandle, f: impl FnOnce(&mut BuildQueue) -> R) -> Resul
             .lock()
             .map_err(|_| "Erro de sincronização da fila de builds".to_string())?;
         let result = f(&mut queue);
-        (result, queue.snapshot())
+        let snapshot = queue.snapshot();
+        let _ = storage::save_queue(&state.data_dir, &snapshot);
+        (result, snapshot)
     };
-    let _ = storage::save_queue(&state.data_dir, &snapshot);
     let _ = app.emit("build-queue-changed", &snapshot);
     Ok(result)
 }
@@ -130,7 +132,12 @@ pub fn apply_schedule_overrides(profile: &mut BuildProfile, overrides: &Schedule
 /// Starts the next queued build when no pipeline is running. Blocking: call from a worker thread.
 pub fn dispatch_next(app: &AppHandle) {
     loop {
-        let Ok(Some(item)) = with_queue(app, |queue| queue.take_next()) else {
+        let run_id = Uuid::new_v4().to_string();
+        let Ok(Some(item)) = with_queue(app, |queue| {
+            let item = queue.take_next()?;
+            queue.attach_run(&item.id, &run_id);
+            Some(item)
+        }) else {
             return;
         };
 
@@ -147,15 +154,13 @@ pub fn dispatch_next(app: &AppHandle) {
                         existing_output_override: None,
                         trigger: item.trigger.clone(),
                         persist_profile: false,
+                        run_id: Some(run_id),
                     },
                 )
             });
 
         match launch {
-            Ok(run_id) => {
-                let _ = with_queue(app, |queue| queue.attach_run(&item.id, &run_id));
-                return;
-            }
+            Ok(_) => return,
             Err(LaunchError::Busy) => {
                 let _ = with_queue(app, |queue| queue.return_to_pending(&item.id));
                 return;

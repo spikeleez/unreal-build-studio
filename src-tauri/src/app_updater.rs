@@ -1,6 +1,5 @@
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
-use std::fs;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -8,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::changelog::{self, SemVer};
+use crate::http_client::build_http_client;
 use crate::models::{AppLanguage, ReleaseKind, ReleasePatchNotes, UpdateChannel};
 use crate::{storage, AppState};
 
@@ -171,6 +171,13 @@ impl AppUpdaterState {
     }
 }
 
+fn default_snapshot(app: &AppHandle) -> AppUpdaterSnapshot {
+    AppUpdaterState::new(app)
+        .snapshot
+        .into_inner()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 fn update_snapshot_with<F>(app: &AppHandle, f: F) -> AppUpdaterSnapshot
 where
     F: FnOnce(&mut AppUpdaterSnapshot),
@@ -180,16 +187,10 @@ where
             f(&mut guard);
             guard.clone()
         } else {
-            AppUpdaterState::new(app)
-                .snapshot
-                .into_inner()
-                .expect("fresh mutex")
+            default_snapshot(app)
         }
     } else {
-        AppUpdaterState::new(app)
-            .snapshot
-            .into_inner()
-            .expect("fresh mutex")
+        default_snapshot(app)
     };
     let _ = app.emit("app-updater-changed", next.clone());
     next
@@ -201,10 +202,7 @@ pub fn current_snapshot(app: &AppHandle) -> AppUpdaterSnapshot {
             return guard.clone();
         }
     }
-    AppUpdaterState::new(app)
-        .snapshot
-        .into_inner()
-        .expect("fresh mutex")
+    default_snapshot(app)
 }
 
 pub fn has_pending_update(app: &AppHandle) -> bool {
@@ -214,19 +212,7 @@ pub fn has_pending_update(app: &AppHandle) -> bool {
 }
 
 fn build_github_client() -> Result<reqwest::Client, String> {
-    let mut client_builder = reqwest::Client::builder()
-        .user_agent("UnrealBuildStudio/1.0")
-        .timeout(Duration::from_secs(10));
-    if let Ok(cert_path) = std::env::var("SSL_CERT_FILE") {
-        if let Ok(bytes) = fs::read(&cert_path) {
-            if let Ok(cert) = reqwest::Certificate::from_pem(&bytes) {
-                client_builder = client_builder.add_root_certificate(cert);
-            }
-        }
-    }
-    client_builder
-        .build()
-        .map_err(|e| format!("Erro criando cliente HTTP: {e}"))
+    build_http_client(Duration::from_secs(10))
 }
 
 async fn fetch_github_releases(channel: &UpdateChannel) -> Result<Vec<GitHubReleaseItem>, String> {
@@ -966,10 +952,7 @@ pub fn try_install_pending_on_exit(app: &AppHandle) -> bool {
     if !cfg.auto_install_on_exit || is_pipeline_running_now(app) || !has_pending_update(app) {
         return false;
     }
-    match install_pending_internal(app, false) {
-        Ok(installed) => installed,
-        Err(_) => false,
-    }
+    install_pending_internal(app, false).unwrap_or_default()
 }
 
 #[tauri::command]
@@ -1063,11 +1046,7 @@ pub async fn get_release_patch_notes(
         .unwrap_or_else(|| app.package_info().version.to_string());
     let tag = format_ver_tag(&target_ver);
 
-    if let Ok(client) = reqwest::Client::builder()
-        .user_agent("UnrealBuildStudio/1.1")
-        .timeout(Duration::from_secs(4))
-        .build()
-    {
+    if let Ok(client) = build_http_client(Duration::from_secs(4)) {
         let tag_url = format!("{REPO_API_BASE}/releases/tags/{tag}");
         if let Ok(res) = client
             .get(&tag_url)
