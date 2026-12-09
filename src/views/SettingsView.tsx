@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { motion } from "motion/react";
 import {
   Bell,
   BellOff,
@@ -10,7 +9,11 @@ import {
   Sparkles,
   Volume2,
 } from "lucide-react";
-import { ElasticScrollArea, TAB_SPRING } from "../components/MotionPrimitives";
+import {
+  ActiveIndicator,
+  ElasticScrollArea,
+  scrollChildIntoContainer,
+} from "../components/MotionPrimitives";
 import type {
   AppLanguage,
   AppUpdaterSnapshot,
@@ -43,12 +46,13 @@ import {
 } from "../components/ForgeUI";
 import { TrayRadioOption } from "../components/TrayUI";
 import { useI18n } from "../i18n";
+import { AppearanceSettingsSection, type AppearanceControls } from "./settings/AppearanceSettingsSection";
 import { api, type AppUpdateStatus } from "../api/tauri";
 import { playNotificationSound } from "../utils/sound";
 
 export type SettingsTab =
-  | "profile"
   | "prefs"
+  | "appearance"
   | "notifications"
   | "tray"
   | "env"
@@ -57,8 +61,8 @@ export type SettingsTab =
   | "updates";
 
 type CategoryId =
-  | "profile"
   | "prefs"
+  | "appearance"
   | "notifications"
   | "tray"
   | "env"
@@ -91,6 +95,7 @@ export const SettingsView: React.FC<{
   requestedTab?: SettingsTab | null;
   onOpenPatchNotes?: () => void;
   onReopenWelcome?: () => void;
+  appearanceControls?: AppearanceControls;
 }> = ({
   settings,
   profile,
@@ -110,6 +115,7 @@ export const SettingsView: React.FC<{
   requestedTab,
   onOpenPatchNotes,
   onReopenWelcome,
+  appearanceControls,
 }) => {
   const { lang, t } = useI18n();
   const [searchQuery, setSearchQuery] = useState("");
@@ -122,9 +128,10 @@ export const SettingsView: React.FC<{
   );
   const [manualBusy, setManualBusy] = useState(false);
 
+  const scrollAreaRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Record<CategoryId, HTMLElement | null>>({
-    profile: null,
     prefs: null,
+    appearance: null,
     notifications: null,
     tray: null,
     env: null,
@@ -138,10 +145,7 @@ export const SettingsView: React.FC<{
       requestedTab === "security" ? "integrations" : requestedTab;
     setSearchQuery("");
     const timer = window.setTimeout(() => {
-      sectionRefs.current[mapped]?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
+      scrollChildIntoContainer(scrollAreaRef.current, sectionRefs.current[mapped]);
     }, 60);
     return () => window.clearTimeout(timer);
   }, [requestedTab]);
@@ -296,7 +300,7 @@ export const SettingsView: React.FC<{
           screenTarget: "settings",
           theme: settings.theme ?? "dark",
           language: settings.language ?? "pt-BR",
-          accentColor: profile.accentColor ?? "mint",
+          accentColor: settings.appAccent ?? "mint",
         });
       } catch {
         // ignore outside Tauri
@@ -319,17 +323,17 @@ export const SettingsView: React.FC<{
     };
 
     return {
-      profileIdentity: check(
-        "perfil usuario apelido nome chamado cargo estudio autor historico user nickname role studio author"
-      ),
-      profileSignature: check(
-        "assinatura assinar compartilhar exportar json buildprofile signedby exportedby share signature"
-      ),
       prefsSidebar: check(
         "barra lateral esquerda icones titulos textos compacta recolher expandir navegacao sidebar icons labels compact"
       ),
       prefsLangLogs: check(
         "idioma portugues english linguagem logs console rolagem automatica compacto limite historico language scroll history"
+      ),
+      appearanceScale: check(
+        "aparencia escala zoom interface tamanho fonte texto letra aumentar diminuir ctrl acessibilidade appearance scale font text size accessibility"
+      ),
+      appearanceMotion: check(
+        "aparencia movimento animacao animacoes motion transicao reduzir desligar expressivo sutil windows appearance animation transition reduce"
       ),
       notifMode: check(
         "notificacoes sons modo alerta mensagem silencioso desligar ativar aviso popup notification sound banner mute"
@@ -365,8 +369,10 @@ export const SettingsView: React.FC<{
   }, [normalizedQuery]);
 
   const categoryVisibility = {
-    profile: cardMatches.profileIdentity || cardMatches.profileSignature,
     prefs: cardMatches.prefsSidebar || cardMatches.prefsLangLogs,
+    appearance:
+      Boolean(appearanceControls) &&
+      (cardMatches.appearanceScale || cardMatches.appearanceMotion),
     notifications: cardMatches.notifMode || cardMatches.notifSoundTriggers,
     tray: cardMatches.trayClose || cardMatches.trayStartup,
     env: cardMatches.envEngines || cardMatches.envIdes,
@@ -375,6 +381,7 @@ export const SettingsView: React.FC<{
   };
 
   const matchedCardsCount = Object.values(cardMatches).filter(Boolean).length;
+  const categoryCount = Object.keys(categoryVisibility).length - (appearanceControls ? 0 : 1);
   const matchedCategoriesCount =
     Object.values(categoryVisibility).filter(Boolean).length;
 
@@ -408,8 +415,8 @@ export const SettingsView: React.FC<{
             value={searchQuery}
             onChange={setSearchQuery}
             placeholder={t(
-              "Buscar configuração (ex: som, barra lateral, apelido, Steam SDK, bandeja, atualização)…",
-              "Search settings (e.g. sound, sidebar, nickname, Steam SDK, tray, updates)…"
+              "Buscar configuração (ex: som, barra lateral, Steam SDK, bandeja, atualização)…",
+              "Search settings (e.g. sound, sidebar, Steam SDK, tray, updates)…"
             )}
             className="flex-1"
           />
@@ -439,8 +446,8 @@ export const SettingsView: React.FC<{
                   }`
                 )
               : t(
-                  "7 categorias disponíveis · alterações rápidas são aplicadas imediatamente",
-                  "7 categories available · quick toggles apply immediately"
+                  `${categoryCount} categorias disponíveis · alterações rápidas são aplicadas imediatamente`,
+                  `${categoryCount} categories available · quick toggles apply immediately`
                 )}
           </span>
           {!normalizedQuery && (
@@ -455,6 +462,7 @@ export const SettingsView: React.FC<{
       </div>
 
       <ElasticScrollArea
+        ref={scrollAreaRef}
         wrapperClassName="flex-1 min-h-0"
         className="px-[40px] pb-[32px]"
         contentClassName="flex flex-col gap-[32px]"
@@ -485,125 +493,7 @@ export const SettingsView: React.FC<{
           </ForgeCard>
         )}
 
-        {/* 1. PERFIL DO USUÁRIO E COMPARTILHAMENTO */}
-        {categoryVisibility.profile && (
-          <section
-            ref={(el) => {
-              sectionRefs.current.profile = el;
-            }}
-            className="flex flex-col gap-[16px]"
-          >
-            <div className="flex items-baseline justify-between gap-[12px] border-b border-[var(--divider)] pb-[10px]">
-              <div>
-                <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
-                  {t(
-                    "Perfil do usuário e compartilhamento",
-                    "User profile & sharing"
-                  )}
-                </h2>
-                <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
-                  {t(
-                    "Defina como o aplicativo chama você e assine os perfis exportados para sua equipe.",
-                    "Set how the app addresses you and sign exported profiles for your team."
-                  )}
-                </p>
-              </div>
-              <ForgeButton
-                variant="ghost"
-                size="sm"
-                onClick={() => onNavigate("user_profile")}
-              >
-                {t("Abrir aba de perfil →", "Open profile tab →")}
-              </ForgeButton>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
-              {cardMatches.profileIdentity && (
-                <ForgeCard className="flex flex-col gap-[16px]">
-                  <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
-                    {t("Identidade no aplicativo", "In-app identity")}
-                  </h3>
-
-                  <ForgeFieldLabel
-                    label={t(
-                      "Como quer ser chamado (apelido ou nome)",
-                      "How you want to be called (nickname or name)"
-                    )}
-                  >
-                    <ForgeTextField
-                      value={settings.authorDisplayName}
-                      onChange={(e) =>
-                        patchSettings({ authorDisplayName: e.target.value })
-                      }
-                      placeholder={t(
-                        "Ex: Spike, Henrique, Build Lead",
-                        "e.g. Spike, Alex, Build Lead"
-                      )}
-                    />
-                  </ForgeFieldLabel>
-
-                  <ForgeFieldLabel
-                    label={t(
-                      "Cargo ou estúdio (opcional)",
-                      "Role or studio (optional)"
-                    )}
-                  >
-                    <ForgeTextField
-                      value={settings.authorRole || ""}
-                      onChange={(e) =>
-                        patchSettings({ authorRole: e.target.value })
-                      }
-                      placeholder={t(
-                        "Ex: Technical Artist · Indie Studio",
-                        "e.g. Technical Artist · Indie Studio"
-                      )}
-                    />
-                  </ForgeFieldLabel>
-                </ForgeCard>
-              )}
-
-              {cardMatches.profileSignature && (
-                <ForgeCard className="flex flex-col gap-[16px]">
-                  <div className="flex items-start justify-between gap-[14px]">
-                    <div className="flex flex-col gap-[4px] min-w-0 flex-1">
-                      <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
-                        {t(
-                          "Assinar perfis exportados",
-                          "Sign exported profiles"
-                        )}
-                      </h3>
-                      <p className="text-[12px] leading-[17px] text-[var(--label-secondary)] m-0">
-                        {t(
-                          "Inclui sua assinatura de autor nos arquivos .buildprofile.json exportados para identificar quem configurou o preset.",
-                          "Includes your author signature inside exported .buildprofile.json files so teammates know who configured the preset."
-                        )}
-                      </p>
-                    </div>
-                    <ForgeSwitch
-                      checked={settings.signExportedProfiles ?? true}
-                      onChange={(v) =>
-                        patchAndPersist({ signExportedProfiles: v })
-                      }
-                    />
-                  </div>
-
-                  <ForgeKeyValue
-                    label={t("Assinatura atual", "Current signature")}
-                    value={
-                      settings.signExportedProfiles ?? true
-                        ? settings.authorDisplayName.trim() ||
-                          t("Desenvolvedor", "Developer")
-                        : t("Desativada", "Disabled")
-                    }
-                    valueClassName="text-[var(--profile-ink)]"
-                  />
-                </ForgeCard>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* 2. INTERFACE, BARRA LATERAL E LOGS */}
+        {/* 1. INTERFACE, BARRA LATERAL E LOGS */}
         {categoryVisibility.prefs && (
           <section
             ref={(el) => {
@@ -692,9 +582,8 @@ export const SettingsView: React.FC<{
                             }`}
                           >
                             {active && (
-                              <motion.span
+                              <ActiveIndicator
                                 layoutId="settings-lang-pill"
-                                transition={TAB_SPRING}
                                 className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
                               />
                             )}
@@ -750,6 +639,32 @@ export const SettingsView: React.FC<{
                 </ForgeCard>
               )}
             </div>
+          </section>
+        )}
+
+        {appearanceControls && categoryVisibility.appearance && (
+          <section
+            ref={(el) => {
+              sectionRefs.current.appearance = el;
+            }}
+            className="flex flex-col gap-[16px]"
+          >
+            <div className="border-b border-[var(--divider)] pb-[10px]">
+              <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
+                {t("Aparência e acessibilidade", "Appearance & accessibility")}
+              </h2>
+              <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
+                {t(
+                  "Escala da interface, tamanho do texto e intensidade das animações. Salvo neste PC.",
+                  "Interface scale, text size and animation intensity. Saved on this PC."
+                )}
+              </p>
+            </div>
+            <AppearanceSettingsSection
+              controls={appearanceControls}
+              showScaleCard={cardMatches.appearanceScale}
+              showMotionCard={cardMatches.appearanceMotion}
+            />
           </section>
         )}
 

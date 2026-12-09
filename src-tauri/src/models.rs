@@ -102,12 +102,14 @@ pub enum ProfileAccentColor {
     #[default]
     Mint,
     Blue,
-    Indigo,
+    #[serde(rename = "titanium", alias = "indigo")]
+    Titanium,
     Purple,
     Pink,
     Orange,
     Yellow,
-    Cyan,
+    #[serde(rename = "ruby", alias = "cyan")]
+    Ruby,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -181,6 +183,54 @@ fn default_notification_volume() -> u8 {
     75
 }
 
+pub const DEFAULT_UI_SCALE_PERCENT: u16 = 100;
+
+fn default_ui_scale_percent() -> u16 {
+    DEFAULT_UI_SCALE_PERCENT
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TextSize {
+    Small,
+    #[default]
+    Default,
+    Large,
+    ExtraLarge,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionLevel {
+    System,
+    Off,
+    Subtle,
+    #[default]
+    Standard,
+    Expressive,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppearanceSettings {
+    #[serde(default = "default_ui_scale_percent")]
+    pub ui_scale_percent: u16,
+    #[serde(default)]
+    pub text_size: TextSize,
+    #[serde(default)]
+    pub motion_level: MotionLevel,
+}
+
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        Self {
+            ui_scale_percent: DEFAULT_UI_SCALE_PERCENT,
+            text_size: TextSize::default(),
+            motion_level: MotionLevel::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineInstallation {
@@ -241,7 +291,78 @@ pub struct ProjectInspection {
     pub sln_path: Option<String>,
     pub git_repo_root: Option<String>,
     #[serde(default)]
+    pub thumbnail_data_url: Option<String>,
+    #[serde(default)]
     pub config_variants: Vec<crate::config_variants::ConfigVariant>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HubProjectQuickInfo {
+    pub uproject_path: String,
+    pub project_dir: String,
+    pub project_name: String,
+    pub display_name: String,
+    pub engine_association: String,
+    pub has_cpp_source: bool,
+    pub targets: Vec<UnrealTargetInfo>,
+    pub ini_project_version: String,
+    pub sln_path: Option<String>,
+    pub git_repo_root: Option<String>,
+    pub git_branch: String,
+    pub git_dirty: bool,
+    pub github_owner_repo: Option<String>,
+    pub thumbnail_data_url: Option<String>,
+    #[serde(default)]
+    pub has_repo_config: bool,
+    #[serde(default)]
+    pub repo_config_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRepoPreset {
+    #[serde(default)]
+    pub unreal_config: Option<UnrealBuildConfig>,
+    #[serde(default)]
+    pub steam_set_live_branch: Option<String>,
+    #[serde(default)]
+    pub steam_preview_only: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRepoConfig {
+    pub schema_version: u32,
+    #[serde(default)]
+    pub project_name: String,
+    #[serde(default)]
+    pub engine_association: String,
+    #[serde(default)]
+    pub updated_at: String,
+    #[serde(default)]
+    pub presets: std::collections::HashMap<String, ProjectRepoPreset>,
+    pub git_config: GitProfileConfig,
+    pub version_config: VersionConfig,
+    pub unreal_config: UnrealBuildConfig,
+    pub output_config: OutputConfig,
+    pub steam_config: SteamConfig,
+    #[serde(default)]
+    pub automation: AutomationConfig,
+    #[serde(default)]
+    pub notification_config: NotificationConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRepoConfigStatus {
+    pub found: bool,
+    pub config_path: Option<String>,
+    pub file_name: String,
+    pub has_local_overrides: bool,
+    pub config: Option<ProjectRepoConfig>,
+    pub available_presets: Vec<String>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -256,6 +377,15 @@ pub struct GitBranchInfo {
     pub last_commit_subject: String,
     pub last_commit_author: String,
     pub last_commit_date: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranchesSnapshot {
+    pub is_git_repo: bool,
+    pub repo_root: String,
+    pub current_branch: Option<String>,
+    pub branches: Vec<GitBranchInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -790,6 +920,15 @@ pub struct GlobalSettings {
     pub notify_sound_when_focused: bool,
     #[serde(default)]
     pub notify_banner_when_focused: bool,
+    #[serde(default)]
+    pub engine_order: Vec<String>,
+    #[serde(default)]
+    pub hidden_engines: Vec<String>,
+    #[serde(default)]
+    pub app_accent: ProfileAccentColor,
+    #[serde(default = "default_true")]
+    pub ambient_particles: bool,
+    pub appearance: AppearanceSettings,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

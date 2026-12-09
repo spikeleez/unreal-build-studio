@@ -5,32 +5,22 @@ import { ElasticScrollArea } from "../components/MotionPrimitives";
 import {
   ForgeButton,
   ForgeCard,
-  ForgeCheckbox,
-  ForgeFieldLabel,
   ForgeModal,
   ForgeStatusBadge,
-  ForgeTextField,
 } from "../components/ForgeUI";
 import {
   ForgeIconCode,
   ForgeIconEngine,
   ForgeIconOverview,
   ForgeIconSettings,
-  ForgeIconUser,
 } from "../components/ForgeIcons";
 import type {
-  BuildProfile,
   GlobalSettings,
-  ProfileAccentColor,
   ReleasePatchNotes,
   SidebarMode,
   ThemeMode,
 } from "../types/models";
-import {
-  formatDateShortDay,
-  getAccentLabel,
-  PROFILE_ACCENTS,
-} from "../utils/format";
+import { formatDateShortDay } from "../utils/format";
 import { api } from "../api/tauri";
 import { useI18n } from "../i18n";
 import windowIconUrl from "../assets/window-icon.png";
@@ -406,7 +396,6 @@ export const PatchNotesModal: React.FC<{
 
 export const WelcomeView: React.FC<{
   settings: GlobalSettings;
-  activeProfile: BuildProfile | null;
   theme: ThemeMode;
   appVersion: string;
   onChangeSettings: (next: GlobalSettings) => void;
@@ -414,28 +403,19 @@ export const WelcomeView: React.FC<{
     next: ThemeMode,
     ev?: React.MouseEvent<HTMLButtonElement>
   ) => void;
-  onChangeAccent?: (accent: ProfileAccentColor) => void;
   onOpenPatchNotes: () => void;
   onCompleteWelcome: () => void;
 }> = ({
   settings,
-  activeProfile,
   theme,
   appVersion,
   onChangeSettings,
   onChangeTheme,
-  onChangeAccent,
   onOpenPatchNotes,
   onCompleteWelcome,
 }) => {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const sidebarMode: SidebarMode = settings.sidebarMode ?? "expanded";
-  const signProfiles = settings.signExportedProfiles ?? true;
-  const nickname = settings.authorDisplayName || "";
-  const displayPreview =
-    nickname.trim() || t("Desenvolvedor", "Developer");
-  const initialPreview = (displayPreview[0] || "U").toUpperCase();
-  const currentAccent = activeProfile?.accentColor ?? "mint";
 
   const themeCards: {
     id: ThemeMode;
@@ -521,15 +501,10 @@ export const WelcomeView: React.FC<{
                   </ForgeStatusBadge>
                 </div>
                 <h1 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)] m-0">
-                  {nickname.trim()
-                    ? t(
-                        `Prazer em te ver, ${nickname.trim()}!`,
-                        `Great to see you, ${nickname.trim()}!`
-                      )
-                    : t(
-                        "Deixe o Unreal Build Studio com a sua cara.",
-                        "Make Unreal Build Studio feel like yours."
-                      )}
+                  {t(
+                    "Bem-vindo ao Unreal Build Studio.",
+                    "Welcome to Unreal Build Studio."
+                  )}
                 </h1>
               </div>
             </div>
@@ -546,184 +521,26 @@ export const WelcomeView: React.FC<{
 
           <p className="text-[13px] leading-[19px] text-[var(--label-secondary)] m-0 max-w-[820px]">
             {t(
-              "Escolha como deseja ser chamado, o tema visual e o estilo da barra lateral. Esta tela aparece apenas uma única vez — nas próximas atualizações você verá diretamente o resumo de novidades.",
-              "Choose how you want to be addressed, your visual theme, and your sidebar layout. This screen appears only once — on future updates you will see the release patch notes instead."
+              "Escolha o tema visual e o estilo da barra lateral. No Hub, basta cadastrar suas Unreal Engines, apontar o .uproject e iniciar builds por plataforma — com configurações lidas direto do repositório.",
+              "Choose your visual theme and sidebar layout. In the Hub, register your Unreal Engines, link your .uproject, and launch platform builds — with settings auto-loaded straight from the repository."
             )}
           </p>
         </ForgeCard>
 
-        {/* Step 1: Nickname & Identity */}
-        <div className="grid grid-cols-1 lg:grid-cols-[1.25fr_0.95fr] gap-[20px] items-stretch">
-          <ForgeCard className="flex flex-col gap-[16px]">
-            <div className="flex items-center gap-[10px]">
-              <span className="h-[28px] w-[28px] rounded-[9px] forge-tab-active text-[var(--profile-ink)] flex items-center justify-center">
-                <ForgeIconUser className="w-[16px] h-[16px]" />
-              </span>
-              <div>
-                <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
-                  {t("1. Como podemos te chamar?", "1. What should we call you?")}
-                </h2>
-                <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] m-0 mt-[2px]">
-                  {t(
-                    "Usado na saudação do estúdio, no histórico local e na assinatura de perfis compartilhados.",
-                    "Used in studio greetings, local build history, and exported profile signatures."
-                  )}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-[14px]">
-              <ForgeFieldLabel
-                label={t("Seu apelido ou nome", "Your nickname or name")}
-              >
-                <ForgeTextField
-                  value={nickname}
-                  onChange={(e) =>
-                    onChangeSettings({
-                      ...settings,
-                      authorDisplayName: e.target.value,
-                    })
-                  }
-                  placeholder={t("Ex: Spike, Henrique, Tech Lead", "e.g. Spike, Alex, Tech Lead")}
-                  autoFocus
-                />
-              </ForgeFieldLabel>
-
-              <ForgeFieldLabel
-                label={t(
-                  "Cargo ou estúdio (opcional)",
-                  "Role or studio (optional)"
-                )}
-              >
-                <ForgeTextField
-                  value={settings.authorRole || ""}
-                  onChange={(e) =>
-                    onChangeSettings({
-                      ...settings,
-                      authorRole: e.target.value,
-                    })
-                  }
-                  placeholder={t(
-                    "Ex: Build Engineer · Indie Studio",
-                    "e.g. Build Engineer · Indie Studio"
-                  )}
-                />
-              </ForgeFieldLabel>
-            </div>
-
-            <ForgeCheckbox
-              checked={signProfiles}
-              onChange={(v) =>
-                onChangeSettings({
-                  ...settings,
-                  signExportedProfiles: v,
-                })
-              }
-              label={t(
-                "Assinar perfis exportados (.buildprofile.json) com meu nome para compartilhamento",
-                "Sign exported profiles (.buildprofile.json) with my name when sharing"
-              )}
-            />
-          </ForgeCard>
-
-          {/* Live Signature & Greeting Preview */}
-          <ForgeCard className="flex flex-col justify-between gap-[16px]">
-            <div>
-              <span className="text-[11px] leading-[14px] font-semibold uppercase tracking-[0.04em] text-[var(--label-secondary)]">
-                {t("PRÉVIA DE IDENTIDADE", "IDENTITY PREVIEW")}
-              </span>
-              <div className="mt-[12px] rounded-[12px] border border-[var(--divider)] bg-[var(--fill-tertiary)] p-[14px] flex items-center justify-between gap-[12px]">
-                <div className="flex items-center gap-[12px] min-w-0">
-                  <span className="h-[36px] w-[36px] rounded-[11px] forge-btn-primary flex items-center justify-center text-[14px] font-bold shrink-0">
-                    {initialPreview}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] truncate m-0">
-                      {t(`Olá, ${displayPreview}`, `Hi, ${displayPreview}`)}
-                    </p>
-                    <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] truncate m-0 mt-[2px]">
-                      {settings.authorRole?.trim() ||
-                        t("Perfil local do Unreal Build Studio", "Local Unreal Build Studio profile")}
-                    </p>
-                  </div>
-                </div>
-                <ForgeStatusBadge tone="accent">
-                  {t("Ativo", "Active")}
-                </ForgeStatusBadge>
-              </div>
-            </div>
-
-            <div className="rounded-[12px] border border-[var(--divider)] bg-[var(--fill-secondary)] p-[14px] flex flex-col gap-[6px]">
-              <div className="flex items-center justify-between gap-[8px]">
-                <span className="text-[12px] leading-[15px] font-semibold text-[var(--label-primary)]">
-                  {activeProfile?.name || "MeuProjeto"}.buildprofile.json
-                </span>
-                <span className="text-[11px] leading-[14px] text-[var(--profile-ink)] font-semibold">
-                  {signProfiles
-                    ? t(`Assinado por ${displayPreview}`, `Signed by ${displayPreview}`)
-                    : t("Sem assinatura", "Unsigned")}
-                </span>
-              </div>
-              <p className="text-[11px] leading-[15px] text-[var(--label-secondary)] m-0">
-                {t(
-                  "Quando você exportar um perfil para outro membro da equipe, o nome aparecerá como autor da configuração.",
-                  "When you export a profile to a teammate, your name appears as the configuration author."
-                )}
-              </p>
-            </div>
-          </ForgeCard>
-        </div>
-
-        {/* Step 2: Theme & Accent Gradients */}
+        {/* Step 1: Theme */}
         <ForgeCard className="flex flex-col gap-[18px]">
           <div className="flex items-start justify-between gap-[16px] flex-wrap">
             <div>
               <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
-                {t("2. Escolha o tema e o gradiente de destaque", "2. Choose your theme and accent gradient")}
+                {t("1. Escolha a aparência do estúdio", "1. Choose studio appearance")}
               </h2>
               <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] m-0 mt-[3px]">
                 {t(
-                  "O tema e o gradiente influenciam suavemente as abas selecionadas, os botões e a iluminação da janela.",
-                  "Your theme and gradient subtly illuminate selected tabs, primary buttons, and ambient window surfaces."
+                  "Alternável a qualquer momento no menu inferior da barra lateral.",
+                  "Switchable anytime from the bottom of the left sidebar."
                 )}
               </p>
             </div>
-
-            {onChangeAccent && (
-              <div className="flex items-center gap-[8px] flex-wrap">
-                <span className="text-[12px] leading-[15px] text-[var(--label-secondary)] mr-[4px]">
-                  {t("Cor do perfil:", "Profile color:")}
-                </span>
-                {PROFILE_ACCENTS.map((acc) => {
-                  const selected = currentAccent === acc.id;
-                  return (
-                    <button
-                      key={acc.id}
-                      type="button"
-                      onClick={() => onChangeAccent(acc.id)}
-                      title={getAccentLabel(acc.id, lang)}
-                      className={`h-[26px] w-[26px] rounded-full cursor-pointer transition-transform flex items-center justify-center ${
-                        selected
-                          ? "scale-110 ring-2 ring-[var(--label-primary)] ring-offset-2 ring-offset-[var(--bg-window)]"
-                          : "opacity-80 hover:opacity-100 hover:scale-105"
-                      }`}
-                      style={{
-                        backgroundImage: `linear-gradient(135deg, ${acc.hex}, ${acc.hexEnd})`,
-                      }}
-                    >
-                      {selected && (
-                        <Check
-                          className="w-[13px] h-[13px] stroke-[2.8]"
-                          style={{
-                            color: acc.darkTextOnAccent ? "#071a17" : "#ffffff",
-                          }}
-                        />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-[16px]">
@@ -822,8 +639,8 @@ export const WelcomeView: React.FC<{
           <div>
             <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
               {t(
-                "3. Como prefere usar a barra lateral esquerda?",
-                "3. How do you prefer the left sidebar?"
+                "2. Como prefere usar a barra lateral esquerda?",
+                "2. How do you prefer the left sidebar?"
               )}
             </h2>
             <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] m-0 mt-[3px]">
@@ -879,8 +696,8 @@ export const WelcomeView: React.FC<{
                 </div>
                 <p className="text-[12px] leading-[17px] text-[var(--label-secondary)] m-0">
                   {t(
-                    "Mostra o ícone à esquerda e o nome de cada seção, além do seletor rápido de aparência e perfil ativo.",
-                    "Shows the icon on the left alongside each section title, plus the quick appearance switcher and active profile."
+                    "Mostra o ícone à esquerda e o nome de cada seção, além do seletor rápido de aparência.",
+                    "Shows the icon on the left alongside each section title, plus the quick appearance switcher."
                   )}
                 </p>
               </div>

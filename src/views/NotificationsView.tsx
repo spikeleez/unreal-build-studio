@@ -1,9 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Bell, Play, Settings2, Volume2 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   BuildProfile,
+  GlobalSettings,
   NotificationConfig,
+  NotificationMode,
   WebhookProvider,
   WebhookSecretStatus,
   WebhookTarget,
@@ -12,8 +15,11 @@ import {
   ForgeButton,
   ForgeCallout,
   ForgeCard,
+  ForgeFieldLabel,
   ForgeFooterBar,
   ForgePageHeader,
+  ForgeSelect,
+  ForgeStatusBadge,
   ForgeSwitch,
   type ScreenId,
 } from "../components/ForgeUI";
@@ -23,6 +29,7 @@ import {
   WebhookTargetCard,
 } from "../components/WebhookTargetCard";
 import { api } from "../api/tauri";
+import { playNotificationSound } from "../utils/sound";
 
 const EMPTY_NOTIFICATION_CONFIG: NotificationConfig = {
   enabledInPipeline: false,
@@ -45,10 +52,25 @@ function createWebhookTarget(provider: WebhookProvider, label: string): WebhookT
 
 export const NotificationsView: React.FC<{
   profile: BuildProfile;
+  profiles: BuildProfile[];
+  settings: GlobalSettings;
   isRunning: boolean;
+  onSelectProfile: (id: string) => void;
   onChangeProfile: (p: BuildProfile) => void;
+  onSaveSettings: (next: GlobalSettings) => void;
+  onOpenNotificationSettings: () => void;
   onNavigate: (s: ScreenId) => void;
-}> = ({ profile, isRunning, onChangeProfile, onNavigate }) => {
+}> = ({
+  profile,
+  profiles,
+  settings,
+  isRunning,
+  onSelectProfile,
+  onChangeProfile,
+  onSaveSettings,
+  onOpenNotificationSettings,
+  onNavigate,
+}) => {
   const { t } = useI18n();
   const nc = profile.notificationConfig ?? EMPTY_NOTIFICATION_CONFIG;
   const [secrets, setSecrets] = useState<Record<string, WebhookSecretStatus>>({});
@@ -98,19 +120,48 @@ export const NotificationsView: React.FC<{
   };
 
   const configuredCount = nc.targets.filter((tg) => tg.enabled && secrets[tg.id]?.hasUrl).length;
+  const notificationMode = settings.notificationMode ?? "banner_and_sound";
+  const soundPreset = settings.notificationSoundPreset ?? "chime";
+  const soundVolume = settings.notificationVolume ?? 75;
+
+  const handleTestDesktopAlert = async () => {
+    if (notificationMode === "banner_and_sound" || notificationMode === "sound_only") {
+      void playNotificationSound("success", soundPreset, soundVolume);
+    }
+    if (notificationMode === "banner_and_sound" || notificationMode === "banner_only") {
+      try {
+        await api.showTrayNotification({
+          kind: "success",
+          title: t("Teste de alerta", "Alert test"),
+          subtitle: profile.name,
+          body: t(
+            "Os banners e efeitos sonoros do Build Studio estão ativos.",
+            "Build Studio banners and sound effects are ready."
+          ),
+          screenTarget: "notifications",
+          theme: settings.theme ?? "dark",
+          language: settings.language ?? "pt-BR",
+          accentColor: settings.appAccent ?? "mint",
+        });
+      } catch {
+        // ignore outside Tauri
+      }
+    }
+  };
 
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
-        breadcrumb={t("WORKSPACE   /   NOTIFICAÇÕES", "WORKSPACE   /   NOTIFICATIONS")}
-        rightMeta={`${profile.name}     ·     ${t(
-          "Alterações salvas localmente",
-          "Changes saved locally"
-        )}`}
-        title={t("Avise o time a cada build.", "Keep the team posted on every build.")}
+        breadcrumb={t("ESTÚDIO   /   NOTIFICAÇÕES", "STUDIO   /   NOTIFICATIONS")}
+        rightMeta={`${profiles.length} ${
+          profiles.length === 1
+            ? t("projeto no Hub", "project in Hub")
+            : t("projetos no Hub", "projects in Hub")
+        }`}
+        title={t("Alertas do sistema & webhooks.", "System alerts & webhooks.")}
         subtitle={t(
-          "Envie início, sucesso e falha das builds para Discord, Slack ou qualquer endpoint JSON.",
-          "Send build start, success and failure to Discord, Slack or any JSON endpoint."
+          "Configure alertas sonoros globais no Windows e personalize canais do Discord, Slack ou endpoints HTTP por projeto.",
+          "Configure global Windows audio/banner alerts and per-project Discord, Slack or JSON webhook destinations."
         )}
       />
 
@@ -119,23 +170,108 @@ export const NotificationsView: React.FC<{
         className="px-[40px] pb-[28px]"
         contentClassName="flex flex-col gap-[20px]"
       >
-        <ForgeCard className="flex flex-col gap-[12px]">
-          <div className="flex items-center justify-between gap-[16px]">
+        {/* Global Desktop Alert & Sound Quick Control */}
+        <ForgeCard highlighted className="flex flex-col gap-[14px]">
+          <div className="flex items-start justify-between gap-[16px] flex-wrap">
+            <div className="flex items-start gap-[10px]">
+              <div className="w-[34px] h-[34px] rounded-[10px] bg-[var(--fill-primary)] border border-[var(--divider)] flex items-center justify-center shrink-0">
+                <Bell className="w-[16px] h-[16px] text-[var(--profile-ink)]" />
+              </div>
+              <div className="flex flex-col gap-[2px]">
+                <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                  {t("Alertas globais no computador", "Global desktop alerts")}
+                </h2>
+                <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] m-0">
+                  {t(
+                    "Vale para todas as builds do Hub e automações em segundo plano.",
+                    "Applies to all Hub builds and scheduled automations."
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-[8px] flex-wrap">
+              <ForgeButton size="sm" onClick={() => void handleTestDesktopAlert()}>
+                <Play className="w-[13px] h-[13px]" />
+                {t("Testar som e banner", "Test sound & banner")}
+              </ForgeButton>
+              <ForgeButton size="sm" onClick={onOpenNotificationSettings}>
+                <Settings2 className="w-[13px] h-[13px]" />
+                {t("Ajustes de timbre", "Sound settings")}
+              </ForgeButton>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-[12px] pt-[4px] border-t border-[var(--divider)]">
+            <ForgeFieldLabel label={t("Modo de notificação", "Notification mode")}>
+              <ForgeSelect
+                value={notificationMode}
+                onChange={(e) =>
+                  onSaveSettings({
+                    ...settings,
+                    notificationMode: e.target.value as NotificationMode,
+                  })
+                }
+              >
+                <option value="banner_and_sound">
+                  {t("Banner flutuante + Som", "Floating banner + Sound")}
+                </option>
+                <option value="banner_only">{t("Somente banner", "Banner only")}</option>
+                <option value="sound_only">{t("Somente som", "Sound only")}</option>
+                <option value="off">{t("Silencioso (Desativado)", "Silent (Off)")}</option>
+              </ForgeSelect>
+            </ForgeFieldLabel>
+
+            <div className="flex flex-col gap-[6px]">
+              <span className="text-[11.5px] leading-[15px] font-medium text-[var(--label-secondary)]">
+                {t("Perfil sonoro ativo", "Active sound preset")}
+              </span>
+              <div className="h-[40px] rounded-[12px] border border-[var(--border-control)] bg-[var(--fill-primary)] px-[14px] flex items-center justify-between gap-[10px]">
+                <span className="flex items-center gap-[8px] text-[12.5px] text-[var(--label-primary)]">
+                  <Volume2 className="w-[14px] h-[14px] text-[var(--profile-ink)]" />
+                  <span className="capitalize">{soundPreset}</span>
+                </span>
+                <ForgeStatusBadge tone="neutral">{soundVolume}%</ForgeStatusBadge>
+              </div>
+            </div>
+          </div>
+        </ForgeCard>
+
+        {/* Per-project Webhooks Section */}
+        <ForgeCard className="flex flex-col gap-[14px]">
+          <div className="flex items-center justify-between gap-[16px] flex-wrap">
             <div className="flex flex-col gap-[4px]">
-              <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
-                {t("Notificações por webhook", "Webhook notifications")}
+              <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                {t("Webhooks por projeto", "Per-project webhooks")}
               </h2>
               <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] m-0">
                 {t(
-                  `${configuredCount} de ${nc.targets.length} destinos prontos para receber avisos.`,
-                  `${configuredCount} of ${nc.targets.length} destinations ready to receive updates.`
+                  `${configuredCount} de ${nc.targets.length} destinos ativos para "${profile.name}".`,
+                  `${configuredCount} of ${nc.targets.length} active destinations for "${profile.name}".`
                 )}
               </p>
             </div>
-            <ForgeSwitch
-              checked={nc.enabledInPipeline}
-              onChange={(v) => patchNc({ enabledInPipeline: v })}
-            />
+            <div className="flex items-center gap-[12px] flex-wrap">
+              {profiles.length > 1 && (
+                <div className="min-w-[200px]">
+                  <ForgeSelect
+                    value={profile.id}
+                    disabled={isRunning}
+                    onChange={(e) => onSelectProfile(e.target.value)}
+                  >
+                    {profiles.map((proj) => (
+                      <option key={proj.id} value={proj.id}>
+                        {proj.name}
+                      </option>
+                    ))}
+                  </ForgeSelect>
+                </div>
+              )}
+              <ForgeSwitch
+                checked={nc.enabledInPipeline}
+                onChange={(v) => patchNc({ enabledInPipeline: v })}
+              />
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-[10px]">
             {WEBHOOK_PROVIDERS.map((p) => (
@@ -149,8 +285,8 @@ export const NotificationsView: React.FC<{
         {nc.targets.length === 0 && (
           <ForgeCallout tone="accent">
             {t(
-              "Nenhum destino ainda. Adicione um webhook do Discord, Slack ou um endpoint JSON próprio para receber versão, número da build e Steam BuildID automaticamente.",
-              "No destinations yet. Add a Discord or Slack webhook, or your own JSON endpoint, to receive version, build number and Steam BuildID automatically."
+              `Nenhum destino configurado para "${profile.name}". Adicione um webhook do Discord, Slack ou um endpoint JSON próprio para avisar o time automaticamente.`,
+              `No destinations yet for "${profile.name}". Add a Discord, Slack, or custom JSON webhook to notify your team automatically.`
             )}
           </ForgeCallout>
         )}
@@ -174,17 +310,19 @@ export const NotificationsView: React.FC<{
         {nc.targets.length > 0 && !nc.enabledInPipeline && (
           <ForgeCallout tone="yellow">
             {t(
-              "As notificações estão desativadas para este perfil. Os destinos ficam salvos, mas nada é enviado durante as builds.",
-              "Notifications are disabled for this profile. Destinations are kept, but nothing is sent during builds."
+              `Os webhooks estão pausados para "${profile.name}". Os destinos ficam salvos, mas nada é enviado durante as builds.`,
+              `Webhooks are paused for "${profile.name}". Destinations are kept, but nothing is sent during builds.`
             )}
           </ForgeCallout>
         )}
       </ElasticScrollArea>
 
       <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
+        leftMeta={`${t("NOTIFICAÇÕES & WEBHOOKS", "NOTIFICATIONS & WEBHOOKS")}     ·     ${profile.name}`}
       >
-        <ForgeButton onClick={() => onNavigate("steam")}>{t("Voltar", "Back")}</ForgeButton>
+        <ForgeButton onClick={() => onNavigate("overview")}>
+          {t("Voltar ao Hub", "Back to Hub")}
+        </ForgeButton>
         <ForgeButton variant="primary" onClick={() => onNavigate("history")}>
           {t("Ver histórico", "View history")}
         </ForgeButton>

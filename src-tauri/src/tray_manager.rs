@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::webview::WebviewWindowBuilder;
@@ -12,8 +13,10 @@ use crate::models::CloseBehavior;
 use crate::{storage, AppState};
 
 pub const MAIN_TRAY_ID: &str = "main-tray";
-pub const TRAY_WIDTH_LOGICAL: f64 = 380.0;
-pub const TRAY_INITIAL_HEIGHT_LOGICAL: f64 = 520.0;
+pub const TRAY_WIDTH_LOGICAL: f64 = 316.0;
+pub const TRAY_INITIAL_HEIGHT_LOGICAL: f64 = 340.0;
+const TRAY_REOPEN_DEBOUNCE: Duration = Duration::from_millis(240);
+const TRAY_FOCUS_GRACE: Duration = Duration::from_millis(450);
 pub const NOTIFY_WIDTH_LOGICAL: f64 = 380.0;
 pub const NOTIFY_INITIAL_HEIGHT_LOGICAL: f64 = 240.0;
 pub const PROMPT_WIDTH_LOGICAL: f64 = 604.0;
@@ -31,6 +34,90 @@ pub struct TrayPromptPayload {
 pub struct TrayCommandEvent {
     pub action: String,
     pub profile_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayOpenedEvent {
+    pub pinned: bool,
+}
+
+pub struct TrayPopupState {
+    last_hidden_at: Mutex<Option<Instant>>,
+    last_shown_at: Mutex<Option<Instant>>,
+    anchor_x: Mutex<Option<f64>>,
+    height: Mutex<f64>,
+    pinned: AtomicBool,
+}
+
+impl Default for TrayPopupState {
+    fn default() -> Self {
+        Self {
+            last_hidden_at: Mutex::new(None),
+            last_shown_at: Mutex::new(None),
+            anchor_x: Mutex::new(None),
+            height: Mutex::new(TRAY_INITIAL_HEIGHT_LOGICAL),
+            pinned: AtomicBool::new(false),
+        }
+    }
+}
+
+impl TrayPopupState {
+    fn elapsed_since(slot: &Mutex<Option<Instant>>) -> Option<Duration> {
+        slot.lock().ok().and_then(|g| g.map(|ts| ts.elapsed()))
+    }
+
+    fn mark_shown(&self, anchor_x: Option<f64>) {
+        if let Ok(mut guard) = self.last_shown_at.lock() {
+            *guard = Some(Instant::now());
+        }
+        if let Ok(mut guard) = self.anchor_x.lock() {
+            *guard = anchor_x;
+        }
+    }
+
+    fn mark_hidden(&self) {
+        if let Ok(mut guard) = self.last_hidden_at.lock() {
+            *guard = Some(Instant::now());
+        }
+    }
+
+    fn was_hidden_recently(&self) -> bool {
+        Self::elapsed_since(&self.last_hidden_at)
+            .map(|d| d < TRAY_REOPEN_DEBOUNCE)
+            .unwrap_or(false)
+    }
+
+    fn is_within_focus_grace(&self) -> bool {
+        Self::elapsed_since(&self.last_shown_at)
+            .map(|d| d < TRAY_FOCUS_GRACE)
+            .unwrap_or(false)
+    }
+
+    fn anchor_x(&self) -> Option<f64> {
+        self.anchor_x.lock().ok().and_then(|g| *g)
+    }
+
+    fn height(&self) -> f64 {
+        self.height
+            .lock()
+            .map(|h| *h)
+            .unwrap_or(TRAY_INITIAL_HEIGHT_LOGICAL)
+    }
+
+    fn set_height(&self, height: f64) {
+        if let Ok(mut guard) = self.height.lock() {
+            *guard = height;
+        }
+    }
+
+    pub fn is_pinned(&self) -> bool {
+        self.pinned.load(Ordering::SeqCst)
+    }
+
+    pub fn set_pinned(&self, pinned: bool) {
+        self.pinned.store(pinned, Ordering::SeqCst);
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -216,55 +303,69 @@ fn perform_exit_sequence(app: &AppHandle, apply_pending_update: bool) {
 
 fn hide_tray_popup_inner(app: &AppHandle) {
     if let Some(tray_win) = app.get_webview_window("tray") {
+        if tray_win.is_visible().unwrap_or(false) {
+            let _ = app.emit_to("tray", "tray-closed", ());
+        }
         let _ = tray_win.hide();
     }
-    if let Some(state) = app.try_state::<AppState>() {
-        if let Ok(mut guard) = state.last_tray_hide_at.lock() {
-            *guard = Some(Instant::now());
-        }
+    if let Some(popup) = app.try_state::<TrayPopupState>() {
+        popup.mark_hidden();
     }
+}
+
+fn handle_tray_focus_lost(app: &AppHandle) {
+    let Some(popup) = app.try_state::<TrayPopupState>() else {
+        hide_tray_popup_inner(app);
+        return;
+    };
+
+    if popup.is_pinned() {
+        return;
+    }
+
+    // The shell briefly reclaims focus after the tray icon click; take it back instead of closing.
+    if popup.is_within_focus_grace() {
+        if let Some(tray_win) = app.get_webview_window("tray") {
+            let _ = tray_win.set_focus();
+        }
+        return;
+    }
+
+    hide_tray_popup_inner(app);
 }
 
 fn toggle_tray_popup(app: &AppHandle, click_pos: Option<PhysicalPosition<f64>>) {
     let Some(tray_win) = app.get_webview_window("tray") else {
         return;
     };
+    let popup = app.state::<TrayPopupState>();
 
     if tray_win.is_visible().unwrap_or(false) {
         hide_tray_popup_inner(app);
         return;
     }
 
-    let state = app.state::<AppState>();
-    if let Ok(guard) = state.last_tray_hide_at.lock() {
-        if let Some(ts) = *guard {
-            if ts.elapsed() < Duration::from_millis(240) {
-                return;
-            }
-        }
+    if popup.was_hidden_recently() {
+        return;
     }
 
-    if let Ok(mut guard) = state.last_tray_anchor_x.lock() {
-        *guard = click_pos.map(|p| p.x);
-    }
-
-    let target_h = state
-        .last_tray_height
-        .lock()
-        .ok()
-        .map(|h| *h)
-        .unwrap_or(TRAY_INITIAL_HEIGHT_LOGICAL);
-
+    let anchor_x = click_pos.map(|p| p.x);
     let monitor = monitor_for_point(app, click_pos);
     position_bottom_right_on_monitor(
         &tray_win,
         monitor.as_ref(),
-        click_pos.map(|p| p.x),
+        anchor_x,
         TRAY_WIDTH_LOGICAL,
-        target_h,
+        popup.height(),
     );
 
-    let _ = app.emit("tray-opened", ());
+    popup.mark_shown(anchor_x);
+    let _ = app.emit(
+        "tray-opened",
+        TrayOpenedEvent {
+            pinned: popup.is_pinned(),
+        },
+    );
     let _ = tray_win.show();
     let _ = tray_win.set_focus();
 }
@@ -295,6 +396,8 @@ fn build_aux_window(
 }
 
 pub fn setup_tray_and_windows(app: &App) -> tauri::Result<()> {
+    app.manage(TrayPopupState::default());
+
     let app_handle = app.handle().clone();
     let state = app.state::<AppState>();
     let settings = storage::load_settings(&state.data_dir)
@@ -355,7 +458,7 @@ pub fn setup_tray_and_windows(app: &App) -> tauri::Result<()> {
         let tray_win_clone = tray_win.clone();
         tray_win.on_window_event(move |event| match event {
             WindowEvent::Focused(false) => {
-                hide_tray_popup_inner(&tray_app_handle);
+                handle_tray_focus_lost(&tray_app_handle);
             }
             WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
@@ -450,11 +553,6 @@ fn build_tooltip_from_snapshot(snapshot: &serde_json::Value) -> String {
         .and_then(|p| p.get("name"))
         .and_then(|v| v.as_str())
         .unwrap_or("Unreal Build Studio");
-    let branch = snapshot
-        .get("activeProfile")
-        .and_then(|p| p.get("branchLabel"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
 
     if is_running {
         let stage = snapshot
@@ -471,11 +569,7 @@ fn build_tooltip_from_snapshot(snapshot: &serde_json::Value) -> String {
         format!("Unreal Build Studio — {fail_lbl} · {profile_name}")
     } else {
         let ready_lbl = if is_en { "Ready" } else { "Pronto" };
-        if branch.is_empty() {
-            format!("Unreal Build Studio — {ready_lbl} · {profile_name}")
-        } else {
-            format!("Unreal Build Studio — {ready_lbl} · {profile_name} · {branch}")
-        }
+        format!("Unreal Build Studio — {ready_lbl} · {profile_name}")
     }
 }
 
@@ -523,16 +617,20 @@ pub fn hide_tray_popup(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub fn set_tray_pinned(popup: State<'_, TrayPopupState>, pinned: bool) -> bool {
+    popup.set_pinned(pinned);
+    popup.is_pinned()
+}
+
+#[tauri::command]
 pub fn resize_tray_popup(
     app: AppHandle,
-    state: State<'_, AppState>,
+    popup: State<'_, TrayPopupState>,
     height: f64,
 ) -> Result<(), String> {
-    if let Ok(mut guard) = state.last_tray_height.lock() {
-        *guard = height;
-    }
+    popup.set_height(height);
     if let Some(tray_win) = app.get_webview_window("tray") {
-        let anchor_x = state.last_tray_anchor_x.lock().ok().and_then(|g| *g);
+        let anchor_x = popup.anchor_x();
         let monitor = tray_win
             .current_monitor()
             .ok()
@@ -555,7 +653,6 @@ pub fn trigger_tray_command(
     action: String,
     profile_id: Option<String>,
 ) -> Result<(), String> {
-    hide_tray_popup_inner(&app);
     let _ = app.emit(
         "tray-command",
         TrayCommandEvent {

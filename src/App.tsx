@@ -1,18 +1,45 @@
 import React from "react";
-import { AnimatePresence, motion, MotionConfig } from "motion/react";
-import { PREMIUM_EASE, SCREEN_VARIANTS } from "./components/MotionPrimitives";
+import { AnimatePresence, motion } from "motion/react";
 import { ForgeTitleBar } from "./components/ForgeUI";
+import { AmbientAuraCanvas } from "./components/AmbientAuraCanvas";
+import { StartupSplash } from "./components/StartupSplash";
+import { MotionPreferenceProvider, useMotionTokens } from "./components/motion/MotionPreference";
+import { normalizeThemeMode } from "./utils/format";
 import { I18nProvider } from "./i18n";
 import { AppControllerProvider } from "./app/AppControllerContext";
 import { AppScreenRouter } from "./app/AppScreenRouter";
 import { AppGlobalModals } from "./app/components/AppGlobalModals";
 import { AppNotificationStack } from "./app/components/AppNotificationStack";
 import { AppSidebar } from "./app/components/AppSidebar";
+import { UiScaleIndicator } from "./app/components/UiScaleIndicator";
 import { useAppController } from "./app/useAppController";
+
+const AnimatedScreen: React.FC<{
+  screen: React.ComponentProps<typeof AppScreenRouter>["screen"];
+  direction: number;
+}> = ({ screen, direction }) => {
+  const { screen: screenMotion } = useMotionTokens();
+  return (
+    <AnimatePresence mode="wait" custom={direction}>
+      <motion.div
+        key={screen}
+        custom={direction}
+        variants={screenMotion.variants}
+        initial="enter"
+        animate="center"
+        exit="exit"
+        transition={screenMotion.transition}
+        className="h-full w-full flex flex-col min-h-0"
+      >
+        <AppScreenRouter screen={screen} />
+      </motion.div>
+    </AnimatePresence>
+  );
+};
 
 export const App: React.FC = () => {
   const controller = useAppController();
-  const { booting, t, language, navigation, pipeline, closeFlow } = controller;
+  const { booting, startup, t, language, navigation, pipeline, closeFlow, aura, appearance } = controller;
   const activeProfile = controller.profilesState.activeProfile;
   const settings = controller.settingsState.settings;
   const { screen, navDir } = navigation;
@@ -21,14 +48,24 @@ export const App: React.FC = () => {
   if (booting || !activeProfile || !settings) {
     return (
       <I18nProvider language={language}>
-        <div className="h-screen w-screen bg-[var(--window-background)] text-[var(--label-primary)] flex flex-col">
-          <ForgeTitleBar
-            centerText={t("CARREGANDO WORKSPACE…", "LOADING WORKSPACE…")}
-            isRunning={false}
-            onRequestClose={() => void closeFlow.requestClose()}
+        <div className="h-screen w-screen overflow-hidden flex flex-col forge-ambient-window text-[var(--label-primary)] relative">
+          <AmbientAuraCanvas
+            theme={normalizeThemeMode(settings?.theme)}
+            auraState="idle"
+            progressPercent={0}
+            particlesEnabled={settings?.ambientParticles !== false}
           />
-          <div className="flex-1 flex items-center justify-center text-[13px] text-[var(--label-secondary)]">
-            {t("Inicializando Unreal Build Studio…", "Initializing Unreal Build Studio…")}
+          <div className="relative z-10 h-full w-full flex flex-col overflow-hidden">
+            <ForgeTitleBar
+              centerText="UNREAL BUILD STUDIO"
+              isRunning={false}
+              onRequestClose={() => void closeFlow.requestClose()}
+            />
+            <StartupSplash
+              progress={startup.progress}
+              stageLabel={startup.stageLabel}
+              countsLabel={startup.countsLabel}
+            />
           </div>
         </div>
       </I18nProvider>
@@ -46,40 +83,52 @@ export const App: React.FC = () => {
   return (
     <I18nProvider language={language}>
       <AppControllerProvider controller={controller}>
-        <MotionConfig reducedMotion="user">
-          <div className="h-screen w-screen overflow-hidden flex flex-col forge-ambient-window text-[var(--label-primary)]">
-            <ForgeTitleBar
-              centerText={titlebarCenter}
-              isRunning={isRunning}
-              onRequestClose={() => void closeFlow.requestClose()}
+        <MotionPreferenceProvider level={appearance.resolvedMotionLevel}>
+          <div className="h-screen w-screen overflow-hidden flex flex-col forge-ambient-window text-[var(--label-primary)] relative">
+            <AmbientAuraCanvas
+              theme={settings.theme ?? "dark"}
+              auraState={aura.state}
+              progressPercent={aura.progressPercent}
+              particlesEnabled={aura.particlesEnabled}
+            />
+            <div
+              aria-hidden="true"
+              className="forge-aura-overlay fixed inset-0 pointer-events-none z-0"
             />
 
-            <div className="flex-1 min-h-0 flex overflow-hidden">
-              {screen !== "welcome" && <AppSidebar />}
+            <div className="relative z-10 h-full w-full flex flex-col overflow-hidden">
+              <ForgeTitleBar
+                centerText={titlebarCenter}
+                isRunning={isRunning}
+                onRequestClose={() => void closeFlow.requestClose()}
+              />
 
-              <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col relative">
-                <AnimatePresence mode="wait" custom={navDir}>
-                  <motion.div
-                    key={screen}
-                    custom={navDir}
-                    variants={SCREEN_VARIANTS}
-                    initial="enter"
-                    animate="center"
-                    exit="exit"
-                    transition={{ duration: 0.19, ease: PREMIUM_EASE }}
-                    className="h-full w-full flex flex-col min-h-0"
-                  >
-                    <AppScreenRouter screen={screen} />
-                  </motion.div>
-                </AnimatePresence>
+              {(aura.state === "running" ||
+                aura.state === "warning" ||
+                aura.state === "steam_guard") && (
+                <div className="h-[2px] w-full bg-[var(--fill-tertiary)] overflow-hidden shrink-0">
+                  <div
+                    className="h-full forge-reactive-progress transition-[width] duration-500 ease-out"
+                    style={{ width: `${Math.max(4, Math.min(100, aura.progressPercent))}%` }}
+                  />
+                </div>
+              )}
 
-                <AppNotificationStack />
-              </main>
+              <div className="flex-1 min-h-0 flex overflow-hidden">
+                {screen !== "welcome" && <AppSidebar />}
+
+                <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col relative">
+                  <AnimatedScreen screen={screen} direction={navDir} />
+
+                  <AppNotificationStack />
+                </main>
+              </div>
             </div>
 
             <AppGlobalModals />
+            <UiScaleIndicator controller={appearance} />
           </div>
-        </MotionConfig>
+        </MotionPreferenceProvider>
       </AppControllerProvider>
     </I18nProvider>
   );

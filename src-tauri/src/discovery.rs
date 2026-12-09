@@ -1,7 +1,9 @@
+use crate::git_ops;
 use crate::models::{
-    DiscoveredMap, EngineInstallation, IdeInstallation, IdeKind, ProjectInspection, SteamSdkInfo,
-    UnrealTargetInfo,
+    DiscoveredMap, EngineInstallation, HubProjectQuickInfo, IdeInstallation, IdeKind,
+    ProjectInspection, SteamSdkInfo, UnrealTargetInfo,
 };
+use crate::repo_config;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -452,7 +454,44 @@ fn scan_umap_folder(
     }
 }
 
-pub fn inspect_uproject(uproject_path: &str) -> Result<ProjectInspection, String> {
+struct UprojectBasics {
+    upath: PathBuf,
+    project_dir: PathBuf,
+    project_name: String,
+    display_name: String,
+    engine_association: String,
+    has_cpp_source: bool,
+    targets: Vec<UnrealTargetInfo>,
+    default_game_map: String,
+    editor_startup_map: String,
+    ini_project_version: String,
+    sln_path: Option<String>,
+    git_repo_root: Option<String>,
+    thumbnail_data_url: Option<String>,
+}
+
+fn discover_project_thumbnail(project_dir: &Path, project_name: &str) -> Option<String> {
+    // Only honor explicit Project Settings thumbnail PNG/JPG stored right next to the .uproject
+    // (ignores Saved/AutoScreenshot.* viewport captures and generic engine boilerplate icons).
+    let candidates = [
+        (project_dir.join(format!("{project_name}.png")), "image/png"),
+        (project_dir.join(format!("{project_name}.jpg")), "image/jpeg"),
+        (project_dir.join(format!("{project_name}.jpeg")), "image/jpeg"),
+    ];
+    for (path, mime) in candidates {
+        if let Ok(meta) = fs::metadata(&path) {
+            if meta.is_file() && meta.len() > 0 && meta.len() <= 750_000 {
+                if let Ok(bytes) = fs::read(&path) {
+                    let b64 = git_ops::base64_encode(&bytes);
+                    return Some(format!("data:{mime};base64,{b64}"));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn read_uproject_basics(uproject_path: &str) -> Result<UprojectBasics, String> {
     let upath = PathBuf::from(uproject_path);
     if !upath.exists() {
         return Err(format!("Arquivo .uproject não encontrado: {uproject_path}"));
@@ -528,48 +567,6 @@ pub fn inspect_uproject(uproject_path: &str) -> Result<ProjectInspection, String
         }
     }
 
-    // Discover .umap files across Content/ and Plugins/**/Content/
-    let mut maps = Vec::new();
-    scan_umap_folder(
-        &project_dir.join("Content"),
-        "/Game",
-        None,
-        &default_game_map,
-        &editor_startup_map,
-        &mut maps,
-    );
-
-    let plugins_dir = project_dir.join("Plugins");
-    if plugins_dir.exists() {
-        for entry in WalkDir::new(&plugins_dir)
-            .into_iter()
-            .filter_entry(|e| !is_ignored_dir(e))
-            .flatten()
-        {
-            let p = entry.path();
-            if p.is_dir() && p.file_name().and_then(|s| s.to_str()) == Some("Content") {
-                if let Some(plugin_name) = find_plugin_name_for_content_dir(p, &plugins_dir) {
-                    let prefix = format!("/{plugin_name}");
-                    scan_umap_folder(
-                        p,
-                        &prefix,
-                        Some(plugin_name),
-                        &default_game_map,
-                        &editor_startup_map,
-                        &mut maps,
-                    );
-                }
-            }
-        }
-    }
-
-    maps.sort_by(|a, b| {
-        b.is_default_game_map
-            .cmp(&a.is_default_game_map)
-            .then_with(|| a.plugin_name.is_some().cmp(&b.plugin_name.is_some()))
-            .then_with(|| a.package_path.cmp(&b.package_path))
-    });
-
     // Solution file
     let mut sln_path = None;
     let candidate_sln = project_dir.join(format!("{project_name}.sln"));
@@ -597,20 +594,113 @@ pub fn inspect_uproject(uproject_path: &str) -> Result<ProjectInspection, String
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().replace('/', "\\"));
 
-    Ok(ProjectInspection {
-        uproject_path: upath.to_string_lossy().to_string(),
-        project_dir: project_dir.to_string_lossy().to_string(),
+    let thumbnail_data_url = discover_project_thumbnail(&project_dir, &project_name);
+
+    Ok(UprojectBasics {
+        upath,
+        project_dir,
         project_name,
         display_name,
         engine_association,
         has_cpp_source,
         targets,
-        maps,
+        default_game_map,
+        editor_startup_map,
         ini_project_version,
         sln_path,
         git_repo_root,
+        thumbnail_data_url,
+    })
+}
+
+pub fn inspect_hub_project_quick(uproject_path: &str) -> Result<HubProjectQuickInfo, String> {
+    let basics = read_uproject_basics(uproject_path)?;
+    let (git_branch, git_dirty, github_owner_repo) =
+        git_ops::inspect_git_quick(&basics.project_dir).unwrap_or((String::new(), false, None));
+
+    let repo_cfg_path = repo_config::locate_repo_config_path(uproject_path)
+        .map(|p| p.to_string_lossy().to_string());
+
+    Ok(HubProjectQuickInfo {
+        uproject_path: basics.upath.to_string_lossy().to_string(),
+        project_dir: basics.project_dir.to_string_lossy().to_string(),
+        project_name: basics.project_name,
+        display_name: basics.display_name,
+        engine_association: basics.engine_association,
+        has_cpp_source: basics.has_cpp_source,
+        targets: basics.targets,
+        ini_project_version: basics.ini_project_version,
+        sln_path: basics.sln_path,
+        git_repo_root: basics.git_repo_root,
+        git_branch,
+        git_dirty,
+        github_owner_repo,
+        thumbnail_data_url: basics.thumbnail_data_url,
+        has_repo_config: repo_cfg_path.is_some(),
+        repo_config_path: repo_cfg_path,
+    })
+}
+
+pub fn inspect_uproject(uproject_path: &str) -> Result<ProjectInspection, String> {
+    let basics = read_uproject_basics(uproject_path)?;
+
+    // Discover .umap files across Content/ and Plugins/**/Content/
+    let mut maps = Vec::new();
+    scan_umap_folder(
+        &basics.project_dir.join("Content"),
+        "/Game",
+        None,
+        &basics.default_game_map,
+        &basics.editor_startup_map,
+        &mut maps,
+    );
+
+    let plugins_dir = basics.project_dir.join("Plugins");
+    if plugins_dir.exists() {
+        for entry in WalkDir::new(&plugins_dir)
+            .into_iter()
+            .filter_entry(|e| !is_ignored_dir(e))
+            .flatten()
+        {
+            let p = entry.path();
+            if p.is_dir() && p.file_name().and_then(|s| s.to_str()) == Some("Content") {
+                if let Some(plugin_name) = find_plugin_name_for_content_dir(p, &plugins_dir) {
+                    let prefix = format!("/{plugin_name}");
+                    scan_umap_folder(
+                        p,
+                        &prefix,
+                        Some(plugin_name),
+                        &basics.default_game_map,
+                        &basics.editor_startup_map,
+                        &mut maps,
+                    );
+                }
+            }
+        }
+    }
+
+    maps.sort_by(|a, b| {
+        b.is_default_game_map
+            .cmp(&a.is_default_game_map)
+            .then_with(|| a.plugin_name.is_some().cmp(&b.plugin_name.is_some()))
+            .then_with(|| a.package_path.cmp(&b.package_path))
+    });
+
+    Ok(ProjectInspection {
+        uproject_path: basics.upath.to_string_lossy().to_string(),
+        project_dir: basics.project_dir.to_string_lossy().to_string(),
+        project_name: basics.project_name,
+        display_name: basics.display_name,
+        engine_association: basics.engine_association,
+        has_cpp_source: basics.has_cpp_source,
+        targets: basics.targets,
+        maps,
+        ini_project_version: basics.ini_project_version,
+        sln_path: basics.sln_path,
+        git_repo_root: basics.git_repo_root,
+        thumbnail_data_url: basics.thumbnail_data_url,
         config_variants: crate::config_variants::discover_config_variants(
-            &project_dir,
+            &basics.project_dir,
             &crate::config_variants::OverlayRegistry::default(),
         ),
     })
@@ -739,5 +829,46 @@ pub fn inspect_steam_sdk(input_path: &str) -> SteamSdkInfo {
         has_cached_session: !cached_accounts.is_empty(),
         cached_accounts,
         error: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quick_inspect_finds_thumbnail_and_version() {
+        let dir = std::env::temp_dir().join(format!(
+            "ubs_disc_test_{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(dir.join("Saved")).unwrap();
+        fs::create_dir_all(dir.join("Config")).unwrap();
+        let uproj = dir.join("DemoGame.uproject");
+        fs::write(&uproj, r#"{"FileVersion": 3, "EngineAssociation": "5.8"}"#).unwrap();
+        fs::write(
+            dir.join("Config").join("DefaultGame.ini"),
+            "[/Script/EngineSettings.GeneralProjectSettings]\nProjectName=Demo Studio\nProjectVersion=1.4.2\n",
+        )
+        .unwrap();
+        // AutoScreenshot.png alone should NOT count as a custom Project Settings icon
+        fs::write(dir.join("Saved").join("AutoScreenshot.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+
+        let info_no_custom = inspect_hub_project_quick(&uproj.to_string_lossy()).unwrap();
+        assert_eq!(info_no_custom.display_name, "Demo Studio");
+        assert_eq!(info_no_custom.ini_project_version, "1.4.2");
+        assert_eq!(info_no_custom.engine_association, "5.8");
+        assert!(info_no_custom.thumbnail_data_url.is_none());
+
+        // Explicit <ProjectName>.png placed by Project Settings IS recognized
+        fs::write(dir.join("DemoGame.png"), b"\x89PNG\r\n\x1a\n").unwrap();
+        let info = inspect_hub_project_quick(&uproj.to_string_lossy()).unwrap();
+        assert!(info
+            .thumbnail_data_url
+            .as_deref()
+            .unwrap_or("")
+            .starts_with("data:image/png;base64,"));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

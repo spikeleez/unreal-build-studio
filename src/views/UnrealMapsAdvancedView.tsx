@@ -626,12 +626,16 @@ export const MapsPickerView: React.FC<{
   inspection: ProjectInspection | null;
   onChangeProfile: (p: BuildProfile) => void;
   onReinspectProject: () => void;
+  onResetToRepo?: () => void;
+  onSaveToRepo?: () => void;
   onNavigate: (s: ScreenId) => void;
 }> = ({
   profile,
   inspection,
   onChangeProfile,
   onReinspectProject,
+  onResetToRepo,
+  onSaveToRepo,
   onNavigate,
 }) => {
   const { t } = useI18n();
@@ -764,6 +768,16 @@ export const MapsPickerView: React.FC<{
             <ForgeButton size="sm" onClick={() => setSelectedMaps([], "ini_default")}>
               {t("Usar DefaultEngine.ini", "Use DefaultEngine.ini")}
             </ForgeButton>
+            {onResetToRepo && (
+              <ForgeButton size="sm" onClick={onResetToRepo}>
+                {t("Redefinir padrão do repo", "Reset to repo default")}
+              </ForgeButton>
+            )}
+            {onSaveToRepo && (
+              <ForgeButton size="sm" variant="primary" onClick={onSaveToRepo}>
+                {t("Salvar mapas no repo", "Save maps to repo")}
+              </ForgeButton>
+            )}
             <ForgeButton size="sm" onClick={onReinspectProject}>
               {t("Reescanear disco", "Rescan disk")}
             </ForgeButton>

@@ -18,13 +18,20 @@ export type BuildStatus = "success" | "failed" | "cancelled";
 export type ProfileAccentColor =
   | "mint"
   | "blue"
-  | "indigo"
+  | "titanium"
   | "purple"
   | "pink"
   | "orange"
   | "yellow"
-  | "cyan";
+  | "ruby";
 export type ThemeMode = "light" | "dark" | "onyx";
+export type AppAuraState =
+  | "idle"
+  | "running"
+  | "warning"
+  | "steam_guard"
+  | "success"
+  | "failed";
 export type AppLanguage = "pt-BR" | "en";
 export type UpdateChannel = "stable" | "beta";
 export type CloseBehavior = "ask" | "tray" | "exit";
@@ -85,6 +92,7 @@ export interface ProjectInspection {
   iniProjectVersion: string;
   slnPath: string | null;
   gitRepoRoot: string | null;
+  thumbnailDataUrl?: string | null;
   configVariants?: ConfigVariant[];
 }
 
@@ -120,6 +128,56 @@ export interface ConfigVariantFilePreview {
   mergedContent: string;
   changes: ConfigOverrideChange[];
   warnings: string[];
+}
+
+export interface HubProjectQuickInfo {
+  uprojectPath: string;
+  projectDir: string;
+  projectName: string;
+  displayName: string;
+  engineAssociation: string;
+  hasCppSource: boolean;
+  targets: UnrealTargetInfo[];
+  iniProjectVersion: string;
+  slnPath: string | null;
+  gitRepoRoot: string | null;
+  gitBranch: string;
+  gitDirty: boolean;
+  githubOwnerRepo: string | null;
+  thumbnailDataUrl?: string | null;
+  hasRepoConfig?: boolean;
+  repoConfigPath?: string | null;
+}
+
+export interface ProjectRepoPreset {
+  unrealConfig?: UnrealBuildConfig | null;
+  steamSetLiveBranch?: string | null;
+  steamPreviewOnly?: boolean | null;
+}
+
+export interface ProjectRepoConfig {
+  schemaVersion: number;
+  projectName: string;
+  engineAssociation: string;
+  updatedAt: string;
+  presets: Record<string, ProjectRepoPreset>;
+  gitConfig: GitProfileConfig;
+  versionConfig: VersionConfig;
+  unrealConfig: UnrealBuildConfig;
+  outputConfig: OutputConfig;
+  steamConfig: SteamConfig;
+  automation: AutomationConfig;
+  notificationConfig: NotificationConfig;
+}
+
+export interface ProjectRepoConfigStatus {
+  found: boolean;
+  configPath: string | null;
+  fileName: string;
+  hasLocalOverrides: boolean;
+  config: ProjectRepoConfig | null;
+  availablePresets: string[];
+  error: string | null;
 }
 
 export interface GitBranchInfo {
@@ -158,6 +216,13 @@ export interface GitRepoStatus {
   branches: GitBranchInfo[];
   tags: string[];
   worktrees: GitWorktreeInfo[];
+}
+
+export interface GitBranchesSnapshot {
+  isGitRepo: boolean;
+  repoRoot: string;
+  currentBranch: string | null;
+  branches: GitBranchInfo[];
 }
 
 export interface GitCommitInfo {
@@ -486,7 +551,6 @@ export interface TrayProfileSummary {
   accentColor: ProfileAccentColor;
   configuration: BuildConfiguration;
   engineLabel: string;
-  branchLabel: string;
   steamBranchLabel: string;
   buildNumber: number;
   versionLabel: string;
@@ -512,12 +576,12 @@ export interface TraySnapshot {
   latestBuildNumber: number | null;
   latestBuildVersion: string | null;
   latestBuildStatus: BuildStatus | null;
-  latestBuildBranch: string | null;
-  latestBuildOutputPath: string | null;
-  gitSyncDone: boolean;
-  buildStageDone: boolean;
   steamStageDone: boolean;
   activeRunMode: PipelineActionMode | null;
+}
+
+export interface TrayOpenedEvent {
+  pinned: boolean;
 }
 
 export interface TrayNotificationPayload {
@@ -529,6 +593,16 @@ export interface TrayNotificationPayload {
   theme: ThemeMode;
   language?: AppLanguage;
   accentColor: ProfileAccentColor;
+}
+
+export type TextSize = "small" | "default" | "large" | "extra_large";
+
+export type MotionLevel = "system" | "off" | "subtle" | "standard" | "expressive";
+
+export interface AppearanceSettings {
+  uiScalePercent: number;
+  textSize: TextSize;
+  motionLevel: MotionLevel;
 }
 
 export interface GlobalSettings {
@@ -566,6 +640,11 @@ export interface GlobalSettings {
   notifyOnFailure?: boolean;
   notifySoundWhenFocused?: boolean;
   notifyBannerWhenFocused?: boolean;
+  engineOrder?: string[];
+  hiddenEngines?: string[];
+  appAccent?: ProfileAccentColor;
+  ambientParticles?: boolean;
+  appearance?: AppearanceSettings;
 }
 
 export type AppUpdatePhase =

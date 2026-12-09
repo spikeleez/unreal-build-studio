@@ -1,0 +1,58 @@
+import React from "react";
+import { PlatformBuildView } from "../../views/PlatformBuildView";
+import { useWorkspace } from "../AppControllerContext";
+
+export const PlatformBuildScreen: React.FC = () => {
+  const {
+    changeProfile,
+    engines,
+    existingUploadDir,
+    gitStatus,
+    inspection,
+    isRunning,
+    openExportProfile,
+    previewRootDir,
+    previewGroupDir,
+    previewOutDir,
+    previewZipPath,
+    profile,
+    profiles,
+    resetProjectToRepo,
+    saveProjectToRepo,
+    sdkInfo,
+    setExistingUploadDir,
+    setScreen,
+    settings,
+    showToast,
+    startPipeline,
+  } = useWorkspace();
+
+  return (
+    <PlatformBuildView
+      profile={profile}
+      profiles={profiles}
+      settings={settings}
+      engines={engines}
+      inspection={inspection}
+      gitStatus={gitStatus}
+      sdkInfo={sdkInfo}
+      previewRootDir={previewRootDir}
+      previewGroupDir={previewGroupDir}
+      previewOutDir={previewOutDir}
+      previewZipPath={previewZipPath}
+      existingUploadDir={existingUploadDir}
+      isRunning={isRunning}
+      onChangeProfile={changeProfile}
+      onChangeExistingUploadDir={setExistingUploadDir}
+      onBackToHub={() => setScreen("overview")}
+      onNavigate={setScreen}
+      onStartPipeline={(mode) =>
+        startPipeline(mode, mode === "steam_only" ? existingUploadDir : null)
+      }
+      onResetToRepo={(presetName) => resetProjectToRepo(profile, presetName)}
+      onSaveToRepo={() => saveProjectToRepo(profile)}
+      onExportConfig={() => void openExportProfile(profile)}
+      onShowToast={showToast}
+    />
+  );
+};

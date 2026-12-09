@@ -7,7 +7,6 @@ import { CleanupConfirmModal } from "../../views/OutputDiskView";
 import { CancelConfirmModal } from "../../views/PipelineExecutionViews";
 import { PatchNotesModal } from "../../views/WelcomeAndPatchNotesView";
 import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
-import { ProfileNameModal } from "./ProfileNameModal";
 
 export const AppGlobalModals: React.FC = () => {
   const { modals, closeFlow, traySnapshot, actions } = useAppControllerContext();
@@ -81,12 +80,6 @@ export const AppGlobalModals: React.FC = () => {
         appVersion={currentAppVersion}
         repoUrl={updaterSnapshot?.repoUrl || updateStatus?.repoUrl}
         onDismiss={actions.dismissPatchNotes}
-      />
-
-      <ProfileNameModal
-        request={modals.profileNameRequest}
-        onClose={() => modals.setProfileNameRequest(null)}
-        onSubmit={actions.submitProfileName}
       />
     </>
   );

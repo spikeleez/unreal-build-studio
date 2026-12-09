@@ -137,6 +137,11 @@ pub fn default_global_settings() -> GlobalSettings {
         notify_on_failure: true,
         notify_sound_when_focused: true,
         notify_banner_when_focused: false,
+        engine_order: Vec::new(),
+        hidden_engines: Vec::new(),
+        app_accent: ProfileAccentColor::Mint,
+        ambient_particles: true,
+        appearance: crate::models::AppearanceSettings::default(),
     }
 }
 

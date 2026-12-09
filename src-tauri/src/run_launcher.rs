@@ -13,6 +13,7 @@ pub struct PipelineLaunchRequest {
     pub existing_output_override: Option<String>,
     pub trigger: BuildTrigger,
     pub persist_profile: bool,
+    pub run_id: Option<String>,
 }
 
 #[derive(Debug)]
@@ -50,7 +51,10 @@ struct PipelineStartedEvent {
     trigger: BuildTrigger,
 }
 
-fn reserve_run_slot(state: &AppState) -> Result<Arc<ActiveRunControl>, LaunchError> {
+fn reserve_run_slot(
+    state: &AppState,
+    run_id: Option<String>,
+) -> Result<Arc<ActiveRunControl>, LaunchError> {
     let mut guard = state
         .active_run
         .lock()
@@ -58,7 +62,8 @@ fn reserve_run_slot(state: &AppState) -> Result<Arc<ActiveRunControl>, LaunchErr
     if guard.is_some() {
         return Err(LaunchError::Busy);
     }
-    let control = Arc::new(ActiveRunControl::new(Uuid::new_v4().to_string()));
+    let run_id = run_id.unwrap_or_else(|| Uuid::new_v4().to_string());
+    let control = Arc::new(ActiveRunControl::new(run_id));
     *guard = Some(Arc::clone(&control));
     Ok(control)
 }
@@ -83,13 +88,14 @@ fn prepare_run(
 }
 
 /// Reserves the single pipeline slot and runs the pipeline on a worker thread.
+/// Callers that track the run elsewhere must pass `request.run_id`, so the id is known before the run can finish.
 /// Performs blocking file I/O, so async callers must invoke it from a blocking context.
 pub fn launch_pipeline(
     app: &AppHandle,
     request: PipelineLaunchRequest,
 ) -> Result<String, LaunchError> {
     let state = app.state::<AppState>();
-    let control = reserve_run_slot(&state)?;
+    let control = reserve_run_slot(&state, request.run_id.clone())?;
 
     let (profile, settings) = match prepare_run(&state, &request) {
         Ok(prepared) => prepared,

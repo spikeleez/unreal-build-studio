@@ -1,4 +1,5 @@
 import React from "react";
+import { BrandIconSteamMono } from "./BrandIcons";
 
 export interface ForgeIconProps {
   className?: string;
@@ -155,24 +156,7 @@ export const ForgeIconFolder: React.FC<ForgeIconProps> = ({
 
 export const ForgeIconSteam: React.FC<ForgeIconProps> = ({
   className = "w-[20px] h-[20px]",
-}) => (
-  <svg
-    width="20"
-    height="20"
-    viewBox="0 0 20 20"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    className={className}
-  >
-    <path
-      d="M9.99967 13.3333V2.5M14.1663 6.66667L9.99967 2.5L5.83301 6.66667M3.33301 12.5V16.6667H16.6663V12.5"
-      stroke="currentColor"
-      strokeWidth="1.45833"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
+}) => <BrandIconSteamMono className={className} />;
 
 export const ForgeIconBell: React.FC<ForgeIconProps> = ({
   className = "w-[20px] h-[20px]",
