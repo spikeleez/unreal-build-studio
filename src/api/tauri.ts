@@ -241,6 +241,9 @@ export const api = {
 
   hideTrayPopup: () => invoke<void>("hide_tray_popup"),
 
+  setTrayPinned: (pinned: boolean) =>
+    invoke<boolean>("set_tray_pinned", { pinned }),
+
   resizeTrayPopup: (height: number) =>
     invoke<void>("resize_tray_popup", { height }),
 

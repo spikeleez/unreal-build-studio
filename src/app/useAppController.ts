@@ -130,8 +130,6 @@ export function useAppController() {
       activeProfile,
       engines: environment.engines,
       engineAssociation: project.inspection?.engineAssociation || "",
-      gitStatus: project.gitStatus,
-      ghSummary: project.ghSummary,
       history,
       existingUploadDir,
       previewOutDir: previews.previewOutDir,
@@ -590,9 +588,7 @@ export function useAppController() {
     }
     if (!chosenProfile) return;
 
-    if (action === "sync") {
-      await startPipeline("git_only", null, chosenProfile);
-    } else if (action === "build") {
+    if (action === "build") {
       await startPipeline("unreal_only", null, chosenProfile);
     } else if (action === "full") {
       await startPipeline("full_pipeline", null, chosenProfile);

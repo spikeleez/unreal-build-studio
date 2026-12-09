@@ -450,7 +450,6 @@ export interface TrayProfileSummary {
   accentColor: ProfileAccentColor;
   configuration: BuildConfiguration;
   engineLabel: string;
-  branchLabel: string;
   steamBranchLabel: string;
   buildNumber: number;
   versionLabel: string;
@@ -476,12 +475,12 @@ export interface TraySnapshot {
   latestBuildNumber: number | null;
   latestBuildVersion: string | null;
   latestBuildStatus: BuildStatus | null;
-  latestBuildBranch: string | null;
-  latestBuildOutputPath: string | null;
-  gitSyncDone: boolean;
-  buildStageDone: boolean;
   steamStageDone: boolean;
   activeRunMode: PipelineActionMode | null;
+}
+
+export interface TrayOpenedEvent {
+  pinned: boolean;
 }
 
 export interface TrayNotificationPayload {
