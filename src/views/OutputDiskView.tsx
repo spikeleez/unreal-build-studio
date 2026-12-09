@@ -206,6 +206,7 @@ const FOLDER_TOKENS = [
   "{ProjectName}",
   "{Branch}",
   "{ShortCommit}",
+  "{Variant}",
   "{Day}",
   "{Month}",
   "{Year}",
@@ -221,6 +222,7 @@ const ZIP_TOKENS = [
   "{Date}",
   "{Platform}",
   "{Config}",
+  "{Variant}",
 ] as const;
 
 function stripPrefixPath(fullPath: string, basePath: string): string {

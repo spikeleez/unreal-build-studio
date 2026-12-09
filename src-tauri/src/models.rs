@@ -240,6 +240,8 @@ pub struct ProjectInspection {
     pub ini_project_version: String,
     pub sln_path: Option<String>,
     pub git_repo_root: Option<String>,
+    #[serde(default)]
+    pub config_variants: Vec<crate::config_variants::ConfigVariant>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -503,6 +505,14 @@ pub struct UnrealBuildConfig {
     pub additional_build_options: String,
     pub additional_cooker_options: String,
     pub additional_pak_options: String,
+    #[serde(default)]
+    pub config_variant: String,
+}
+
+impl UnrealBuildConfig {
+    pub fn selected_config_variant(&self) -> Option<&str> {
+        Some(self.config_variant.trim()).filter(|name| !name.is_empty())
+    }
 }
 
 pub fn default_organization_pattern() -> String {
@@ -819,6 +829,8 @@ pub struct BuildHistoryEntry {
     pub maps_used: Vec<String>,
     #[serde(default)]
     pub trigger: BuildTrigger,
+    #[serde(default)]
+    pub config_variant: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

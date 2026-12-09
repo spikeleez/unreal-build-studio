@@ -609,6 +609,10 @@ pub fn inspect_uproject(uproject_path: &str) -> Result<ProjectInspection, String
         ini_project_version,
         sln_path,
         git_repo_root,
+        config_variants: crate::config_variants::discover_config_variants(
+            &project_dir,
+            &crate::config_variants::OverlayRegistry::default(),
+        ),
     })
 }
 

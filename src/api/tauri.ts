@@ -6,6 +6,8 @@ import type {
   BuildHistoryEntry,
   BuildLogSummary,
   BuildProfile,
+  ConfigVariant,
+  ConfigVariantFilePreview,
   DiskVolumeInfo,
   EngineInstallation,
   GitCommitInfo,
@@ -65,6 +67,10 @@ export const api = {
   rescanEnvironment: () => invoke<RescanResult>("rescan_environment"),
   inspectProject: (uprojectPath: string) =>
     invoke<ProjectInspection>("inspect_project", { uprojectPath }),
+  listConfigVariants: (uprojectPath: string) =>
+    invoke<ConfigVariant[]>("list_config_variants", { uprojectPath }),
+  previewConfigVariant: (uprojectPath: string, variantName: string) =>
+    invoke<ConfigVariantFilePreview[]>("preview_config_variant", { uprojectPath, variantName }),
   inspectSteamSdk: (sdkPath: string) => invoke<SteamSdkInfo>("inspect_steam_sdk", { sdkPath }),
 
   listProfiles: () => invoke<BuildProfile[]>("list_profiles"),

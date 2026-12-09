@@ -1,3 +1,7 @@
+use crate::config_variants::{
+    backup_root, find_config_variant, recover_interrupted_sessions, ConfigVariantApplier,
+    ConfigVariantSession, OverlayRegistry,
+};
 use crate::discovery::{
     discover_unreal_engines, inspect_steam_sdk, inspect_uproject,
 };
@@ -230,6 +234,10 @@ pub fn execute_pipeline(
                     pinned: false,
                     maps_used: profile.unreal_config.selected_maps.clone(),
                     trigger: trigger.clone(),
+                    config_variant: profile
+                        .unreal_config
+                        .selected_config_variant()
+                        .map(str::to_string),
                 };
                 if let Some(n) = &notifier {
                     let finished = BuildNotification::finished(&fail_entry, settings.language.clone());
@@ -389,6 +397,53 @@ impl Drop for WorkspaceRestorer<'_> {
     }
 }
 
+fn apply_selected_config_variant(
+    data_dir: &Path,
+    profile: &BuildProfile,
+    project_dir: &Path,
+    run_id: &str,
+    sink: &LogSink,
+) -> Result<Option<ConfigVariantSession>, String> {
+    let Some(name) = profile.unreal_config.selected_config_variant() else {
+        return Ok(None);
+    };
+    let log = |level: &str, message: &str| sink.emit("config", level, message);
+    let root = backup_root(data_dir);
+    recover_interrupted_sessions(&root, &log);
+
+    let registry = OverlayRegistry::default();
+    let variant = find_config_variant(project_dir, name, &registry)?;
+    if variant.files.is_empty() {
+        sink.emit(
+            "config",
+            "warn",
+            &format!("A Variant '{}' não tem arquivos .ini; a build usará as configs base.", variant.name),
+        );
+    }
+    for ignored in &variant.ignored_files {
+        sink.emit("config", "warn", &format!("Variant '{}': arquivo ignorado {ignored}", variant.name));
+    }
+    sink.emit(
+        "config",
+        "stage",
+        &format!(
+            "Aplicando Variant de config '{}' ({} arquivo(s)) sobre as configs do projeto...",
+            variant.display_name,
+            variant.files.len()
+        ),
+    );
+    let session = ConfigVariantApplier::new(&registry).apply(project_dir, &variant, &root.join(run_id), &log)?;
+    Ok(Some(session))
+}
+
+fn restore_config_variant(session: Option<ConfigVariantSession>, sink: &LogSink) {
+    if let Some(mut session) = session {
+        if let Err(err) = session.restore(&|level, message| sink.emit("config", level, message)) {
+            sink.emit("config", "error", &err);
+        }
+    }
+}
+
 fn persist_next_build_number(data_dir: &Path, profile: &mut BuildProfile, used_build_number: u32) {
     let next = used_build_number.saturating_add(1);
     let mut latest = get_profile(data_dir, &profile.id).unwrap_or_else(|_| profile.clone());
@@ -541,6 +596,10 @@ fn execute_inner(
         ctx.set("BUILD_NUMBER", profile.version_config.build_number.to_string());
         ctx.set("VERSION", format_version(&profile.version_config));
         ctx.set("MODE", format!("{:?}", mode));
+        ctx.set(
+            "CONFIG_VARIANT",
+            profile.unreal_config.selected_config_variant().unwrap_or_default(),
+        );
     }
 
     // 1. GIT SYNC
@@ -659,6 +718,7 @@ fn execute_inner(
         build_number: profile.version_config.build_number,
         branch: &branch_label,
         short_commit: effective_commit,
+        config_variant: profile.unreal_config.selected_config_variant(),
     };
     let resolved_layout = resolve_output_layout(&profile.output_config, &out_ctx);
     let (output_dir, group_dir_opt) = match existing_output_override
@@ -676,6 +736,8 @@ fn execute_inner(
         }
         None => (resolved_layout.output_dir, resolved_layout.group_dir),
     };
+
+    let mut applied_config_variant: Option<String> = None;
 
     // Resolve Engine
     let mut engine_version_label = inspection.engine_association.clone();
@@ -738,6 +800,12 @@ fn execute_inner(
             }
         }
 
+        let variant_session =
+            apply_selected_config_variant(data_dir, profile, &active_project_dir, run_id, sink)?;
+        applied_config_variant = variant_session
+            .as_ref()
+            .map(|session| session.variant_name().to_string());
+
         // Apply retention policy BEFORE or AFTER? Better: apply ReplacePrevious before if fixed name, or keep_last_n after!
         if !profile.unreal_config.incremental_cook && !profile.unreal_config.no_clean_stage {
             std::fs::create_dir_all(&output_dir)
@@ -790,6 +858,7 @@ fn execute_inner(
             }
             sink.emit("unreal", "success", "Build Dedicated Server concluída com sucesso!");
         }
+        restore_config_variant(variant_session, sink);
 
         artifacts.output_dir = Some(output_dir.clone());
         hooks.run(HookStage::AfterUnreal, &artifacts.hook_context)?;
@@ -985,6 +1054,7 @@ fn execute_inner(
         pinned: false,
         maps_used: profile.unreal_config.selected_maps.clone(),
         trigger: BuildTrigger::default(),
+        config_variant: applied_config_variant,
     };
 
     Ok(Some(entry))
