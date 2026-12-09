@@ -3,6 +3,7 @@ use crate::models::{
     GitHubRepoSummary, GitProfileConfig, GitRepoStatus, GitSyncMode, GitTargetMode,
     GitWorktreeInfo,
 };
+use crate::http_client::build_http_client;
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::fs;
@@ -131,7 +132,7 @@ fn ref_exists(repo_dir: &Path, full_ref: &str) -> bool {
 
 pub fn base64_encode(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity((bytes.len() + 2) / 3 * 4);
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let b0 = chunk[0] as u32;
         let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
@@ -911,19 +912,7 @@ pub async fn fetch_github_summary(
     owner_repo: &str,
     pat: Option<&str>,
 ) -> Result<GitHubRepoSummary, String> {
-    let mut client_builder = reqwest::Client::builder()
-        .user_agent("UnrealBuildStudio/1.0")
-        .timeout(std::time::Duration::from_secs(8));
-    if let Ok(cert_path) = std::env::var("SSL_CERT_FILE") {
-        if let Ok(bytes) = fs::read(&cert_path) {
-            if let Ok(cert) = reqwest::Certificate::from_pem(&bytes) {
-                client_builder = client_builder.add_root_certificate(cert);
-            }
-        }
-    }
-    let client = client_builder
-        .build()
-        .map_err(|e| format!("Erro criando cliente HTTP: {e}"))?;
+    let client = build_http_client(Duration::from_secs(8))?;
 
     let apply_auth = |req: reqwest::RequestBuilder| -> reqwest::RequestBuilder {
         let r = req.header("Accept", "application/vnd.github+json");

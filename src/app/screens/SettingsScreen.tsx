@@ -1,9 +1,11 @@
 import React from "react";
 import { api } from "../../api/tauri";
 import { SettingsView } from "../../views/SettingsView";
-import { useWorkspace } from "../AppControllerContext";
+import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
+import { DEFAULT_UI_SCALE_PERCENT, UI_SCALE_STEPS } from "../appearance/appearanceModel";
 
 export const SettingsScreen: React.FC = () => {
+  const { appearance } = useAppControllerContext();
   const {
     engines,
     globalSecrets,
@@ -54,6 +56,14 @@ export const SettingsScreen: React.FC = () => {
       requestedTab={settingsRequestedTab}
       onOpenPatchNotes={() => setPatchNotesOpen(true)}
       onReopenWelcome={() => setScreen("welcome")}
+      appearanceControls={{
+        appearance: appearance.appearance,
+        scaleSteps: UI_SCALE_STEPS,
+        defaultScalePercent: DEFAULT_UI_SCALE_PERCENT,
+        onChange: appearance.updateAppearance,
+        onStepScale: appearance.stepUiScale,
+        onResetScale: appearance.resetUiScale,
+      }}
     />
   );
 };

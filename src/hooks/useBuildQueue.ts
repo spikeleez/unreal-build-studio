@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { automationApi } from "../api/automation";
+import { useTauriEvent } from "./useTauriEvent";
 import type {
   BuildQueueSnapshot,
   EnqueueBuildRequest,
@@ -29,23 +29,16 @@ export function useBuildQueue(): BuildQueueController {
   const [queue, setQueue] = useState<BuildQueueSnapshot>(EMPTY_QUEUE);
   const [error, setError] = useState<string | null>(null);
 
+  useTauriEvent<BuildQueueSnapshot>("build-queue-changed", setQueue);
+
   useEffect(() => {
     let alive = true;
-    let unlisten: (() => void) | null = null;
-
     automationApi
       .getBuildQueue()
       .then((snapshot) => alive && setQueue(snapshot))
       .catch((e) => alive && setError(String(e)));
-
-    listen<BuildQueueSnapshot>("build-queue-changed", (ev) => setQueue(ev.payload)).then((u) => {
-      if (alive) unlisten = u;
-      else u();
-    });
-
     return () => {
       alive = false;
-      unlisten?.();
     };
   }, []);
 

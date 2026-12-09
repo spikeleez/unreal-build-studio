@@ -183,6 +183,54 @@ fn default_notification_volume() -> u8 {
     75
 }
 
+pub const DEFAULT_UI_SCALE_PERCENT: u16 = 100;
+
+fn default_ui_scale_percent() -> u16 {
+    DEFAULT_UI_SCALE_PERCENT
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum TextSize {
+    Small,
+    #[default]
+    Default,
+    Large,
+    ExtraLarge,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MotionLevel {
+    System,
+    Off,
+    Subtle,
+    #[default]
+    Standard,
+    Expressive,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AppearanceSettings {
+    #[serde(default = "default_ui_scale_percent")]
+    pub ui_scale_percent: u16,
+    #[serde(default)]
+    pub text_size: TextSize,
+    #[serde(default)]
+    pub motion_level: MotionLevel,
+}
+
+impl Default for AppearanceSettings {
+    fn default() -> Self {
+        Self {
+            ui_scale_percent: DEFAULT_UI_SCALE_PERCENT,
+            text_size: TextSize::default(),
+            motion_level: MotionLevel::default(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineInstallation {
@@ -870,6 +918,7 @@ pub struct GlobalSettings {
     pub app_accent: ProfileAccentColor,
     #[serde(default = "default_true")]
     pub ambient_particles: bool,
+    pub appearance: AppearanceSettings,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

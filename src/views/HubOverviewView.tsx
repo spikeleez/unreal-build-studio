@@ -53,7 +53,7 @@ import {
   ForgeStatusBadge,
   type ScreenId,
 } from "../components/ForgeUI";
-import { POPOVER_SPRING } from "../components/MotionPrimitives";
+import { useMotionTokens } from "../components/motion/MotionPreference";
 import { useI18n } from "../i18n";
 import type {
   BuildHistoryEntry,
@@ -1335,6 +1335,7 @@ const EngineContextMenu: React.FC<{
   onRemoveEngine,
 }) => {
   const { t } = useI18n();
+  const motionTokens = useMotionTokens();
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1353,10 +1354,7 @@ const EngineContextMenu: React.FC<{
   return (
     <motion.div
       ref={ref}
-      initial={{ opacity: 0, y: -4, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -4, scale: 0.96 }}
-      transition={POPOVER_SPRING}
+      {...motionTokens.popover}
       className="absolute right-0 top-[calc(100%+6px)] z-50 w-[224px] rounded-[13px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[6px] flex flex-col gap-[2px]"
       style={{ backdropFilter: "blur(8px)" }}
     >
@@ -1430,6 +1428,7 @@ const ProjectMoreMenu: React.FC<{
   onDelete,
 }) => {
   const { t } = useI18n();
+  const motionTokens = useMotionTokens();
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1448,10 +1447,7 @@ const ProjectMoreMenu: React.FC<{
   return (
     <motion.div
       ref={ref}
-      initial={{ opacity: 0, y: -4, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -4, scale: 0.96 }}
-      transition={POPOVER_SPRING}
+      {...motionTokens.popover}
       className="absolute left-0 top-[calc(100%+6px)] z-50 w-[268px] rounded-[13px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[6px] flex flex-col gap-[2px]"
       style={{ backdropFilter: "blur(8px)" }}
     >

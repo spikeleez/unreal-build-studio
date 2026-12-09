@@ -515,7 +515,6 @@ export interface TrayProfileSummary {
   accentColor: ProfileAccentColor;
   configuration: BuildConfiguration;
   engineLabel: string;
-  branchLabel: string;
   steamBranchLabel: string;
   buildNumber: number;
   versionLabel: string;
@@ -541,12 +540,12 @@ export interface TraySnapshot {
   latestBuildNumber: number | null;
   latestBuildVersion: string | null;
   latestBuildStatus: BuildStatus | null;
-  latestBuildBranch: string | null;
-  latestBuildOutputPath: string | null;
-  gitSyncDone: boolean;
-  buildStageDone: boolean;
   steamStageDone: boolean;
   activeRunMode: PipelineActionMode | null;
+}
+
+export interface TrayOpenedEvent {
+  pinned: boolean;
 }
 
 export interface TrayNotificationPayload {
@@ -558,6 +557,16 @@ export interface TrayNotificationPayload {
   theme: ThemeMode;
   language?: AppLanguage;
   accentColor: ProfileAccentColor;
+}
+
+export type TextSize = "small" | "default" | "large" | "extra_large";
+
+export type MotionLevel = "system" | "off" | "subtle" | "standard" | "expressive";
+
+export interface AppearanceSettings {
+  uiScalePercent: number;
+  textSize: TextSize;
+  motionLevel: MotionLevel;
 }
 
 export interface GlobalSettings {
@@ -599,6 +608,7 @@ export interface GlobalSettings {
   hiddenEngines?: string[];
   appAccent?: ProfileAccentColor;
   ambientParticles?: boolean;
+  appearance?: AppearanceSettings;
 }
 
 export type AppUpdatePhase =

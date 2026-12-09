@@ -1,0 +1,205 @@
+import React from "react";
+import { Minus, Plus, RotateCcw } from "lucide-react";
+import { ForgeButton, ForgeCard, ForgeRadio } from "../../components/ForgeUI";
+import { ForgeSegmentedControl, type ForgeSegmentedOption } from "../../components/ForgeSegmentedControl";
+import { useI18n } from "../../i18n";
+import type { AppearanceSettings, MotionLevel, TextSize } from "../../types/models";
+
+export interface AppearanceControls {
+  appearance: AppearanceSettings;
+  scaleSteps: readonly number[];
+  defaultScalePercent: number;
+  onChange: (patch: Partial<AppearanceSettings>) => void;
+  onStepScale: (direction: "in" | "out") => void;
+  onResetScale: () => void;
+}
+
+interface LabeledOption<T> {
+  id: T;
+  pt: string;
+  en: string;
+  descriptionPt: string;
+  descriptionEn: string;
+}
+
+const TEXT_SIZE_OPTIONS: readonly LabeledOption<TextSize>[] = [
+  { id: "small", pt: "Pequeno", en: "Small", descriptionPt: "92%", descriptionEn: "92%" },
+  { id: "default", pt: "Padrão", en: "Default", descriptionPt: "100%", descriptionEn: "100%" },
+  { id: "large", pt: "Grande", en: "Large", descriptionPt: "108%", descriptionEn: "108%" },
+  { id: "extra_large", pt: "Muito grande", en: "Extra large", descriptionPt: "116%", descriptionEn: "116%" },
+];
+
+const MOTION_OPTIONS: readonly LabeledOption<MotionLevel>[] = [
+  {
+    id: "off",
+    pt: "Desligado",
+    en: "Off",
+    descriptionPt: "Sem animações. Telas, janelas e menus aparecem instantaneamente.",
+    descriptionEn: "No animation. Screens, dialogs and menus appear instantly.",
+  },
+  {
+    id: "subtle",
+    pt: "Sutil",
+    en: "Subtle",
+    descriptionPt: "Apenas fades curtos, sem deslocamento, rebote ou rolagem elástica.",
+    descriptionEn: "Short fades only, without movement, bounce or elastic scrolling.",
+  },
+  {
+    id: "standard",
+    pt: "Padrão",
+    en: "Standard",
+    descriptionPt: "O equilíbrio recomendado entre fluidez e rapidez.",
+    descriptionEn: "The recommended balance between fluidity and speed.",
+  },
+  {
+    id: "expressive",
+    pt: "Expressivo",
+    en: "Expressive",
+    descriptionPt: "Transições mais amplas e molas com leve rebote.",
+    descriptionEn: "Wider transitions and springs with a gentle bounce.",
+  },
+  {
+    id: "system",
+    pt: "Seguir o Windows",
+    en: "Follow Windows",
+    descriptionPt: "Usa Sutil quando os efeitos de animação do Windows estão desligados e Padrão nos demais casos.",
+    descriptionEn: "Uses Subtle when Windows animation effects are off, Standard otherwise.",
+  },
+];
+
+const KEY_HINT_CLASS =
+  "inline-flex items-center h-[20px] px-[6px] rounded-[6px] border border-[var(--border-control)] bg-[var(--surface-control)] font-mono-code text-[11px] leading-[14px] text-[var(--label-primary)]";
+
+export const AppearanceSettingsSection: React.FC<{
+  controls: AppearanceControls;
+  showScaleCard: boolean;
+  showMotionCard: boolean;
+}> = ({ controls, showScaleCard, showMotionCard }) => {
+  const { t } = useI18n();
+  const { appearance, scaleSteps, defaultScalePercent, onChange, onStepScale, onResetScale } = controls;
+  const percent = appearance.uiScalePercent;
+  const isDefaultScale = percent === defaultScalePercent;
+
+  const scaleOptions: ForgeSegmentedOption<number>[] = scaleSteps.map((step) => ({
+    id: step,
+    label: `${step}%`,
+  }));
+  const textSizeOptions: ForgeSegmentedOption<TextSize>[] = TEXT_SIZE_OPTIONS.map((option) => ({
+    id: option.id,
+    label: t(option.pt, option.en),
+    title: t(option.descriptionPt, option.descriptionEn),
+  }));
+
+  return (
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
+      {showScaleCard && (
+        <ForgeCard className="flex flex-col gap-[16px]">
+          <div className="flex items-start justify-between gap-[14px]">
+            <div className="flex flex-col gap-[3px] min-w-0">
+              <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                {t("Escala da interface", "Interface scale")}
+              </h3>
+              <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0">
+                {t(
+                  "Aumenta ou reduz toda a janela principal, incluindo ícones, espaçamentos e textos.",
+                  "Enlarges or shrinks the whole main window, including icons, spacing and text."
+                )}
+              </p>
+            </div>
+            <div className="flex items-center gap-[6px] shrink-0">
+              <ForgeButton size="sm" variant="secondary" onClick={() => onStepScale("out")} title="Ctrl -">
+                <Minus className="w-[14px] h-[14px]" />
+              </ForgeButton>
+              <span className="min-w-[52px] text-center font-mono-code text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] tabular-nums">
+                {percent}%
+              </span>
+              <ForgeButton size="sm" variant="secondary" onClick={() => onStepScale("in")} title="Ctrl +">
+                <Plus className="w-[14px] h-[14px]" />
+              </ForgeButton>
+            </div>
+          </div>
+
+          <ForgeSegmentedControl
+            layoutId="settings-ui-scale-pill"
+            options={scaleOptions}
+            value={percent}
+            onChange={(next) => onChange({ uiScalePercent: next })}
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-[10px]">
+            <span className="flex flex-wrap items-center gap-[6px] text-[12px] leading-[16px] text-[var(--label-secondary)]">
+              <span className={KEY_HINT_CLASS}>Ctrl +</span>
+              <span className={KEY_HINT_CLASS}>Ctrl -</span>
+              <span className={KEY_HINT_CLASS}>Ctrl 0</span>
+              {t("ou Ctrl + roda do mouse", "or Ctrl + mouse wheel")}
+            </span>
+            <ForgeButton size="sm" variant="ghost" disabled={isDefaultScale} onClick={onResetScale}>
+              <RotateCcw className="w-[13px] h-[13px]" />
+              {t("Redefinir para 100%", "Reset to 100%")}
+            </ForgeButton>
+          </div>
+
+          <div className="border-t border-[var(--divider)] pt-[14px] flex flex-col gap-[10px]">
+            <div className="flex flex-col gap-[3px]">
+              <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                {t("Tamanho do texto", "Text size")}
+              </h3>
+              <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0">
+                {t(
+                  "Ajusta somente as fontes, mantendo o layout. Combina com a escala da interface.",
+                  "Adjusts fonts only and keeps the layout. Works together with the interface scale."
+                )}
+              </p>
+            </div>
+            <ForgeSegmentedControl
+              layoutId="settings-text-size-pill"
+              options={textSizeOptions}
+              value={appearance.textSize}
+              onChange={(next) => onChange({ textSize: next })}
+            />
+          </div>
+        </ForgeCard>
+      )}
+
+      {showMotionCard && (
+        <ForgeCard className="flex flex-col gap-[14px]">
+          <div className="flex flex-col gap-[3px]">
+            <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+              {t("Movimento e animações", "Motion & animation")}
+            </h3>
+            <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0">
+              {t(
+                "Controla a intensidade das transições de telas, janelas, menus e notificações.",
+                "Controls how much screens, dialogs, menus and notifications animate."
+              )}
+            </p>
+          </div>
+
+          <div role="radiogroup" className="flex flex-col gap-[4px]">
+            {MOTION_OPTIONS.map((option) => {
+              const selected = appearance.motionLevel === option.id;
+              return (
+                <div
+                  key={option.id}
+                  onClick={() => onChange({ motionLevel: option.id })}
+                  className={`flex flex-col gap-[2px] rounded-[10px] px-[10px] py-[8px] cursor-pointer transition-colors ${
+                    selected ? "bg-[var(--fill-primary)]" : "hover:bg-[var(--fill-tertiary)]"
+                  }`}
+                >
+                  <ForgeRadio
+                    selected={selected}
+                    onSelect={() => onChange({ motionLevel: option.id })}
+                    label={t(option.pt, option.en)}
+                  />
+                  <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 pl-[28px]">
+                    {t(option.descriptionPt, option.descriptionEn)}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </ForgeCard>
+      )}
+    </div>
+  );
+};

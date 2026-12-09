@@ -1,9 +1,9 @@
 import React from "react";
-import { motion, MotionConfig } from "motion/react";
-import { PREMIUM_EASE } from "./components/MotionPrimitives";
+import { AnimatePresence, motion } from "motion/react";
 import { ForgeTitleBar } from "./components/ForgeUI";
 import { AmbientAuraCanvas } from "./components/AmbientAuraCanvas";
 import { StartupSplash } from "./components/StartupSplash";
+import { MotionPreferenceProvider, useMotionTokens } from "./components/motion/MotionPreference";
 import { normalizeThemeMode } from "./utils/format";
 import { I18nProvider } from "./i18n";
 import { AppControllerProvider } from "./app/AppControllerContext";
@@ -11,14 +11,38 @@ import { AppScreenRouter } from "./app/AppScreenRouter";
 import { AppGlobalModals } from "./app/components/AppGlobalModals";
 import { AppNotificationStack } from "./app/components/AppNotificationStack";
 import { AppSidebar } from "./app/components/AppSidebar";
+import { UiScaleIndicator } from "./app/components/UiScaleIndicator";
 import { useAppController } from "./app/useAppController";
+
+const AnimatedScreen: React.FC<{
+  screen: React.ComponentProps<typeof AppScreenRouter>["screen"];
+  direction: number;
+}> = ({ screen, direction }) => {
+  const { screen: screenMotion } = useMotionTokens();
+  return (
+    <AnimatePresence mode="wait" custom={direction}>
+      <motion.div
+        key={screen}
+        custom={direction}
+        variants={screenMotion.variants}
+        initial="enter"
+        animate="center"
+        exit="exit"
+        transition={screenMotion.transition}
+        className="h-full w-full flex flex-col min-h-0"
+      >
+        <AppScreenRouter screen={screen} />
+      </motion.div>
+    </AnimatePresence>
+  );
+};
 
 export const App: React.FC = () => {
   const controller = useAppController();
-  const { booting, startup, t, language, navigation, pipeline, closeFlow, aura } = controller;
+  const { booting, startup, t, language, navigation, pipeline, closeFlow, aura, appearance } = controller;
   const activeProfile = controller.profilesState.activeProfile;
   const settings = controller.settingsState.settings;
-  const { screen } = navigation;
+  const { screen, navDir } = navigation;
   const { isRunning, progress } = pipeline;
 
   if (booting || !activeProfile || !settings) {
@@ -59,7 +83,7 @@ export const App: React.FC = () => {
   return (
     <I18nProvider language={language}>
       <AppControllerProvider controller={controller}>
-        <MotionConfig reducedMotion="user">
+        <MotionPreferenceProvider level={appearance.resolvedMotionLevel}>
           <div className="h-screen w-screen overflow-hidden flex flex-col forge-ambient-window text-[var(--label-primary)] relative">
             <AmbientAuraCanvas
               theme={settings.theme ?? "dark"}
@@ -94,15 +118,7 @@ export const App: React.FC = () => {
                 {screen !== "welcome" && <AppSidebar />}
 
                 <main className="flex-1 min-w-0 h-full overflow-hidden flex flex-col relative">
-                  <motion.div
-                    key={screen}
-                    initial={{ opacity: 0.72, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.085, ease: PREMIUM_EASE }}
-                    className="h-full w-full flex flex-col min-h-0"
-                  >
-                    <AppScreenRouter screen={screen} />
-                  </motion.div>
+                  <AnimatedScreen screen={screen} direction={navDir} />
 
                   <AppNotificationStack />
                 </main>
@@ -110,8 +126,9 @@ export const App: React.FC = () => {
             </div>
 
             <AppGlobalModals />
+            <UiScaleIndicator controller={appearance} />
           </div>
-        </MotionConfig>
+        </MotionPreferenceProvider>
       </AppControllerProvider>
     </I18nProvider>
   );

@@ -11,7 +11,8 @@ import {
   Sparkles,
   SunMoon,
 } from "lucide-react";
-import { ElasticScrollArea, TAB_SPRING } from "../components/MotionPrimitives";
+import { ElasticScrollArea } from "../components/MotionPrimitives";
+import { useMotionTokens } from "../components/motion/MotionPreference";
 import {
   ForgeButton,
   ForgeCard,
@@ -120,6 +121,7 @@ export const AppearanceView: React.FC<{
   onNavigate,
 }) => {
   const { t, lang } = useI18n();
+  const motionTokens = useMotionTokens();
   const activeMeta = getAccentMeta(appAccent);
 
   const auraBadgeLabel = () => {
@@ -201,7 +203,7 @@ export const AppearanceView: React.FC<{
                   type="button"
                   whileHover={{ y: -2, scale: 1.01 }}
                   whileTap={{ scale: 0.97 }}
-                  transition={TAB_SPRING}
+                  transition={motionTokens.indicator}
                   onClick={(e) => onChangeAppAccent(acc.id, e)}
                   className={`group relative rounded-[12px] border p-[12px] flex items-center gap-[11px] text-left transition-all cursor-pointer overflow-hidden ${
                     selected
@@ -272,7 +274,7 @@ export const AppearanceView: React.FC<{
                   type="button"
                   whileHover={{ y: -2 }}
                   whileTap={{ scale: 0.985 }}
-                  transition={TAB_SPRING}
+                  transition={motionTokens.indicator}
                   onClick={(e) => onChangeTheme(opt.id, e)}
                   className={`rounded-[12px] border p-[14px] flex flex-col gap-[10px] text-left transition-all cursor-pointer ${
                     active
@@ -444,7 +446,7 @@ export const AppearanceView: React.FC<{
                     {active && (
                       <motion.span
                         layoutId="appearance-sidebar-mode"
-                        transition={TAB_SPRING}
+                        transition={motionTokens.indicator}
                         className="absolute inset-0 rounded-[8px] bg-[var(--segmented-active-bg)] shadow-sm"
                       />
                     )}

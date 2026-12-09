@@ -1,11 +1,8 @@
-import { tx } from "../../i18n";
 import type {
   AppLanguage,
   BuildHistoryEntry,
   BuildProfile,
   EngineInstallation,
-  GitHubRepoSummary,
-  GitRepoStatus,
   PipelineActionMode,
   PipelineProgressEvent,
   ProfileAccentColor,
@@ -13,11 +10,7 @@ import type {
   TrayProfileSummary,
   TraySnapshot,
 } from "../../types/models";
-import {
-  normalizeThemeMode,
-  resolveEngineForProfile,
-  resolveTargetBranchDisplay,
-} from "../../utils/format";
+import { normalizeThemeMode, resolveEngineForProfile } from "../../utils/format";
 import type { PipelineStageTrack } from "../hooks/usePipelineRun";
 
 export interface TraySnapshotInput {
@@ -28,8 +21,6 @@ export interface TraySnapshotInput {
   activeProfile: BuildProfile | null;
   engines: EngineInstallation[];
   engineAssociation: string;
-  gitStatus: GitRepoStatus | null;
-  ghSummary: GitHubRepoSummary | null;
   history: BuildHistoryEntry[];
   existingUploadDir: string | null;
   previewOutDir: string;
@@ -50,8 +41,6 @@ export function buildTraySnapshot({
   activeProfile,
   engines,
   engineAssociation,
-  gitStatus,
-  ghSummary,
   history,
   existingUploadDir,
   previewOutDir,
@@ -69,13 +58,6 @@ export function buildTraySnapshot({
       engines,
       p.id === activeProfile?.id ? engineAssociation : ""
     );
-    const branchDisp =
-      p.id === activeProfile?.id
-        ? resolveTargetBranchDisplay(p, gitStatus, ghSummary)
-        : p.gitConfig.targetMode === "branch" && p.gitConfig.targetBranch
-        ? p.gitConfig.targetBranch
-        : gitStatus?.defaultBranch ||
-          tx(language, "branch padrão", "default branch");
     const ver = p.versionConfig;
     return {
       id: p.id,
@@ -83,7 +65,6 @@ export function buildTraySnapshot({
       accentColor: p.accentColor || "mint",
       configuration: p.unrealConfig.configuration,
       engineLabel: eng ? `UE ${eng.version}` : "UE",
-      branchLabel: branchDisp,
       steamBranchLabel: p.steamConfig.setLiveBranch?.trim() || "default",
       buildNumber: ver.buildNumber,
       versionLabel: `v${ver.major}.${ver.minor}.${ver.patch}`,
@@ -137,11 +118,6 @@ export function buildTraySnapshot({
       ? `v${latestForProfile.version.replace(/^v/, "")}`
       : null,
     latestBuildStatus: latestForProfile?.status ?? null,
-    latestBuildBranch: latestForProfile?.gitBranch ?? null,
-    latestBuildOutputPath:
-      existingUploadDir || latestSuccessForProfile?.outputPath || null,
-    gitSyncDone: stageTrack.gitSyncDone,
-    buildStageDone: stageTrack.buildStageDone,
     steamStageDone: stageTrack.steamStageDone,
     activeRunMode: isRunning ? lastRunActionMode : null,
   };
