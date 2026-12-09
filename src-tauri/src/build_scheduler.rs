@@ -54,9 +54,9 @@ fn update_schedules<R>(
             .lock()
             .map_err(|_| "Erro de sincronização dos agendamentos".to_string())?;
         let result = f(&mut schedules)?;
+        storage::save_schedules(&state.data_dir, &schedules)?;
         (result, schedules.clone())
     };
-    storage::save_schedules(&state.data_dir, &snapshot)?;
     let _ = app.emit("build-schedules-changed", &snapshot);
     Ok((result, snapshot))
 }
@@ -201,7 +201,7 @@ fn tick(app: &AppHandle) {
         return;
     }
 
-    let mut state_updates: HashMap<String, ScheduleRuntimeState> = HashMap::new();
+    let mut state_updates: HashMap<String, (String, ScheduleRuntimeState)> = HashMap::new();
     let mut firings = Vec::new();
     for (schedule, check) in due {
         match check {
@@ -209,27 +209,40 @@ fn tick(app: &AppHandle) {
                 let (next_state, fire_list) =
                     evaluate_scheduled_fire(&data_dir, &schedule, &now_iso);
                 firings.extend(fire_list.into_iter().map(|f| (schedule.mode.clone(), f)));
-                state_updates.insert(schedule.id.clone(), next_state);
+                state_updates.insert(schedule.id.clone(), (schedule.updated_at.clone(), next_state));
             }
             ScheduleCheck::PollRemote => {
                 let (next_state, git_firings) = evaluate_git_schedule(&data_dir, &schedule, &now_iso);
                 firings.extend(git_firings.into_iter().map(|f| (schedule.mode.clone(), f)));
-                state_updates.insert(schedule.id.clone(), next_state);
+                state_updates.insert(schedule.id.clone(), (schedule.updated_at.clone(), next_state));
             }
             ScheduleCheck::Idle => {}
         }
     }
 
+    let mut applied: HashSet<String> = HashSet::new();
     let _ = update_schedules(app, |schedules| {
         for schedule in schedules.iter_mut() {
-            if let Some(next_state) = state_updates.remove(&schedule.id) {
+            let Some((evaluated_at_revision, next_state)) = state_updates.remove(&schedule.id) else {
+                continue;
+            };
+            if schedule.enabled && schedule.updated_at == evaluated_at_revision {
                 schedule.state = next_state;
+                applied.insert(schedule.id.clone());
             }
         }
         Ok(())
     });
 
     for (mode, firing) in firings {
+        let still_current = firing
+            .trigger
+            .schedule_id
+            .as_ref()
+            .is_some_and(|id| applied.contains(id));
+        if !still_current {
+            continue;
+        }
         let requests: Vec<EnqueueBuildRequest> = firing
             .profile_ids
             .iter()
