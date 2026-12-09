@@ -56,11 +56,7 @@ export function resolveInitialRoute(snapshot: WorkspaceSnapshot): InitialWorkspa
     snapshot.updateStatus?.currentVersion ||
     snapshot.updaterSnapshot?.currentVersion ||
     FALLBACK_APP_VERSION;
-  const screen: ScreenId = !profile.uprojectPath.trim()
-    ? "onboarding"
-    : running
-    ? "run"
-    : "overview";
+  const screen: ScreenId = running ? "run" : "overview";
   return {
     profile,
     screen,

@@ -8,14 +8,8 @@ export const AppSidebar: React.FC = () => {
     changeTheme,
     currentAppVersion,
     diskInfo,
-    engines,
-    inspection,
     openSettings,
-    profile,
-    profiles,
-    requestNewProfile,
     screen,
-    selectProfile,
     setScreen,
     settings,
     theme,
@@ -33,17 +27,10 @@ export const AppSidebar: React.FC = () => {
         }
         setScreen(nextScreen);
       }}
-      profiles={profiles}
-      activeProfile={profile}
-      engines={engines}
-      projectAssociation={inspection?.engineAssociation || ""}
-      onSelectProfile={(id) => void selectProfile(id)}
-      onNewProfile={requestNewProfile}
       theme={theme}
       onChangeTheme={(nextTheme, e) => void changeTheme(nextTheme, e)}
       sidebarMode={settings.sidebarMode ?? "expanded"}
       onToggleSidebarMode={toggleSidebarMode}
-      authorDisplayName={settings.authorDisplayName}
       diskInfo={diskInfo}
       appVersion={currentAppVersion}
       dirtyDraft={profilesState.dirtyDraft}

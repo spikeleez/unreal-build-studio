@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { api } from "../../api/tauri";
 import type { BuildProfile } from "../../types/models";
 import { SourceView, VersionView } from "../../views/SourceAndVersionView";
@@ -24,6 +24,12 @@ export const SourceScreen: React.FC = () => {
     startPipeline,
     t,
   } = useWorkspace();
+
+  useEffect(() => {
+    if (profile.uprojectPath.trim() && commits.length === 0) {
+      void refreshProjectAndGit(profile, true);
+    }
+  }, [profile.id]);
 
   return (
     <SourceView

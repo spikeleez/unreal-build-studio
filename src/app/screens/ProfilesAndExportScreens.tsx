@@ -1,50 +1,10 @@
 import React from "react";
 import { api } from "../../api/tauri";
 import type { BuildProfile } from "../../types/models";
-import { ExportProfileView, ProfilesView } from "../../views/ProfilesAndExportView";
+import { ExportConfigView } from "../../views/ProfilesAndExportView";
 import { useWorkspace } from "../AppControllerContext";
 
-export const ProfilesScreen: React.FC = () => {
-  const {
-    changeProfile,
-    deleteProfile,
-    engines,
-    history,
-    importProfileJson,
-    isRunning,
-    openExportProfile,
-    profile,
-    profiles,
-    requestDuplicateProfile,
-    requestNewProfile,
-    selectProfile,
-    setScreen,
-  } = useWorkspace();
-
-  return (
-    <ProfilesView
-      profiles={profiles}
-      activeProfile={profile}
-      engines={engines}
-      history={history}
-      isRunning={isRunning}
-      onSelectProfile={(id) => void selectProfile(id)}
-      onChangeProfileColor={(profileId, color) => {
-        const target = profiles.find((p) => p.id === profileId);
-        if (!target) return;
-        changeProfile({ ...target, accentColor: color });
-      }}
-      onNewProfile={requestNewProfile}
-      onDuplicateProfile={requestDuplicateProfile}
-      onDeleteProfile={deleteProfile}
-      onImportProfileJson={() => void importProfileJson()}
-      onOpenExportProfile={(p) => void openExportProfile(p)}
-      onNavigate={setScreen}
-    />
-  );
-};
-
-export const ExportProfileScreen: React.FC<{ target: BuildProfile }> = ({ target }) => {
+export const ExportConfigScreen: React.FC<{ target: BuildProfile }> = ({ target }) => {
   const {
     exportedJson,
     setScreen,
@@ -53,7 +13,7 @@ export const ExportProfileScreen: React.FC<{ target: BuildProfile }> = ({ target
   } = useWorkspace();
 
   return (
-    <ExportProfileView
+    <ExportConfigView
       profile={target}
       exportedJson={exportedJson}
       onSaveToFile={async (fileName) => {
@@ -62,10 +22,23 @@ export const ExportProfileScreen: React.FC<{ target: BuildProfile }> = ({ target
         await api.writeTextFile(path, exportedJson);
         showToast(
           t(
-            `Perfil exportado com segurança para ${path}`,
-            `Profile safely exported to ${path}`
+            `Configuração exportada com segurança para ${path}`,
+            `Configuration safely exported to ${path}`
           )
         );
+      }}
+      onSaveToRepo={async () => {
+        try {
+          const res = await api.saveProjectRepoConfig(target, true);
+          showToast(
+            t(
+              `Salvo no repositório: ${res.fileName}`,
+              `Saved to repository: ${res.fileName}`
+            )
+          );
+        } catch (e) {
+          showToast(String(e));
+        }
       }}
       onNavigate={setScreen}
     />

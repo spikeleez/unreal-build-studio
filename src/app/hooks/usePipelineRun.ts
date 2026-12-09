@@ -37,6 +37,10 @@ export interface PipelineRunState {
   clearSteamGuardPrompt: () => void;
   lastRunError: string | null;
   lastRunErrorStage: string | null;
+  lastRunOutcome: "success" | "failed" | "cancelled" | null;
+  hasWarnings: boolean;
+  outcomeHold: boolean;
+  clearOutcomeHold: () => void;
   lastRunActionMode: PipelineActionMode;
   stageTrack: PipelineStageTrack;
   beginRun: (mode: PipelineActionMode, t: Translate) => void;
@@ -72,12 +76,19 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
   const [steamGuardPrompt, setSteamGuardPrompt] = useState<SteamGuardPromptEvent | null>(null);
   const [lastRunError, setLastRunError] = useState<string | null>(null);
   const [lastRunErrorStage, setLastRunErrorStage] = useState<string | null>(null);
+  const [lastRunOutcome, setLastRunOutcome] =
+    useState<"success" | "failed" | "cancelled" | null>(null);
+  const [hasWarnings, setHasWarnings] = useState(false);
+  const [outcomeHold, setOutcomeHold] = useState(false);
   const [lastRunActionMode, setLastRunActionMode] =
     useState<PipelineActionMode>("full_pipeline");
   const [stageTrack, setStageTrack] = useState<PipelineStageTrack>(EMPTY_STAGE_TRACK);
   const elapsedSecsRef = useLatestRef(elapsedSecs);
 
   useTauriEvent<LogLineEvent>("pipeline-log", (line) => {
+    if (line.level === "warn") {
+      setHasWarnings(true);
+    }
     setLogs((prev) => {
       const next = prev.length > MAX_BUFFERED_LOG_LINES ? prev.slice(-TRIMMED_LOG_LINES) : prev;
       return [...next, line];
@@ -109,6 +120,15 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
     return () => clearInterval(timer);
   }, [isRunning]);
 
+  useEffect(() => {
+    if (!outcomeHold) return;
+    const timer = window.setTimeout(() => {
+      setOutcomeHold(false);
+    }, 9000);
+    return () => window.clearTimeout(timer);
+  }, [outcomeHold]);
+
+  const clearOutcomeHold = useCallback(() => setOutcomeHold(false), []);
   const clearSteamGuardPrompt = useCallback(() => setSteamGuardPrompt(null), []);
 
   const resetForRun = useCallback((mode: PipelineActionMode) => {
@@ -117,6 +137,9 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
     setSteamGuardPrompt(null);
     setLastRunError(null);
     setLastRunErrorStage(null);
+    setLastRunOutcome(null);
+    setHasWarnings(false);
+    setOutcomeHold(false);
     setLastRunActionMode(mode);
     setStageTrack(EMPTY_STAGE_TRACK);
   }, []);
@@ -151,6 +174,8 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
   const markSucceeded = useCallback((mode: PipelineActionMode) => {
     setLastRunError(null);
     setLastRunErrorStage(null);
+    setLastRunOutcome("success");
+    setOutcomeHold(true);
     setStageTrack({
       gitSyncDone: true,
       buildStageDone: mode !== "git_only",
@@ -161,11 +186,15 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
   const markCancelled = useCallback(() => {
     setLastRunError(null);
     setLastRunErrorStage(null);
+    setLastRunOutcome("cancelled");
+    setOutcomeHold(false);
   }, []);
 
   const markFailed = useCallback((error: string, stage: string) => {
     setLastRunError(error);
     setLastRunErrorStage(stage);
+    setLastRunOutcome("failed");
+    setOutcomeHold(true);
   }, []);
 
   return {
@@ -179,6 +208,10 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
     clearSteamGuardPrompt,
     lastRunError,
     lastRunErrorStage,
+    lastRunOutcome,
+    hasWarnings,
+    outcomeHold,
+    clearOutcomeHold,
     lastRunActionMode,
     stageTrack,
     beginRun,

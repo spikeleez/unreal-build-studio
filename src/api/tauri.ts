@@ -8,11 +8,13 @@ import type {
   BuildProfile,
   DiskVolumeInfo,
   EngineInstallation,
+  GitBranchesSnapshot,
   GitCommitInfo,
   GitHubRepoSummary,
   GitRepoStatus,
   GlobalSecretsStatus,
   GlobalSettings,
+  HubProjectQuickInfo,
   IdeInstallation,
   OutputLayoutPreview,
   PipelineActionMode,
@@ -20,6 +22,7 @@ import type {
   ProfileSecretsInput,
   ProfileSecretsStatus,
   ProjectInspection,
+  ProjectRepoConfigStatus,
   ReleasePatchNotes,
   TrayNotificationPayload,
   TraySnapshot,
@@ -65,6 +68,26 @@ export const api = {
   rescanEnvironment: () => invoke<RescanResult>("rescan_environment"),
   inspectProject: (uprojectPath: string) =>
     invoke<ProjectInspection>("inspect_project", { uprojectPath }),
+  inspectHubProjectQuick: (uprojectPath: string) =>
+    invoke<HubProjectQuickInfo>("inspect_hub_project_quick", { uprojectPath }),
+  inspectProjectRepoConfig: (profile: BuildProfile) =>
+    invoke<ProjectRepoConfigStatus>("inspect_project_repo_config", { profile }),
+  saveProjectRepoConfig: (
+    profile: BuildProfile,
+    savePresetForConfig = true
+  ) =>
+    invoke<ProjectRepoConfigStatus>("save_project_repo_config", {
+      profile,
+      savePresetForConfig,
+    }),
+  resetProjectToRepoConfig: (
+    profile: BuildProfile,
+    presetName: string | null = null
+  ) =>
+    invoke<BuildProfile>("reset_project_to_repo_config", {
+      profile,
+      presetName,
+    }),
   inspectSteamSdk: (sdkPath: string) => invoke<SteamSdkInfo>("inspect_steam_sdk", { sdkPath }),
 
   listProfiles: () => invoke<BuildProfile[]>("list_profiles"),
@@ -84,9 +107,13 @@ export const api = {
 
   gitInspectRepo: (projectDir: string) =>
     invoke<GitRepoStatus>("git_inspect_repo", { projectDir }),
+  gitListBranchesFast: (projectDir: string) =>
+    invoke<GitBranchesSnapshot>("git_list_branches_fast", { projectDir }),
   gitSyncRemoteHead: (repoDir: string) =>
     invoke<GitRepoStatus>("git_sync_remote_head", { repoDir }),
   gitFetch: (repoDir: string) => invoke<string>("git_fetch", { repoDir }),
+  gitCheckoutBranch: (repoDir: string, branch: string) =>
+    invoke<GitRepoStatus>("git_checkout_branch", { repoDir, branch }),
   gitListCommits: (repoDir: string, branchOrRef: string, limit = 50) =>
     invoke<GitCommitInfo[]>("git_list_commits", { repoDir, branchOrRef, limit }),
   githubFetchSummary: (ownerRepo: string) =>
@@ -152,6 +179,8 @@ export const api = {
     invoke<void>("open_in_ide", { uprojectPath, ideId }),
   openFolderInExplorer: (path: string) =>
     invoke<void>("open_folder_in_explorer", { path }),
+  openGitBash: (path: string) =>
+    invoke<void>("open_git_bash", { path }),
   syncVersionIniNow: (uprojectPath: string, versionStr: string) =>
     invoke<boolean>("sync_version_ini_now", { uprojectPath, versionStr }),
 

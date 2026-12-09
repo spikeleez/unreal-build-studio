@@ -2,34 +2,25 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronDown, Check, Plus, SunMoon, X } from "lucide-react";
+import { Check, ChevronDown, Palette, SunMoon, X } from "lucide-react";
 import { useLatestRef } from "../hooks/useLatestRef";
 import { useMotionTokens } from "./motion/MotionPreference";
 import {
   ForgeIconBell,
-  ForgeIconCode,
   ForgeIconCollapse,
-  ForgeIconEngine,
-  ForgeIconFolder,
-  ForgeIconGit,
   ForgeIconHistory,
   ForgeIconAutomation,
   ForgeIconOverview,
-  ForgeIconProfiles,
   ForgeIconSearch,
   ForgeIconSettings,
-  ForgeIconSteam,
-  ForgeIconUser,
 } from "./ForgeIcons";
 import type {
   AppUpdaterSnapshot,
-  BuildProfile,
   DiskVolumeInfo,
-  EngineInstallation,
   SidebarMode,
   ThemeMode,
 } from "../types/models";
-import { formatBytes, getAccentMeta, resolveEngineForProfile } from "../utils/format";
+import { formatBytes } from "../utils/format";
 import { useI18n } from "../i18n";
 import windowIconUrl from "../assets/window-icon.png";
 
@@ -37,6 +28,7 @@ export type ScreenId =
   | "welcome"
   | "onboarding"
   | "overview"
+  | "platform_build"
   | "source"
   | "version"
   | "unreal"
@@ -47,6 +39,7 @@ export type ScreenId =
   | "depots"
   | "steam_guard"
   | "notifications"
+  | "appearance"
   | "review"
   | "run"
   | "failure"
@@ -54,9 +47,7 @@ export type ScreenId =
   | "history"
   | "build_details"
   | "automation"
-  | "profiles"
-  | "export_profile"
-  | "user_profile"
+  | "export_config"
   | "settings";
 
 export const ForgeCard: React.FC<{
@@ -514,37 +505,20 @@ interface NavEntry {
 }
 
 const PRIMARY_NAV: NavEntry[] = [
-  { id: "overview", pt: "Visão geral", en: "Overview", icon: ForgeIconOverview },
-  { id: "source", pt: "Código-fonte", en: "Source code", icon: ForgeIconCode },
-  { id: "version", pt: "Versionamento", en: "Versioning", icon: ForgeIconGit },
-  { id: "unreal", pt: "Unreal Engine", en: "Unreal Engine", icon: ForgeIconEngine },
-  { id: "output", pt: "Saída e arquivos", en: "Output & files", icon: ForgeIconFolder },
-  { id: "steam", pt: "Steam", en: "Steam", icon: ForgeIconSteam },
+  { id: "overview", pt: "Hub", en: "Hub", icon: ForgeIconOverview },
+  { id: "history", pt: "Histórico de builds", en: "Build history", icon: ForgeIconHistory },
+  { id: "automation", pt: "Fila & agendamento", en: "Queue & schedule", icon: ForgeIconAutomation },
   { id: "notifications", pt: "Notificações", en: "Notifications", icon: ForgeIconBell },
-  { id: "history", pt: "Histórico", en: "History", icon: ForgeIconHistory },
-  { id: "automation", pt: "Fila e agendamentos", en: "Queue & schedules", icon: ForgeIconAutomation },
-];
-
-const SECONDARY_NAV: NavEntry[] = [
-  { id: "profiles", pt: "Perfis de projeto", en: "Project profiles", icon: ForgeIconProfiles },
-  { id: "user_profile", pt: "Perfil do usuário", en: "User profile", icon: ForgeIconUser },
-  { id: "settings", pt: "Configurações", en: "Settings", icon: ForgeIconSettings },
+  { id: "appearance", pt: "Aparência", en: "Appearance", icon: Palette },
 ];
 
 export const ForgeSidebar: React.FC<{
   screen: ScreenId;
   onNavigate: (s: ScreenId) => void;
-  profiles: BuildProfile[];
-  activeProfile: BuildProfile | null;
-  engines: EngineInstallation[];
-  projectAssociation: string;
-  onSelectProfile: (id: string) => void;
-  onNewProfile: () => void;
   theme: ThemeMode;
   onChangeTheme: (t: ThemeMode, ev?: React.MouseEvent<HTMLButtonElement>) => void;
   sidebarMode: SidebarMode;
   onToggleSidebarMode: () => void;
-  authorDisplayName: string;
   diskInfo: DiskVolumeInfo | null;
   appVersion: string;
   dirtyDraft: boolean;
@@ -553,17 +527,10 @@ export const ForgeSidebar: React.FC<{
 }> = ({
   screen,
   onNavigate,
-  profiles,
-  activeProfile,
-  engines,
-  projectAssociation,
-  onSelectProfile,
-  onNewProfile,
   theme,
   onChangeTheme,
   sidebarMode,
   onToggleSidebarMode,
-  authorDisplayName,
   diskInfo,
   appVersion,
   dirtyDraft,
@@ -572,47 +539,38 @@ export const ForgeSidebar: React.FC<{
 }) => {
   const { t } = useI18n();
   const motionTokens = useMotionTokens();
-  const [menuOpen, setMenuOpen] = useState(false);
   const [hoveredTooltip, setHoveredTooltip] = useState<{
     label: string;
     top: number;
   } | null>(null);
-  const menuAnchorRef = useRef<HTMLDivElement>(null);
   const asideRef = useRef<HTMLElement>(null);
 
   const isCompact = sidebarMode === "compact";
 
   useEffect(() => {
-    const onDocClick = (e: MouseEvent) => {
-      if (menuAnchorRef.current && !menuAnchorRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    if (menuOpen) document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
-  }, [menuOpen]);
-
-  useEffect(() => {
     setHoveredTooltip(null);
   }, [isCompact, screen]);
 
-  const resolvedEngine = activeProfile
-    ? resolveEngineForProfile(activeProfile, engines, projectAssociation)
-    : null;
-  const activeEngineLabel = resolvedEngine?.version || projectAssociation || "UE —";
-
   const isNavActive = (id: ScreenId): boolean => {
     if (screen === id) return true;
-    if (id === "unreal" && (screen === "maps" || screen === "advanced")) return true;
-    if (id === "steam" && (screen === "depots" || screen === "steam_guard")) return true;
     if (id === "history" && screen === "build_details") return true;
-    if (id === "profiles" && screen === "export_profile") return true;
     if (
       id === "overview" &&
-      (screen === "review" ||
+      (screen === "platform_build" ||
+        screen === "source" ||
+        screen === "version" ||
+        screen === "unreal" ||
+        screen === "maps" ||
+        screen === "advanced" ||
+        screen === "output" ||
+        screen === "steam" ||
+        screen === "depots" ||
+        screen === "steam_guard" ||
+        screen === "review" ||
         screen === "run" ||
         screen === "failure" ||
         screen === "cancelled" ||
+        screen === "export_config" ||
         screen === "onboarding")
     ) {
       return true;
@@ -633,10 +591,7 @@ export const ForgeSidebar: React.FC<{
     });
   };
 
-  const userInitial = (authorDisplayName.trim()[0] || "U").toUpperCase();
-  const displayNick = authorDisplayName.trim() || t("Desenvolvedor", "Developer");
-
-  const renderNavItem = (item: NavEntry) => {
+  const renderNavItem = (item: NavEntry, compactHeight = false) => {
     const active = isNavActive(item.id);
     const IconComp = item.icon;
     const label = t(item.pt, item.en);
@@ -647,8 +602,10 @@ export const ForgeSidebar: React.FC<{
         onClick={() => onNavigate(item.id)}
         onMouseEnter={(e) => showCompactTooltip(e, label)}
         onMouseLeave={() => setHoveredTooltip(null)}
-        className={`relative h-[42px] w-full rounded-[12px] flex items-center ${
-          isCompact ? "justify-center px-0" : "px-[12px] gap-[12px]"
+        className={`relative ${
+          compactHeight ? "h-[36px]" : "h-[40px]"
+        } w-full rounded-[11px] flex items-center ${
+          isCompact ? "justify-center px-0" : "px-[11px] gap-[11px]"
         } text-left cursor-pointer transition-colors duration-150 ${
           active ? "" : "hover:bg-[var(--fill-tertiary)]"
         }`}
@@ -657,15 +614,15 @@ export const ForgeSidebar: React.FC<{
           <motion.span
             layoutId="sidebar-nav-pill"
             transition={motionTokens.indicator}
-            className="absolute inset-0 rounded-[12px] forge-tab-active"
+            className="absolute inset-0 rounded-[11px] forge-tab-active"
           />
         )}
         <span
-          className={`relative z-10 shrink-0 transition-colors ${
+          className={`relative z-10 shrink-0 flex items-center justify-center transition-colors ${
             active ? "text-[var(--profile-ink)]" : "text-[var(--label-secondary)]"
           }`}
         >
-          <IconComp className="w-[20px] h-[20px]" />
+          <IconComp className="w-[18px] h-[18px]" />
         </span>
         {!isCompact && (
           <span
@@ -698,10 +655,10 @@ export const ForgeSidebar: React.FC<{
     <aside
       ref={asideRef}
       className={`no-select relative z-20 ${
-        isCompact ? "w-[78px] px-[14px]" : "w-[240px] px-[18px]"
-      } h-full shrink-0 bg-[var(--fill-tertiary)] border-r border-[var(--divider)] flex flex-col gap-[12px] pt-[18px] pb-[18px] transition-[width,padding] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`}
+        isCompact ? "w-[74px] px-[12px]" : "w-[244px] px-[16px]"
+      } h-full shrink-0 bg-[var(--fill-tertiary)] border-r border-[var(--divider)] flex flex-col gap-[10px] pt-[16px] pb-[14px] transition-[width,padding] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`}
     >
-      {/* Top Row: User Greeting + Collapse/Expand Toggle */}
+      {/* Top Row: Brand Header + Collapse/Expand Toggle */}
       <div
         className={`flex items-center ${
           isCompact ? "justify-center" : "justify-between gap-[8px]"
@@ -710,19 +667,22 @@ export const ForgeSidebar: React.FC<{
         {!isCompact && (
           <button
             type="button"
-            onClick={() => onNavigate("user_profile")}
-            className="flex items-center gap-[10px] min-w-0 flex-1 py-[4px] px-[6px] -ml-[6px] rounded-[12px] hover:bg-[var(--fill-tertiary)] transition-colors cursor-pointer text-left"
-            title={t("Editar perfil do usuário", "Edit user profile")}
+            onClick={() => onNavigate("overview")}
+            className="flex items-center gap-[10px] min-w-0 flex-1 py-[3px] px-[4px] -ml-[4px] rounded-[12px] hover:bg-[var(--fill-tertiary)] transition-colors cursor-pointer text-left"
+            title={t("Ir para Visão geral (Hub)", "Go to Overview (Hub)")}
           >
-            <span className="h-[28px] w-[28px] rounded-[9px] forge-btn-primary flex items-center justify-center text-[12px] font-bold shrink-0">
-              {userInitial}
-            </span>
+            <img
+              src={windowIconUrl}
+              alt=""
+              className="w-[28px] h-[28px] rounded-[8px] object-contain shrink-0 pointer-events-none"
+              draggable={false}
+            />
             <span className="flex flex-col min-w-0">
-              <span className="text-[11px] leading-[13px] text-[var(--label-secondary)] truncate">
-                {t("Olá,", "Hi,")}
+              <span className="text-[13px] leading-[16px] font-bold text-[var(--label-primary)] truncate">
+                Build Studio
               </span>
-              <span className="text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] truncate">
-                {displayNick}
+              <span className="text-[9.5px] leading-[12px] font-semibold tracking-[0.06em] text-[var(--profile-ink)] uppercase truncate">
+                BUILD. SHIP. REPEAT.
               </span>
             </span>
           </button>
@@ -734,7 +694,9 @@ export const ForgeSidebar: React.FC<{
           onMouseEnter={(e) =>
             showCompactTooltip(
               e,
-              t("Expandir barra lateral", "Expand sidebar")
+              isCompact
+                ? t("Expandir barra lateral", "Expand sidebar")
+                : t("Recolher barra lateral", "Collapse sidebar")
             )
           }
           onMouseLeave={() => setHoveredTooltip(null)}
@@ -743,156 +705,58 @@ export const ForgeSidebar: React.FC<{
               ? t("Expandir barra lateral", "Expand sidebar")
               : t("Recolher barra lateral", "Collapse sidebar")
           }
-          className={`h-[40px] ${
-            isCompact ? "w-full" : "w-[40px]"
-          } shrink-0 rounded-[12px] bg-[var(--fill-primary)] hover:bg-[var(--fill-hover)] border border-[var(--divider)] flex items-center justify-center text-[var(--label-secondary)] hover:text-[var(--label-primary)] transition-colors cursor-pointer`}
+          className={`h-[36px] ${
+            isCompact ? "w-full" : "w-[36px]"
+          } shrink-0 rounded-[10px] bg-[var(--fill-primary)] hover:bg-[var(--fill-hover)] border border-[var(--divider)] flex items-center justify-center text-[var(--label-secondary)] hover:text-[var(--label-primary)] transition-colors cursor-pointer`}
         >
-          <ForgeIconCollapse className="w-[20px] h-[20px]" collapsed={isCompact} />
+          <ForgeIconCollapse className="w-[18px] h-[18px]" collapsed={isCompact} />
         </button>
       </div>
 
-      {/* Active Profile Card + Popover Menu */}
-      <div className="relative" ref={menuAnchorRef}>
-        <button
-          type="button"
-          onClick={() => setMenuOpen((o) => !o)}
-          onMouseEnter={(e) =>
-            showCompactTooltip(
-              e,
-              activeProfile
-                ? `${activeProfile.name} (${t("Trocar perfil", "Switch profile")})`
-                : t("Selecionar perfil", "Select profile")
-            )
-          }
-          onMouseLeave={() => setHoveredTooltip(null)}
-          className={`w-full rounded-[12px] border border-solid forge-card-highlighted ${
-            isCompact
-              ? "h-[42px] flex items-center justify-center p-0"
-              : "p-[12px] flex flex-col gap-[4px] items-start"
-          } text-left cursor-pointer hover:brightness-105 active:scale-[0.985] transition-[transform,filter,background-color] duration-150`}
-        >
-          <span
-            className={`${
-              isCompact ? "h-[12px] w-[12px]" : "h-[8px] w-[8px]"
-            } rounded-full shrink-0 forge-progress-gradient shadow-sm`}
-          />
+      {/* Scrollable Navigation Region */}
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden pr-[2px] -mr-[2px] flex flex-col gap-[8px] pt-[2px]">
+        <div className="flex flex-col gap-[3px]">
           {!isCompact && (
-            <>
-              <span className="w-full truncate text-[13px] leading-[16px] font-semibold text-[var(--label-primary)]">
-                {activeProfile?.name || t("Nenhum perfil ativo", "No active profile")}
-              </span>
-              <span className="w-full flex items-center justify-between text-[12px] leading-[15px] text-[var(--label-secondary)]">
-                <span className="truncate">
-                  {activeProfile
-                    ? `${activeProfile.unrealConfig.configuration} · UE ${activeEngineLabel}`
-                    : t("Crie seu primeiro projeto", "Create your first project")}
-                </span>
-                <ChevronDown
-                  className={`w-[13px] h-[13px] shrink-0 transition-transform duration-200 ${
-                    menuOpen ? "rotate-180" : ""
-                  }`}
-                />
-              </span>
-            </>
+            <span className="px-[10px] pb-[2px] text-[10px] leading-[13px] font-semibold tracking-[0.06em] uppercase text-[var(--label-tertiary)]">
+              {t("NAVEGAÇÃO", "NAVIGATION")}
+            </span>
           )}
-        </button>
-
-        <AnimatePresence>
-          {menuOpen && (
-            <motion.div
-              {...motionTokens.popover}
-              className={`absolute ${
-                isCompact ? "left-[calc(100%+10px)] top-0" : "left-0 top-[calc(100%+8px)]"
-              } z-50 w-[272px] rounded-[16px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[10px] flex flex-col gap-[4px]`}
-              style={{ backdropFilter: "blur(24px)", transformOrigin: "top left" }}
-            >
-              <p className="px-[10px] py-[4px] text-[11px] leading-[14px] font-semibold uppercase tracking-[0.04em] text-[var(--label-secondary)] m-0">
-                {t(`PERFIS LOCAIS (${profiles.length})`, `LOCAL PROFILES (${profiles.length})`)}
-              </p>
-              <div className="max-h-[240px] overflow-y-auto flex flex-col gap-[2px]">
-                {profiles.map((p) => {
-                  const isCur = activeProfile?.id === p.id;
-                  const acc = getAccentMeta(p.accentColor);
-                  const eng = resolveEngineForProfile(p, engines, "");
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => {
-                        onSelectProfile(p.id);
-                        setMenuOpen(false);
-                      }}
-                      className={`w-full rounded-[10px] px-[10px] py-[8px] flex items-center gap-[10px] text-left cursor-pointer transition-colors ${
-                        isCur
-                          ? "bg-[var(--fill-primary)]"
-                          : "hover:bg-[var(--fill-tertiary)]"
-                      }`}
-                    >
-                      <span
-                        className="h-[9px] w-[9px] rounded-full shrink-0"
-                        style={{
-                          backgroundImage: `linear-gradient(135deg, ${acc.hex}, ${acc.hexEnd})`,
-                        }}
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p className="truncate text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] m-0">
-                          {p.name}
-                        </p>
-                        <p className="truncate text-[11px] leading-[14px] text-[var(--label-secondary)] m-0">
-                          {p.unrealConfig.configuration} · {p.unrealConfig.platform} · UE{" "}
-                          {eng?.version || "auto"}
-                        </p>
-                      </div>
-                      {isCur && (
-                        <Check className="w-[14px] h-[14px] text-[var(--profile-ink)] shrink-0" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="my-[4px] border-t border-[var(--divider)]" />
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onNewProfile();
-                }}
-                className="w-full rounded-[10px] px-[10px] py-[8px] flex items-center gap-[8px] text-[13px] leading-[16px] font-semibold text-[var(--profile-ink)] hover:bg-[var(--fill-tertiary)] cursor-pointer transition-colors"
-              >
-                <Plus className="w-[14px] h-[14px]" />
-                {t("Novo perfil", "New profile")}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  onNavigate("profiles");
-                }}
-                className="w-full rounded-[10px] px-[10px] py-[8px] text-left text-[12px] leading-[15px] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-tertiary)] cursor-pointer transition-colors"
-              >
-                {t("Gerenciar perfis de projeto…", "Manage project profiles…")}
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-
-      {/* Navigation scrolls on short windows so the footer stays reachable */}
-      <div
-        className="flex-1 min-h-0 flex flex-col gap-[10px] overflow-y-auto overflow-x-hidden overscroll-contain -mx-[6px] px-[6px] pt-[6px]"
-        onScroll={() => setHoveredTooltip(null)}
-      >
-        <nav className="flex flex-col gap-[4px]">
-          {PRIMARY_NAV.map(renderNavItem)}
-        </nav>
-
-        <div className="mt-auto flex flex-col gap-[4px] pt-[8px]">
-          {SECONDARY_NAV.map(renderNavItem)}
+          <nav className="flex flex-col gap-[4px]">
+            {PRIMARY_NAV.map((item) => renderNavItem(item, false))}
+          </nav>
         </div>
       </div>
 
-      {/* Theme Switcher + Update + Storage */}
-      <div className="shrink-0 flex flex-col gap-[10px]">
+      {/* Bottom System, Theme Switcher & Storage */}
+      <div className="mt-auto flex flex-col gap-[8px] pt-[8px] border-t border-[var(--divider)] shrink-0">
+        <button
+          type="button"
+          onClick={() => onNavigate("settings")}
+          onMouseEnter={(e) =>
+            showCompactTooltip(e, t("Configurações", "Settings"))
+          }
+          onMouseLeave={() => setHoveredTooltip(null)}
+          className={`relative h-[36px] w-full rounded-[10px] flex items-center ${
+            isCompact ? "justify-center px-0" : "px-[10px] gap-[10px]"
+          } cursor-pointer transition-colors ${
+            screen === "settings"
+              ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
+              : "hover:bg-[var(--fill-tertiary)] text-[var(--label-primary)]"
+          }`}
+        >
+          <ForgeIconSettings
+            className={`w-[17px] h-[17px] shrink-0 ${
+              screen === "settings"
+                ? "text-[var(--profile-ink)]"
+                : "text-[var(--label-secondary)]"
+            }`}
+          />
+          {!isCompact && (
+            <span className="truncate text-[12.5px] leading-[16px]">
+              {t("Configurações", "Settings")}
+            </span>
+          )}
+        </button>
 
         {/* APARÊNCIA segmented switcher (Expanded) or Quick Cycle Button (Compact) */}
         {isCompact ? (
@@ -906,16 +770,16 @@ export const ForgeSidebar: React.FC<{
               )
             }
             onMouseLeave={() => setHoveredTooltip(null)}
-            className="h-[40px] w-full rounded-[12px] bg-[var(--segmented-bg)] hover:bg-[var(--fill-hover)] flex items-center justify-center text-[var(--label-secondary)] hover:text-[var(--label-primary)] transition-colors cursor-pointer"
+            className="h-[36px] w-full rounded-[10px] bg-[var(--segmented-bg)] hover:bg-[var(--fill-hover)] flex items-center justify-center text-[var(--label-secondary)] hover:text-[var(--label-primary)] transition-colors cursor-pointer"
           >
-            <SunMoon className="w-[18px] h-[18px]" />
+            <SunMoon className="w-[17px] h-[17px]" />
           </button>
         ) : (
-          <div className="flex flex-col gap-[8px] pt-[12px] border-t border-[var(--divider)]">
-            <span className="text-[11px] leading-[14px] font-semibold tracking-[0.04em] text-[var(--label-secondary)] px-[2px]">
+          <div className="flex flex-col gap-[6px]">
+            <span className="text-[10px] leading-[13px] font-semibold tracking-[0.04em] text-[var(--label-secondary)] px-[2px]">
               {t("APARÊNCIA", "APPEARANCE")}
             </span>
-            <div className="h-[36px] w-full rounded-[18px] bg-[var(--segmented-bg)] p-[4px] flex items-center gap-[2px]">
+            <div className="h-[32px] w-full rounded-[16px] bg-[var(--segmented-bg)] p-[3px] flex items-center gap-[2px]">
               {(
                 [
                   { id: "light" as ThemeMode, pt: "Claro", en: "Light" },
@@ -929,7 +793,7 @@ export const ForgeSidebar: React.FC<{
                     key={opt.id}
                     type="button"
                     onClick={(e) => onChangeTheme(opt.id, e)}
-                    className={`relative flex-1 h-full rounded-[14px] px-[4px] text-[12px] leading-[15px] whitespace-nowrap cursor-pointer transition-colors ${
+                    className={`relative flex-1 h-full rounded-[13px] px-[4px] text-[11.5px] leading-[14px] whitespace-nowrap cursor-pointer transition-colors ${
                       active
                         ? "text-[var(--label-primary)] font-semibold"
                         : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
@@ -939,7 +803,7 @@ export const ForgeSidebar: React.FC<{
                       <motion.span
                         layoutId="sidebar-theme-pill"
                         transition={motionTokens.indicator}
-                        className="absolute inset-0 rounded-[14px] bg-[var(--segmented-active-bg)] shadow-sm"
+                        className="absolute inset-0 rounded-[13px] bg-[var(--segmented-active-bg)] shadow-sm"
                       />
                     )}
                     <span className="relative z-10">{t(opt.pt, opt.en)}</span>
@@ -967,9 +831,9 @@ export const ForgeSidebar: React.FC<{
                 )
               }
               onMouseLeave={() => setHoveredTooltip(null)}
-              className={`w-full rounded-[12px] ${
-                isCompact ? "h-[36px] justify-center px-0" : "px-[12px] py-[8px] justify-between"
-              } bg-[var(--tint-green)] border border-[var(--green)]/20 text-[var(--green)] text-left flex items-center gap-[6px] text-[12px] leading-[15px] font-semibold hover:brightness-105 transition-all cursor-pointer`}
+              className={`w-full rounded-[10px] ${
+                isCompact ? "h-[34px] justify-center px-0" : "px-[10px] py-[6px] justify-between"
+              } bg-[var(--tint-green)] border border-[var(--green)]/20 text-[var(--green)] text-left flex items-center gap-[6px] text-[11.5px] leading-[14px] font-semibold hover:brightness-105 transition-all cursor-pointer`}
             >
               {!isCompact && (
                 <span className="truncate">
@@ -997,10 +861,10 @@ export const ForgeSidebar: React.FC<{
           <button
             type="button"
             onClick={() => onNavigate("output")}
-            className="flex flex-col gap-[4px] pt-[12px] border-t border-[var(--divider)] text-left cursor-pointer"
+            className="flex flex-col gap-[2px] pt-[6px] border-t border-[var(--divider)] text-left cursor-pointer"
           >
             <span
-              className={`text-[12px] leading-[15px] ${
+              className={`text-[11px] leading-[14px] ${
                 dirtyDraft ? "text-[var(--yellow)]" : "text-[var(--profile-ink)]"
               }`}
             >
@@ -1009,7 +873,7 @@ export const ForgeSidebar: React.FC<{
                 ? t("Salvando alterações…", "Saving changes…")
                 : t("Armazenamento local", "Local storage")}
             </span>
-            <span className="text-[11px] leading-[14px] text-[var(--label-secondary)] truncate w-full">
+            <span className="text-[10.5px] leading-[13px] text-[var(--label-secondary)] truncate w-full">
               {diskInfo && diskInfo.freeBytes > 0
                 ? t(
                     `${formatBytes(diskInfo.trackedBuildsBytes)} usados · ${formatBytes(

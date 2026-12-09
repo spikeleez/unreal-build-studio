@@ -5,6 +5,7 @@ import type {
   EngineInstallation,
   PipelineActionMode,
   PipelineProgressEvent,
+  ProfileAccentColor,
   ThemeMode,
   TrayProfileSummary,
   TraySnapshot,
@@ -14,6 +15,7 @@ import type { PipelineStageTrack } from "../hooks/usePipelineRun";
 
 export interface TraySnapshotInput {
   theme: ThemeMode | undefined;
+  appAccent?: ProfileAccentColor;
   language: AppLanguage | undefined;
   profiles: BuildProfile[];
   activeProfile: BuildProfile | null;
@@ -33,6 +35,7 @@ export interface TraySnapshotInput {
 
 export function buildTraySnapshot({
   theme,
+  appAccent,
   language,
   profiles,
   activeProfile,
@@ -96,7 +99,7 @@ export function buildTraySnapshot({
   return {
     theme: normalizeThemeMode(theme),
     language: language || "pt-BR",
-    accentColor: activeProfile?.accentColor || "mint",
+    accentColor: appAccent || "mint",
     isRunning,
     canRunActions: Boolean(activeProfile?.uprojectPath?.trim()),
     canUploadSteam,

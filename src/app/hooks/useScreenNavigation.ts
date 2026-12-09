@@ -7,6 +7,7 @@ const SCREEN_ORDER: ScreenId[] = [
   "welcome",
   "onboarding",
   "overview",
+  "platform_build",
   "source",
   "version",
   "unreal",
@@ -24,9 +25,9 @@ const SCREEN_ORDER: ScreenId[] = [
   "history",
   "build_details",
   "automation",
-  "profiles",
-  "export_profile",
-  "user_profile",
+  "notifications",
+  "appearance",
+  "export_config",
   "settings",
 ];
 

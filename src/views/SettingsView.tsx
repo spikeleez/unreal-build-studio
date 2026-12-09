@@ -51,7 +51,6 @@ import { api, type AppUpdateStatus } from "../api/tauri";
 import { playNotificationSound } from "../utils/sound";
 
 export type SettingsTab =
-  | "profile"
   | "prefs"
   | "appearance"
   | "notifications"
@@ -62,7 +61,6 @@ export type SettingsTab =
   | "updates";
 
 type CategoryId =
-  | "profile"
   | "prefs"
   | "appearance"
   | "notifications"
@@ -132,7 +130,6 @@ export const SettingsView: React.FC<{
 
   const scrollAreaRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Record<CategoryId, HTMLElement | null>>({
-    profile: null,
     prefs: null,
     appearance: null,
     notifications: null,
@@ -303,7 +300,7 @@ export const SettingsView: React.FC<{
           screenTarget: "settings",
           theme: settings.theme ?? "dark",
           language: settings.language ?? "pt-BR",
-          accentColor: profile.accentColor ?? "mint",
+          accentColor: settings.appAccent ?? "mint",
         });
       } catch {
         // ignore outside Tauri
@@ -326,12 +323,6 @@ export const SettingsView: React.FC<{
     };
 
     return {
-      profileIdentity: check(
-        "perfil usuario apelido nome chamado cargo estudio autor historico user nickname role studio author"
-      ),
-      profileSignature: check(
-        "assinatura assinar compartilhar exportar json buildprofile signedby exportedby share signature"
-      ),
       prefsSidebar: check(
         "barra lateral esquerda icones titulos textos compacta recolher expandir navegacao sidebar icons labels compact"
       ),
@@ -378,7 +369,6 @@ export const SettingsView: React.FC<{
   }, [normalizedQuery]);
 
   const categoryVisibility = {
-    profile: cardMatches.profileIdentity || cardMatches.profileSignature,
     prefs: cardMatches.prefsSidebar || cardMatches.prefsLangLogs,
     appearance:
       Boolean(appearanceControls) &&
@@ -425,8 +415,8 @@ export const SettingsView: React.FC<{
             value={searchQuery}
             onChange={setSearchQuery}
             placeholder={t(
-              "Buscar configuração (ex: som, barra lateral, apelido, Steam SDK, bandeja, atualização)…",
-              "Search settings (e.g. sound, sidebar, nickname, Steam SDK, tray, updates)…"
+              "Buscar configuração (ex: som, barra lateral, Steam SDK, bandeja, atualização)…",
+              "Search settings (e.g. sound, sidebar, Steam SDK, tray, updates)…"
             )}
             className="flex-1"
           />
@@ -503,125 +493,7 @@ export const SettingsView: React.FC<{
           </ForgeCard>
         )}
 
-        {/* 1. PERFIL DO USUÁRIO E COMPARTILHAMENTO */}
-        {categoryVisibility.profile && (
-          <section
-            ref={(el) => {
-              sectionRefs.current.profile = el;
-            }}
-            className="flex flex-col gap-[16px]"
-          >
-            <div className="flex items-baseline justify-between gap-[12px] border-b border-[var(--divider)] pb-[10px]">
-              <div>
-                <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
-                  {t(
-                    "Perfil do usuário e compartilhamento",
-                    "User profile & sharing"
-                  )}
-                </h2>
-                <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
-                  {t(
-                    "Defina como o aplicativo chama você e assine os perfis exportados para sua equipe.",
-                    "Set how the app addresses you and sign exported profiles for your team."
-                  )}
-                </p>
-              </div>
-              <ForgeButton
-                variant="ghost"
-                size="sm"
-                onClick={() => onNavigate("user_profile")}
-              >
-                {t("Abrir aba de perfil →", "Open profile tab →")}
-              </ForgeButton>
-            </div>
-
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
-              {cardMatches.profileIdentity && (
-                <ForgeCard className="flex flex-col gap-[16px]">
-                  <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
-                    {t("Identidade no aplicativo", "In-app identity")}
-                  </h3>
-
-                  <ForgeFieldLabel
-                    label={t(
-                      "Como quer ser chamado (apelido ou nome)",
-                      "How you want to be called (nickname or name)"
-                    )}
-                  >
-                    <ForgeTextField
-                      value={settings.authorDisplayName}
-                      onChange={(e) =>
-                        patchSettings({ authorDisplayName: e.target.value })
-                      }
-                      placeholder={t(
-                        "Ex: Spike, Henrique, Build Lead",
-                        "e.g. Spike, Alex, Build Lead"
-                      )}
-                    />
-                  </ForgeFieldLabel>
-
-                  <ForgeFieldLabel
-                    label={t(
-                      "Cargo ou estúdio (opcional)",
-                      "Role or studio (optional)"
-                    )}
-                  >
-                    <ForgeTextField
-                      value={settings.authorRole || ""}
-                      onChange={(e) =>
-                        patchSettings({ authorRole: e.target.value })
-                      }
-                      placeholder={t(
-                        "Ex: Technical Artist · Indie Studio",
-                        "e.g. Technical Artist · Indie Studio"
-                      )}
-                    />
-                  </ForgeFieldLabel>
-                </ForgeCard>
-              )}
-
-              {cardMatches.profileSignature && (
-                <ForgeCard className="flex flex-col gap-[16px]">
-                  <div className="flex items-start justify-between gap-[14px]">
-                    <div className="flex flex-col gap-[4px] min-w-0 flex-1">
-                      <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
-                        {t(
-                          "Assinar perfis exportados",
-                          "Sign exported profiles"
-                        )}
-                      </h3>
-                      <p className="text-[12px] leading-[17px] text-[var(--label-secondary)] m-0">
-                        {t(
-                          "Inclui sua assinatura de autor nos arquivos .buildprofile.json exportados para identificar quem configurou o preset.",
-                          "Includes your author signature inside exported .buildprofile.json files so teammates know who configured the preset."
-                        )}
-                      </p>
-                    </div>
-                    <ForgeSwitch
-                      checked={settings.signExportedProfiles ?? true}
-                      onChange={(v) =>
-                        patchAndPersist({ signExportedProfiles: v })
-                      }
-                    />
-                  </div>
-
-                  <ForgeKeyValue
-                    label={t("Assinatura atual", "Current signature")}
-                    value={
-                      settings.signExportedProfiles ?? true
-                        ? settings.authorDisplayName.trim() ||
-                          t("Desenvolvedor", "Developer")
-                        : t("Desativada", "Disabled")
-                    }
-                    valueClassName="text-[var(--profile-ink)]"
-                  />
-                </ForgeCard>
-              )}
-            </div>
-          </section>
-        )}
-
-        {/* 2. INTERFACE, BARRA LATERAL E LOGS */}
+        {/* 1. INTERFACE, BARRA LATERAL E LOGS */}
         {categoryVisibility.prefs && (
           <section
             ref={(el) => {

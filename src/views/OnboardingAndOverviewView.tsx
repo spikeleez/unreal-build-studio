@@ -109,19 +109,19 @@ export const OnboardingView: React.FC<{
             <div>
               <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]">
                 {t(
-                  "Um perfil. Todas as configurações.",
-                  "One profile. Every configuration."
+                  "Um projeto. Configuração pronta pelo repositório.",
+                  "One project. Repo-backed configuration."
                 )}
               </h2>
               <p className="text-[12px] leading-[15px] text-[var(--label-secondary)] mt-[4px]">
                 {t(
-                  "O perfil reúne origem, build e distribuição de um projeto.",
-                  "A profile brings together source control, build, and distribution for a project."
+                  "Selecione o arquivo .uproject para carregar automaticamente mapas e padrões de build.",
+                  "Select your .uproject file to auto-load maps and repository build defaults."
                 )}
               </p>
             </div>
 
-            <ForgeFieldLabel label={t("Nome do perfil", "Profile name")}>
+            <ForgeFieldLabel label={t("Nome do projeto", "Project name")}>
               <ForgeTextField
                 value={profile.name}
                 onChange={(e) =>

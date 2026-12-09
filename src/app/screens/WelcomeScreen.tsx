@@ -4,12 +4,10 @@ import { useWorkspace } from "../AppControllerContext";
 
 export const WelcomeScreen: React.FC = () => {
   const {
-    changeProfile,
     changeTheme,
     completeWelcome,
     currentAppVersion,
     persistSettings,
-    profile,
     setPatchNotesOpen,
     settings,
     theme,
@@ -18,21 +16,12 @@ export const WelcomeScreen: React.FC = () => {
   return (
     <WelcomeView
       settings={settings}
-      activeProfile={profile}
       theme={theme}
       appVersion={currentAppVersion}
       onChangeSettings={(next) => {
         void persistSettings(next);
       }}
-      onChangeTheme={(nextTheme, ev) =>
-        void changeTheme(nextTheme, ev)
-      }
-      onChangeAccent={(accent) => {
-        changeProfile({
-          ...profile,
-          accentColor: accent,
-        });
-      }}
+      onChangeTheme={(nextTheme, ev) => void changeTheme(nextTheme, ev)}
       onOpenPatchNotes={() => setPatchNotesOpen(true)}
       onCompleteWelcome={completeWelcome}
     />
