@@ -48,9 +48,6 @@ pub(crate) struct AppState {
     pub(crate) tray_snapshot: Mutex<Option<serde_json::Value>>,
     pub(crate) active_prompt: Mutex<Option<tray_manager::TrayPromptPayload>>,
     pub(crate) active_notification: Mutex<Option<serde_json::Value>>,
-    pub(crate) last_tray_hide_at: Mutex<Option<std::time::Instant>>,
-    pub(crate) last_tray_anchor_x: Mutex<Option<f64>>,
-    pub(crate) last_tray_height: Mutex<f64>,
     pub(crate) instance_guard: Mutex<Option<single_instance::SingleInstanceGuard>>,
 }
 
@@ -939,9 +936,6 @@ pub fn run() {
         tray_snapshot: Mutex::new(None),
         active_prompt: Mutex::new(None),
         active_notification: Mutex::new(None),
-        last_tray_hide_at: Mutex::new(None),
-        last_tray_anchor_x: Mutex::new(None),
-        last_tray_height: Mutex::new(tray_manager::TRAY_INITIAL_HEIGHT_LOGICAL),
         instance_guard: Mutex::new(Some(instance_guard)),
     };
 
@@ -1038,6 +1032,7 @@ pub fn run() {
             tray_manager::hide_main_to_tray,
             tray_manager::hide_tray_popup,
             tray_manager::resize_tray_popup,
+            tray_manager::set_tray_pinned,
             tray_manager::trigger_tray_command,
             tray_manager::open_prompt_window,
             tray_manager::get_active_prompt,

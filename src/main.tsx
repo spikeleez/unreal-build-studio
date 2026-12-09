@@ -7,11 +7,8 @@ import "@fontsource/inter/700.css";
 import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import { App } from "./App";
-import {
-  TrayNotificationView,
-  TrayPopupView,
-  TrayPromptView,
-} from "./components/TrayUI";
+import { TrayNotificationView, TrayPromptView } from "./components/TrayUI";
+import { TrayPopupView } from "./components/tray/TrayPopupView";
 import "./index.css";
 
 const params = new URLSearchParams(window.location.search);
