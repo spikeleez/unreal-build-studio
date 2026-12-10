@@ -929,6 +929,7 @@ pub struct GlobalSettings {
     pub app_accent: ProfileAccentColor,
     #[serde(default = "default_true")]
     pub ambient_particles: bool,
+    #[serde(default)]
     pub appearance: AppearanceSettings,
 }
 
