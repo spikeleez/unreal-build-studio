@@ -23,6 +23,7 @@ use crate::output_mgr::{
     resolve_zip_path_for_output, OutputRenderContext,
 };
 use crate::runner::{run_streaming_cmd_line, ActiveRunControl, LogSink};
+use crate::storage_targets;
 use crate::steam::run_steampipe_upload;
 use crate::storage::{
     append_history_entry, get_logs_dir, get_profile, load_history, save_profile,
@@ -238,6 +239,7 @@ pub fn execute_pipeline(
                         .unreal_config
                         .selected_config_variant()
                         .map(str::to_string),
+                    copies: Vec::new(),
                 };
                 if let Some(n) = &notifier {
                     let finished = BuildNotification::finished(&fail_entry, settings.language.clone());
@@ -923,6 +925,42 @@ fn execute_inner(
         }
     }
 
+    let mut copies = Vec::new();
+    if plan.run_copy {
+        stage_idx += 1;
+        emit_progress(
+            app,
+            run_id,
+            "Destinos",
+            stage_idx,
+            total_stages,
+            80,
+            "Copiando build para os destinos...",
+            true,
+            None,
+        );
+        copies = storage_targets::run_copy_stage(
+            data_dir,
+            profile,
+            settings,
+            &resolved_layout.root_dir,
+            &output_dir,
+            zip_path_result.as_deref().map(Path::new),
+            |l, m| sink.emit("copy", l, m),
+        );
+        stages_executed.push("Destinos".to_string());
+        if total_stages > 1 && stage_idx < total_stages {
+            emit_stage_completed(
+                app,
+                run_id,
+                "Destinos",
+                stage_idx,
+                total_stages,
+                "Cópias para os destinos concluídas.",
+            );
+        }
+    }
+
     // 4. STEAMPIPE UPLOAD
     let mut steam_uploaded = false;
     let mut steam_build_id: Option<String> = None;
@@ -1052,6 +1090,7 @@ fn execute_inner(
         maps_used: profile.unreal_config.selected_maps.clone(),
         trigger: BuildTrigger::default(),
         config_variant: applied_config_variant,
+        copies,
     };
 
     Ok(Some(entry))

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
+  Cloud,
   Copy,
   Edit3,
   FileArchive,
@@ -9,6 +10,7 @@ import {
   FolderOpen,
   FolderPlus,
   FolderTree,
+  HardDrive,
   LayoutTemplate,
   SlidersHorizontal,
   XCircle,
@@ -102,6 +104,15 @@ export const OutputStructureConfigurator: React.FC<OutputStructureConfiguratorPr
     const configured = settings?.outputChannels?.length ? settings.outputChannels : DEFAULT_OUTPUT_CHANNELS;
     return channel && !configured.includes(channel) ? [...configured, channel] : configured;
   }, [settings?.outputChannels, channel]);
+
+  const storageTargets = settings?.storageTargets ?? [];
+  const selectedTargetIds = oc.storageTargetIds ?? [];
+  const toggleStorageTarget = (id: string) =>
+    onChangeOutputConfig({
+      storageTargetIds: selectedTargetIds.includes(id)
+        ? selectedTargetIds.filter((x) => x !== id)
+        : [...selectedTargetIds, id],
+    });
 
   const isPresetActive = (preset: OutputPreset) =>
     organizeBuilds === preset.organizeBuilds &&
@@ -506,6 +517,34 @@ export const OutputStructureConfigurator: React.FC<OutputStructureConfiguratorPr
             </div>
           )}
         </div>
+
+        {storageTargets.length > 0 && (
+          <div className="flex items-center gap-[5px] flex-wrap">
+            <span className="text-[11px] font-medium text-[var(--label-secondary)] mr-[3px]">
+              {t("Copiar também para", "Also copy to")}
+            </span>
+            {storageTargets.map((target) => {
+              const selected = selectedTargetIds.includes(target.id);
+              const TargetIcon = target.kind === "synced_folder" ? Cloud : HardDrive;
+              return (
+                <button
+                  key={target.id}
+                  type="button"
+                  onClick={() => toggleStorageTarget(target.id)}
+                  title={target.rootPath}
+                  className={`rounded-[7px] border px-[8px] py-[3px] text-[10.5px] flex items-center gap-[5px] cursor-pointer transition-colors ${
+                    selected
+                      ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
+                      : "border-[var(--divider)] bg-[var(--fill-primary)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
+                  } ${target.enabled ? "" : "opacity-50"}`}
+                >
+                  <TargetIcon className="w-[11px] h-[11px]" />
+                  {target.label}
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Live Subfolder Tree Preview (ALWAYS clean and never hidden behind giant Drive path) */}
         <div className="rounded-[9px] border border-[var(--divider)] bg-[var(--fill-primary)]/70 px-[12px] py-[10px] flex flex-col gap-[4px] font-mono-code text-[11.5px] leading-[17px]">

@@ -687,6 +687,56 @@ pub struct OutputConfig {
     /// Audience of the build (one of `GlobalSettings::output_channels`), used by the `{Channel}` token.
     #[serde(default)]
     pub channel: String,
+    /// Extra destinations (`GlobalSettings::storage_targets`) the build is copied to after packaging.
+    #[serde(default)]
+    pub storage_target_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum StorageTargetKind {
+    #[default]
+    LocalDisk,
+    SyncedFolder,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncProvider {
+    Dropbox,
+    GoogleDrive,
+    OneDrive,
+}
+
+/// A folder builds can be copied to: another disk, or a folder kept in sync by a cloud client.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageTarget {
+    pub id: String,
+    pub label: String,
+    #[serde(default)]
+    pub kind: StorageTargetKind,
+    #[serde(default)]
+    pub provider: Option<SyncProvider>,
+    pub root_path: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Copies of the same profile kept in this target; 0 keeps every copy.
+    #[serde(default)]
+    pub keep_last_count: usize,
+    /// Channels accepted by this target; empty accepts every channel.
+    #[serde(default)]
+    pub channels: Vec<String>,
+    /// Copy only the .zip when the build produced one.
+    #[serde(default)]
+    pub zip_only: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredBuildCopy {
+    pub target_id: String,
+    pub path: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -954,6 +1004,8 @@ pub struct GlobalSettings {
     pub mcp: McpSettings,
     #[serde(default = "default_output_channels")]
     pub output_channels: Vec<String>,
+    #[serde(default)]
+    pub storage_targets: Vec<StorageTarget>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -1005,6 +1057,8 @@ pub struct BuildHistoryEntry {
     pub trigger: BuildTrigger,
     #[serde(default)]
     pub config_variant: Option<String>,
+    #[serde(default)]
+    pub copies: Vec<StoredBuildCopy>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

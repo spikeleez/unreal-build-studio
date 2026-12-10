@@ -2,7 +2,7 @@ use super::super::args::ToolArgs;
 use super::super::registry::{
     empty_schema, object_schema, ApprovalDraft, ToolContext, ToolRegistry, ToolRisk, ToolSpec,
 };
-use super::run_requests::{mode_label, PlannedRun};
+use super::run_requests::{mode_label, storage_targets, PlannedRun};
 use super::to_value;
 use crate::build_scheduler;
 use crate::models::{BuildSchedule, ScheduleTrigger};
@@ -145,15 +145,17 @@ async fn schedule_details(
         format!("Quando: {}", trigger_label(&schedule.trigger)),
         format!("Modo: {}", mode_label(&schedule.mode)),
     ];
+    let targets = storage_targets(ctx).await?;
     for profile in loaded {
         let profile = profile?;
-        let run = PlannedRun::new(profile, schedule.mode.clone(), schedule.overrides.clone());
-        let steam = if run.publishes_to_steam() {
-            " · envia para a Steam"
+        let run = PlannedRun::new(profile, schedule.mode.clone(), schedule.overrides.clone())
+            .with_storage_targets(&targets);
+        let publishes = if run.publishes() {
+            " · publica (Steam ou nuvem)"
         } else {
             ""
         };
-        details.push(format!("Perfil: {}{steam}", run.profile.name));
+        details.push(format!("Perfil: {}{publishes}", run.profile.name));
     }
     Ok(details)
 }

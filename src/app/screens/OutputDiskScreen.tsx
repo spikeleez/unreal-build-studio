@@ -26,6 +26,7 @@ export const OutputScreen: React.FC = () => {
   return (
     <OutputDiskView
       profile={profile}
+      settings={settings}
       previewRootDir={previewRootDir}
       previewGroupDir={previewGroupDir}
       previewOutDir={previewOutDir}

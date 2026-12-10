@@ -12,7 +12,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 const DEFAULT_VARIANT_TOKEN_VALUE: &str = "Default";
-const DEFAULT_CHANNEL_TOKEN_VALUE: &str = "internal";
+pub const DEFAULT_CHANNEL_TOKEN_VALUE: &str = "internal";
 const DEFAULT_STEAM_BRANCH_TOKEN_VALUE: &str = "default";
 
 pub struct OutputRenderContext<'a> {
@@ -838,6 +838,7 @@ mod tests {
             date_format: OutputDateFormat::DdMmYyyy,
             platform_format: OutputPlatformFormat::Friendly,
             channel: String::new(),
+            storage_target_ids: Vec::new(),
         }
     }
 
@@ -1017,6 +1018,7 @@ mod tests {
             maps_used: Vec::new(),
             trigger: BuildTrigger::default(),
             config_variant: None,
+            copies: Vec::new(),
         }];
 
         enforce_retention_policy(&cfg, &cur_build, "p1", &history, |_, _| {});

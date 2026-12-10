@@ -98,6 +98,8 @@ try {
   await step("schedules_list", send("tools/call", { name: "schedules_list", arguments: {} }));
   await step("outputs_list_presets", send("tools/call", { name: "outputs_list_presets", arguments: {} }));
   await step("outputs_cleanup_plan", send("tools/call", { name: "outputs_cleanup_plan", arguments: {} }));
+  await step("storage_targets_list", send("tools/call", { name: "storage_targets_list", arguments: {} }));
+  await step("storage_targets_detect", send("tools/call", { name: "storage_targets_detect", arguments: {} }));
   await step("resources/list", send("resources/list", {}));
 
   if (firstProfileId) {
