@@ -12,6 +12,7 @@ mod mcp;
 mod models;
 mod notifications;
 mod output_mgr;
+mod output_presets;
 mod pipeline;
 mod plan;
 mod preflight;
@@ -784,6 +785,7 @@ pub fn run() {
             mcp::get_mcp_status,
             mcp::list_mcp_audit,
             mcp::resolve_mcp_approval,
+            output_presets::list_output_presets,
             get_app_update_status,
             queue_dispatcher::get_build_queue,
             queue_dispatcher::enqueue_profile_builds,

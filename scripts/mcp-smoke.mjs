@@ -96,6 +96,8 @@ try {
   await step("pipeline_status", send("tools/call", { name: "pipeline_status", arguments: {} }));
   await step("queue_get", send("tools/call", { name: "queue_get", arguments: {} }));
   await step("schedules_list", send("tools/call", { name: "schedules_list", arguments: {} }));
+  await step("outputs_list_presets", send("tools/call", { name: "outputs_list_presets", arguments: {} }));
+  await step("outputs_cleanup_plan", send("tools/call", { name: "outputs_cleanup_plan", arguments: {} }));
   await step("resources/list", send("resources/list", {}));
 
   if (firstProfileId) {

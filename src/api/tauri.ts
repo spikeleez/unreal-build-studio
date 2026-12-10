@@ -19,6 +19,7 @@ import type {
   HubProjectQuickInfo,
   IdeInstallation,
   OutputLayoutPreview,
+  OutputPreset,
   PipelineActionMode,
   PreflightReport,
   ProfileSecretsInput,
@@ -137,6 +138,8 @@ export const api = {
       branch,
       shortCommit,
     }),
+
+  listOutputPresets: () => invoke<OutputPreset[]>("list_output_presets"),
 
   previewOutputLayout: (
     profile: BuildProfile,

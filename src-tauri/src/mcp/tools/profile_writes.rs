@@ -155,6 +155,17 @@ async fn patch_profile(ctx: &ToolContext, args: ToolArgs) -> Result<Value, Strin
         .ok_or_else(|| "Parâmetro obrigatório ausente: patch".to_string())?;
     let expected = args.required_str("expectedUpdatedAt")?;
     let dry_run: bool = args.optional_as("dryRun")?.unwrap_or(false);
+    run_profile_patch(ctx, profile_id, patch, expected, dry_run).await
+}
+
+/// Saves (or previews) a merge patch with undo snapshots and notifies the UI.
+pub(super) async fn run_profile_patch(
+    ctx: &ToolContext,
+    profile_id: String,
+    patch: Value,
+    expected: String,
+    dry_run: bool,
+) -> Result<Value, String> {
     let editor = editor(ctx);
     let id = profile_id.clone();
     let edit = run_blocking(move || {

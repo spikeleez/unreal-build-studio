@@ -144,6 +144,7 @@ pub fn default_global_settings() -> GlobalSettings {
         ambient_particles: true,
         appearance: crate::models::AppearanceSettings::default(),
         mcp: crate::models::McpSettings::default(),
+        output_channels: crate::models::default_output_channels(),
     }
 }
 
@@ -307,6 +308,7 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             organization_pattern: crate::models::default_organization_pattern(),
             date_format: OutputDateFormat::DdMmYyyy,
             platform_format: OutputPlatformFormat::Unreal,
+            channel: String::new(),
         },
         steam_config: SteamConfig {
             enabled_in_pipeline: true,

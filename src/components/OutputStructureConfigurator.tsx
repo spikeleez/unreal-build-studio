@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -9,15 +9,18 @@ import {
   FolderOpen,
   FolderPlus,
   FolderTree,
+  LayoutTemplate,
   SlidersHorizontal,
   XCircle,
 } from "lucide-react";
 import { useI18n } from "../i18n";
-import type {
-  BuildProfile,
-  GlobalSettings,
-  OutputDateFormat,
-  OutputPlatformFormat,
+import {
+  DEFAULT_OUTPUT_CHANNELS,
+  type BuildProfile,
+  type GlobalSettings,
+  type OutputDateFormat,
+  type OutputPlatformFormat,
+  type OutputPreset,
 } from "../types/models";
 import {
   extractRelativeSegments,
@@ -73,12 +76,48 @@ export const OutputStructureConfigurator: React.FC<OutputStructureConfiguratorPr
   const dateFormat: OutputDateFormat = oc.dateFormat ?? "dd_mm_yyyy";
   const platformFormat: OutputPlatformFormat = oc.platformFormat ?? "unreal";
 
+  const [layoutPresets, setLayoutPresets] = useState<OutputPreset[]>([]);
   const [editingRoot, setEditingRoot] = useState(false);
   const [builderOpen, setBuilderOpen] = useState(defaultExpanded);
   const [copiedPath, setCopiedPath] = useState(false);
   const [activeField, setActiveField] = useState<PatternFieldKey>(
     organizeBuilds ? "organizationPattern" : "folderNamePattern"
   );
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .listOutputPresets()
+      .then((presets) => {
+        if (alive) setLayoutPresets(presets);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const channel = oc.channel ?? "";
+  const channelOptions = useMemo(() => {
+    const configured = settings?.outputChannels?.length ? settings.outputChannels : DEFAULT_OUTPUT_CHANNELS;
+    return channel && !configured.includes(channel) ? [...configured, channel] : configured;
+  }, [settings?.outputChannels, channel]);
+
+  const isPresetActive = (preset: OutputPreset) =>
+    organizeBuilds === preset.organizeBuilds &&
+    (!preset.organizeBuilds || organizationPattern === preset.organizationPattern) &&
+    folderNamePattern === preset.folderNamePattern &&
+    zipNamePattern === preset.zipNamePattern;
+
+  const applyLayoutPreset = (preset: OutputPreset) => {
+    setActiveField(preset.organizeBuilds ? "organizationPattern" : "folderNamePattern");
+    onChangeOutputConfig({
+      organizeBuilds: preset.organizeBuilds,
+      ...(preset.organizeBuilds ? { organizationPattern: preset.organizationPattern } : {}),
+      folderNamePattern: preset.folderNamePattern,
+      zipNamePattern: preset.zipNamePattern,
+    });
+  };
 
   const cursorRef = useRef<
     Partial<Record<PatternFieldKey, { start: number; end: number }>>
@@ -424,6 +463,48 @@ export const OutputStructureConfigurator: React.FC<OutputStructureConfiguratorPr
               </button>
             )}
           </div>
+        </div>
+
+        <div className="flex items-center gap-[8px] flex-wrap">
+          <label className="flex items-center gap-[6px] text-[11px] font-medium text-[var(--label-secondary)]">
+            {t("Canal", "Channel")}
+            <select
+              value={channel}
+              onChange={(e) => onChangeOutputConfig({ channel: e.target.value })}
+              title={t("Usado pela chave {Channel}", "Used by the {Channel} key")}
+              className="h-[26px] px-[7px] rounded-[7px] border border-[var(--divider)] bg-[var(--fill-primary)] text-[11px] text-[var(--label-primary)] outline-none focus:border-[var(--profile-border)]"
+            >
+              <option value="">{t("Nenhum (internal)", "None (internal)")}</option>
+              {channelOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+          {layoutPresets.length > 0 && (
+            <div className="flex items-center gap-[5px] flex-wrap">
+              <LayoutTemplate className="w-[12px] h-[12px] text-[var(--label-secondary)]" />
+              {layoutPresets.map((preset) => {
+                const active = isPresetActive(preset);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => applyLayoutPreset(preset)}
+                    title={t(preset.descriptionPt, preset.descriptionEn)}
+                    className={`rounded-[7px] border px-[8px] py-[3px] text-[10.5px] cursor-pointer transition-colors ${
+                      active
+                        ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
+                        : "border-[var(--divider)] bg-[var(--fill-primary)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
+                    }`}
+                  >
+                    {t(preset.namePt, preset.nameEn)}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Live Subfolder Tree Preview (ALWAYS clean and never hidden behind giant Drive path) */}

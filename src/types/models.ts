@@ -413,7 +413,22 @@ export interface OutputConfig {
   organizationPattern?: string;
   dateFormat?: OutputDateFormat;
   platformFormat?: OutputPlatformFormat;
+  channel?: string;
 }
+
+export interface OutputPreset {
+  id: string;
+  namePt: string;
+  nameEn: string;
+  descriptionPt: string;
+  descriptionEn: string;
+  organizeBuilds: boolean;
+  organizationPattern: string;
+  folderNamePattern: string;
+  zipNamePattern: string;
+}
+
+export const DEFAULT_OUTPUT_CHANNELS = ["steam", "internal", "qa", "release"];
 
 export interface OutputLayoutPreview {
   rootDir: string;
@@ -646,6 +661,7 @@ export interface GlobalSettings {
   ambientParticles?: boolean;
   appearance?: AppearanceSettings;
   mcp?: McpSettings;
+  outputChannels?: string[];
 }
 
 export interface McpSettings {

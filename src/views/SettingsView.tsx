@@ -48,6 +48,7 @@ import { TrayRadioOption } from "../components/TrayUI";
 import { useI18n } from "../i18n";
 import { AppearanceSettingsSection, type AppearanceControls } from "./settings/AppearanceSettingsSection";
 import { McpSettingsSection } from "./settings/McpSettingsSection";
+import { OutputChannelsField } from "./settings/OutputChannelsField";
 import { api, type AppUpdateStatus } from "../api/tauri";
 import { playNotificationSound } from "../utils/sound";
 
@@ -360,7 +361,7 @@ export const SettingsView: React.FC<{
         "ide editor codigo rider visual studio vscode executavel personalizado atalhos custom"
       ),
       integPaths: check(
-        "integracoes caminhos padrao steamworks sdk diretorio builds worktrees git pastas paths"
+        "integracoes caminhos padrao steamworks sdk diretorio builds worktrees git pastas paths canais channels saida output"
       ),
       integSecurity: check(
         "seguranca github personal access token pat dpapi criptografia cofre senhas credenciais security vault"
@@ -1313,6 +1314,11 @@ export const SettingsView: React.FC<{
                       onAction={() => void handleBrowseDefaultBuilds()}
                     />
                   </ForgeFieldLabel>
+
+                  <OutputChannelsField
+                    channels={settings.outputChannels}
+                    onChange={(outputChannels) => patchSettings({ outputChannels })}
+                  />
 
                   <ForgeFieldLabel
                     label={t(
