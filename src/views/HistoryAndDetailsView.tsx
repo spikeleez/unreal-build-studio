@@ -449,6 +449,10 @@ export const BuildDetailsView: React.FC<{
               value={`UE ${entry.engineVersion || "—"} · ${entry.platform} ${entry.configuration}`}
             />
             <ForgeKeyValue
+              label={t("Variant de config", "Config variant")}
+              value={entry.configVariant || t("Padrão do projeto", "Project default")}
+            />
+            <ForgeKeyValue
               label={t("Mapas", "Maps")}
               value={
                 entry.mapsUsed && entry.mapsUsed.length > 0

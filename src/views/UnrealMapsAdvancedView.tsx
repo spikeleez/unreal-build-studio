@@ -32,6 +32,7 @@ import {
   resolveEngineForProfile,
 } from "../utils/format";
 import { AutomationSettingsCard } from "../components/AutomationEditors";
+import { ConfigVariantsCard } from "../components/ConfigVariants";
 
 export const UnrealView: React.FC<{
   profile: BuildProfile;
@@ -562,6 +563,12 @@ export const UnrealView: React.FC<{
             </p>
           </ForgeCard>
         </div>
+
+        <ConfigVariantsCard
+          profile={profile}
+          inspection={inspection}
+          onChangeProfile={onChangeProfile}
+        />
 
         {uc.skipCookingEditorContent && (
           <ForgeCallout tone="yellow">

@@ -10,7 +10,7 @@ use tauri::{
 };
 
 use crate::models::CloseBehavior;
-use crate::{storage, AppState};
+use crate::{storage, window_state, AppState};
 
 pub const MAIN_TRAY_ID: &str = "main-tray";
 pub const TRAY_WIDTH_LOGICAL: f64 = 316.0;
@@ -272,6 +272,7 @@ pub fn show_main_window_inner(app: &AppHandle) {
 }
 
 pub fn hide_main_to_tray_inner(app: &AppHandle) {
+    window_state::persist(app, "main");
     if let Some(main_win) = app.get_webview_window("main") {
         let _ = main_win.hide();
     }
@@ -280,6 +281,7 @@ pub fn hide_main_to_tray_inner(app: &AppHandle) {
 fn perform_exit_sequence(app: &AppHandle, apply_pending_update: bool) {
     let st = app.state::<AppState>();
     st.allow_exit.store(true, Ordering::SeqCst);
+    window_state::persist(app, "main");
 
     if apply_pending_update {
         for label in ["main", "tray", "notify", "prompt"] {
@@ -407,6 +409,8 @@ pub fn setup_tray_and_windows(app: &App) -> tauri::Result<()> {
 
     if let Some(main_win) = app.get_webview_window("main") {
         let _ = main_win.set_icon(tauri::include_image!("icons/window-icon.png"));
+        window_state::restore_and_track(&main_win);
+        let _ = main_win.set_zoom(settings.appearance.webview_zoom_factor());
 
         let main_app_handle = app_handle.clone();
         main_win.on_window_event(move |event| {

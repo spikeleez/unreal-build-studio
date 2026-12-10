@@ -1,3 +1,4 @@
+use crate::config_variants::{find_config_variant, OverlayRegistry};
 use crate::discovery::{discover_unreal_engines, inspect_steam_sdk, inspect_uproject};
 use crate::git_ops::inspect_git_repo;
 use crate::models::{
@@ -92,9 +93,12 @@ pub fn run_preflight(input: &PreflightInput) -> PreflightReport {
             check_git(input.profile, dir, &mut report);
         }
     }
-    if plan.run_unreal && project_dir.is_some() {
-        check_engine(input, &mut report);
-        check_disk_space(input.profile, &mut report);
+    if plan.run_unreal {
+        if let Some(dir) = project_dir.as_deref() {
+            check_engine(input, &mut report);
+            check_disk_space(input.profile, &mut report);
+            check_config_variant(input.profile, dir, plan.run_git, &mut report);
+        }
     }
     if plan.run_steam {
         check_steam(input, plan.run_unreal, &mut report);
@@ -169,6 +173,49 @@ fn check_engine(input: &PreflightInput, report: &mut ReportBuilder) {
             "Unreal Engine",
             "Nenhuma instalação da Unreal Engine encontrada. Adicione nas Configurações.",
         ),
+    }
+}
+
+fn check_config_variant(
+    profile: &BuildProfile,
+    project_dir: &Path,
+    syncs_git: bool,
+    report: &mut ReportBuilder,
+) {
+    let Some(name) = profile.unreal_config.selected_config_variant() else {
+        return;
+    };
+    const ID: &str = "unreal.config_variant";
+    const TITLE: &str = "Variant de config";
+    match find_config_variant(project_dir, name, &OverlayRegistry::default()) {
+        Ok(variant) if variant.files.is_empty() => report.warn(
+            ID,
+            "unreal",
+            TITLE,
+            format!("A Variant '{}' não tem arquivos .ini; a build usará as configs base.", variant.name),
+        ),
+        Ok(variant) => report.ok(
+            ID,
+            "unreal",
+            TITLE,
+            format!(
+                "{} · {}",
+                variant.display_name,
+                variant
+                    .files
+                    .iter()
+                    .map(|f| f.target_relative_path.as_str())
+                    .collect::<Vec<&str>>()
+                    .join(", ")
+            ),
+        ),
+        Err(err) if syncs_git => report.warn(
+            ID,
+            "unreal",
+            TITLE,
+            format!("{err} Ela ainda pode existir na branch que será sincronizada."),
+        ),
+        Err(err) => report.error(ID, "unreal", TITLE, err),
     }
 }
 

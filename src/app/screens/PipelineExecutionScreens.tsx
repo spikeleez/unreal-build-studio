@@ -7,6 +7,7 @@ import { resolveUploadSourceDir } from "../../utils/uploadSource";
 
 export const ReviewScreen: React.FC = () => {
   const {
+    changeProfile,
     diskInfo,
     engines,
     existingUploadDir,
@@ -64,6 +65,7 @@ export const ReviewScreen: React.FC = () => {
             : null;
         void startPipeline(mode, override);
       }}
+      onChangeProfile={changeProfile}
       onNavigate={setScreen}
     />
   );

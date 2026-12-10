@@ -184,6 +184,8 @@ fn default_notification_volume() -> u8 {
 }
 
 pub const DEFAULT_UI_SCALE_PERCENT: u16 = 100;
+pub const MIN_UI_SCALE_PERCENT: u16 = 75;
+pub const MAX_UI_SCALE_PERCENT: u16 = 150;
 
 fn default_ui_scale_percent() -> u16 {
     DEFAULT_UI_SCALE_PERCENT
@@ -228,6 +230,15 @@ impl Default for AppearanceSettings {
             text_size: TextSize::default(),
             motion_level: MotionLevel::default(),
         }
+    }
+}
+
+impl AppearanceSettings {
+    pub fn webview_zoom_factor(&self) -> f64 {
+        f64::from(
+            self.ui_scale_percent
+                .clamp(MIN_UI_SCALE_PERCENT, MAX_UI_SCALE_PERCENT),
+        ) / 100.0
     }
 }
 
@@ -292,6 +303,8 @@ pub struct ProjectInspection {
     pub git_repo_root: Option<String>,
     #[serde(default)]
     pub thumbnail_data_url: Option<String>,
+    #[serde(default)]
+    pub config_variants: Vec<crate::config_variants::ConfigVariant>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -633,6 +646,14 @@ pub struct UnrealBuildConfig {
     pub additional_build_options: String,
     pub additional_cooker_options: String,
     pub additional_pak_options: String,
+    #[serde(default)]
+    pub config_variant: String,
+}
+
+impl UnrealBuildConfig {
+    pub fn selected_config_variant(&self) -> Option<&str> {
+        Some(self.config_variant.trim()).filter(|name| !name.is_empty())
+    }
 }
 
 pub fn default_organization_pattern() -> String {
@@ -959,6 +980,8 @@ pub struct BuildHistoryEntry {
     pub maps_used: Vec<String>,
     #[serde(default)]
     pub trigger: BuildTrigger,
+    #[serde(default)]
+    pub config_variant: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

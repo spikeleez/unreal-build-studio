@@ -93,6 +93,41 @@ export interface ProjectInspection {
   slnPath: string | null;
   gitRepoRoot: string | null;
   thumbnailDataUrl?: string | null;
+  configVariants?: ConfigVariant[];
+}
+
+export type ConfigOverrideOperation = "set" | "add_unique" | "add" | "remove" | "clear";
+
+export interface ConfigOverrideChange {
+  section: string;
+  key: string;
+  operation: ConfigOverrideOperation;
+  value: string;
+  affectedEntries: number;
+  applied: boolean;
+}
+
+export interface ConfigVariantFile {
+  sourceRelativePath: string;
+  targetRelativePath: string;
+  overlayKind: string;
+}
+
+export interface ConfigVariant {
+  name: string;
+  displayName: string;
+  description: string;
+  rootDir: string;
+  files: ConfigVariantFile[];
+  ignoredFiles: string[];
+}
+
+export interface ConfigVariantFilePreview {
+  targetRelativePath: string;
+  targetExists: boolean;
+  mergedContent: string;
+  changes: ConfigOverrideChange[];
+  warnings: string[];
 }
 
 export interface HubProjectQuickInfo {
@@ -363,6 +398,7 @@ export interface UnrealBuildConfig {
   additionalBuildOptions: string;
   additionalCookerOptions: string;
   additionalPakOptions: string;
+  configVariant: string;
 }
 
 export interface OutputConfig {
@@ -672,6 +708,7 @@ export interface BuildHistoryEntry {
   pinned?: boolean;
   mapsUsed?: string[];
   trigger?: BuildTrigger;
+  configVariant?: string | null;
 }
 
 export interface StoredBuildFolderInfo {

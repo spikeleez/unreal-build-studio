@@ -11,6 +11,8 @@ use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
+const DEFAULT_VARIANT_TOKEN_VALUE: &str = "Default";
+
 pub struct OutputRenderContext<'a> {
     pub project_name: &'a str,
     pub config_name: &'a str,
@@ -19,6 +21,7 @@ pub struct OutputRenderContext<'a> {
     pub build_number: u32,
     pub branch: &'a str,
     pub short_commit: &'a str,
+    pub config_variant: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,6 +186,12 @@ fn render_output_template(
         ctx.short_commit.trim()
     };
     let build_str = ctx.build_number.to_string();
+    let variant_str = ctx
+        .config_variant
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .unwrap_or(DEFAULT_VARIANT_TOKEN_VALUE)
+        .replace(['/', '\\'], "-");
 
     expand_tokens(template, |key| match key.to_ascii_lowercase().as_str() {
         "projectname" | "project" => Some(ctx.project_name.to_string()),
@@ -192,6 +201,7 @@ fn render_output_template(
         "build" => Some(build_str.clone()),
         "branch" => Some(safe_branch.clone()),
         "shortcommit" | "short_commit" => Some(safe_commit.to_string()),
+        "variant" | "configvariant" => Some(variant_str.clone()),
         "date" => Some(date_str.clone()),
         "day" => Some(day_str.clone()),
         "month" => Some(month_str.clone()),
@@ -799,6 +809,7 @@ mod tests {
             build_number: 42,
             branch: "feature/ui",
             short_commit: "abc1234",
+            config_variant: None,
         }
     }
 
@@ -826,6 +837,22 @@ mod tests {
             layout.zip_path,
             Path::new("C:\\Builds\\07-12-2026-PC-v1.0.11-dev\\MyGame.zip")
         );
+    }
+
+    #[test]
+    fn variant_token_uses_selected_variant_or_default() {
+        let root = PathBuf::from("C:\\Builds");
+        let mut cfg = sample_output_config(&root);
+        cfg.organize_builds = false;
+        cfg.folder_name_pattern = "{ProjectName}-{Variant}".to_string();
+
+        let base = resolve_output_layout_with_now(&cfg, &sample_context(), fixed_now());
+        assert_eq!(base.output_dir, Path::new("C:\\Builds\\MyGame-Default"));
+
+        let mut ctx = sample_context();
+        ctx.config_variant = Some("NoSteam");
+        let variant = resolve_output_layout_with_now(&cfg, &ctx, fixed_now());
+        assert_eq!(variant.output_dir, Path::new("C:\\Builds\\MyGame-NoSteam"));
     }
 
     #[test]
@@ -945,6 +972,7 @@ mod tests {
             pinned: false,
             maps_used: Vec::new(),
             trigger: BuildTrigger::default(),
+            config_variant: None,
         }];
 
         enforce_retention_policy(&cfg, &cur_build, "p1", &history, |_, _| {});

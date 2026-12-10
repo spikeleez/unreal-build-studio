@@ -699,6 +699,10 @@ pub fn inspect_uproject(uproject_path: &str) -> Result<ProjectInspection, String
         sln_path: basics.sln_path,
         git_repo_root: basics.git_repo_root,
         thumbnail_data_url: basics.thumbnail_data_url,
+        config_variants: crate::config_variants::discover_config_variants(
+            &basics.project_dir,
+            &crate::config_variants::OverlayRegistry::default(),
+        ),
     })
 }
 
