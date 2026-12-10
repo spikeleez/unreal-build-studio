@@ -787,6 +787,8 @@ pub fn run() {
             mcp::get_mcp_status,
             mcp::list_mcp_audit,
             mcp::resolve_mcp_approval,
+            mcp::list_mcp_clients,
+            mcp::install_mcp_client,
             output_presets::list_output_presets,
             storage_targets::detect_storage_targets,
             get_app_update_status,

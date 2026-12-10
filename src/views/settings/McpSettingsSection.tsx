@@ -13,6 +13,7 @@ import { mcpApi } from "../../api/mcp";
 import { useI18n } from "../../i18n";
 import type { McpAuditEntry, McpStatus } from "../../types/mcp";
 import { MCP_CLIENT_TARGETS } from "../../utils/mcpClientConfig";
+import { McpClientInstallList } from "./McpClientInstallList";
 
 const STATUS_POLL_MS = 4000;
 const AUDIT_ROWS = 8;
@@ -60,13 +61,13 @@ export const McpSettingsSection: React.FC<{
   }, [refresh, enabled]);
 
   const client = MCP_CLIENT_TARGETS.find((c) => c.id === clientId) ?? MCP_CLIENT_TARGETS[0];
-  const snippet = useMemo(
-    () =>
-      status
-        ? client.render({ command: status.launchCommand, args: status.launchArgs })
-        : "",
-    [client, status]
+  const launchCommand = status?.launchCommand;
+  const launchArgs = status?.launchArgs;
+  const launch = useMemo(
+    () => (launchCommand && launchArgs ? { command: launchCommand, args: launchArgs } : null),
+    [launchCommand, launchArgs]
   );
+  const snippet = useMemo(() => (launch ? client.render(launch) : ""), [client, launch]);
 
   const handleCopy = async () => {
     if (!snippet) return;
@@ -142,11 +143,13 @@ export const McpSettingsSection: React.FC<{
               </h3>
               <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0">
                 {t(
-                  "Copie a configuração e cole no cliente. O cliente abre o app na bandeja se ele estiver fechado.",
-                  "Copy the configuration into the client. The client starts the app in the tray when it is closed."
+                  "Grave a configuração nos clientes instalados ou copie e cole no cliente. O cliente abre o app na bandeja se ele estiver fechado.",
+                  "Write the configuration into installed clients, or copy it into the client. The client starts the app in the tray when it is closed."
                 )}
               </p>
             </div>
+
+            <McpClientInstallList launch={launch} />
 
             <ForgeSelect value={clientId} onChange={(e) => setClientId(e.target.value)}>
               {MCP_CLIENT_TARGETS.map((c) => (

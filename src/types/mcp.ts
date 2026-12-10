@@ -45,3 +45,14 @@ export interface McpProfilesChangedEvent {
   action: McpProfileChangeAction;
   client: string;
 }
+
+export type McpClientConfigState = "missing" | "configured" | "outdated" | "unreadable";
+
+export interface McpClientInfo {
+  id: string;
+  label: string;
+  configPath: string;
+  detected: boolean;
+  state: McpClientConfigState;
+  problem: string | null;
+}
