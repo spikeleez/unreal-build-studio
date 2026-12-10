@@ -18,6 +18,7 @@ import {
   ForgeCallout,
   ForgeCard,
   ForgeCheckbox,
+  ForgeFieldLabel,
   ForgeFooterBar,
   ForgeKeyValue,
   ForgeModal,
@@ -37,6 +38,11 @@ import {
   resolveTargetCommitDisplay,
 } from "../utils/format";
 import { PreflightPanel } from "../components/PreflightPanel";
+import {
+  ConfigVariantSelect,
+  getSelectedConfigVariant,
+  withConfigVariant,
+} from "../components/ConfigVariants";
 import { findLatestUploadableBuild, resolveUploadSourceDir } from "../utils/uploadSource";
 
 export type ReviewScope = "full" | "build" | "upload";
@@ -57,6 +63,7 @@ export const ReviewView: React.FC<{
   history: BuildHistoryEntry[];
   onPickExistingUploadDir: () => void;
   onStartExecution: () => void;
+  onChangeProfile: (p: BuildProfile) => void;
   onNavigate: (s: ScreenId) => void;
 }> = ({
   scope,
@@ -74,6 +81,7 @@ export const ReviewView: React.FC<{
   history,
   onPickExistingUploadDir,
   onStartExecution,
+  onChangeProfile,
   onNavigate,
 }) => {
   const { t, lang } = useI18n();
@@ -88,6 +96,7 @@ export const ReviewView: React.FC<{
   const shortSha = resolveTargetCommitDisplay(profile, gitStatus);
   const versionStr = formatVersionString(profile);
   const enabledDepots = profile.steamConfig.depots.filter((d) => d.enabled);
+  const configVariants = inspection?.configVariants ?? [];
 
   const fallbackHistoryArtifact = findLatestUploadableBuild(history, profile.id);
   const effectiveUploadPath =
@@ -285,6 +294,15 @@ export const ReviewView: React.FC<{
                   .filter(Boolean)
                   .join(" + ")}
               />
+              {configVariants.length > 0 && (
+                <ForgeFieldLabel label={t("Variant de config", "Config variant")}>
+                  <ConfigVariantSelect
+                    variants={configVariants}
+                    value={getSelectedConfigVariant(profile)}
+                    onChange={(name) => onChangeProfile(withConfigVariant(profile, name))}
+                  />
+                </ForgeFieldLabel>
+              )}
               <div className="pt-[2px]">
                 <ForgeButton onClick={() => onNavigate("unreal")}>
                   {t("Editar configuração da build", "Edit build settings")}

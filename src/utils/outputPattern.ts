@@ -19,12 +19,14 @@ export const FOLDER_OUTPUT_TOKENS: OutputTokenMeta[] = [
   { token: "{Month}", key: "month", descPt: "Mês (MM)", descEn: "Month (MM)", sample: "12" },
   { token: "{Year}", key: "year", descPt: "Ano (AAAA)", descEn: "Year (YYYY)", sample: "2026" },
   { token: "{Time}", key: "time", descPt: "Hora-Minuto (HH-MM)", descEn: "Time (HH-MM)", sample: "18-50" },
+  { token: "{Variant}", key: "variant", descPt: "Variant de config (Default sem Variant)", descEn: "Config variant (Default when none)", sample: "NoSteam" },
 ];
 
 export const ZIP_OUTPUT_TOKENS: OutputTokenMeta[] = [
   { token: "{FolderName}", key: "foldername", descPt: "Nome da pasta final", descEn: "Final folder name", sample: "MeuJogo" },
   { token: "{GroupName}", key: "groupname", descPt: "Pasta organizadora", descEn: "Organization folder", sample: "09-12-2026-Win64" },
   ...FOLDER_OUTPUT_TOKENS.slice(0, 8),
+  ...FOLDER_OUTPUT_TOKENS.filter((t) => t.key === "variant"),
 ];
 
 export const KNOWN_FOLDER_TOKEN_KEYS = new Set(FOLDER_OUTPUT_TOKENS.map((t) => t.key).concat(["project", "short_commit"]));

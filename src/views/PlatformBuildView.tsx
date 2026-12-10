@@ -48,6 +48,13 @@ import { ProjectCoverCard } from "../components/ProjectCoverCard";
 import { formatReadablePath } from "../utils/outputPattern";
 import { resolveSingleProjectCoverPalette } from "../utils/projectCover";
 import { resolveEngineForProfile } from "../utils/format";
+import {
+  ConfigVariantOptions,
+  VARIANTS_FOLDER_NAME,
+  getSelectedConfigVariant,
+  resolveConfigVariantSelectValue,
+  withConfigVariant,
+} from "../components/ConfigVariants";
 
 export type PlatformWorkflowMode = "full_pipeline" | "unreal_only" | "steam_only";
 
@@ -184,6 +191,8 @@ export const PlatformBuildView: React.FC<{
     inspection?.displayName || inspection?.projectName || profile.name;
   const projectDir =
     inspection?.projectDir || getParentDir(profile.uprojectPath) || "—";
+  const configVariants = inspection?.configVariants ?? [];
+  const selectedConfigVariant = getSelectedConfigVariant(profile);
   const branchDisplay =
     gitStatus?.currentBranch || profile.gitConfig.targetBranch || "main";
 
@@ -697,6 +706,28 @@ export const PlatformBuildView: React.FC<{
                   ))}
                 </select>
               </div>
+            </div>
+
+            <div className="flex flex-col gap-[5px]">
+              <label className="text-[12px] font-medium text-[var(--label-secondary)]">
+                {t("Variant de config", "Config variant")}
+              </label>
+              <select
+                value={resolveConfigVariantSelectValue(configVariants, selectedConfigVariant)}
+                onChange={(e) => onChangeProfile(withConfigVariant(profile, e.target.value))}
+                disabled={configVariants.length === 0 && !selectedConfigVariant}
+                title={
+                  configVariants.length === 0
+                    ? t(
+                        `Nenhuma Variant em ${VARIANTS_FOLDER_NAME}/ deste projeto`,
+                        `No variants in this project's ${VARIANTS_FOLDER_NAME}/`
+                      )
+                    : undefined
+                }
+                className="h-[36px] px-[10px] rounded-[9px] border border-[var(--divider)] bg-[var(--fill-primary)] text-[12.5px] text-[var(--label-primary)] outline-none focus:border-[var(--profile-border)] disabled:opacity-60"
+              >
+                <ConfigVariantOptions variants={configVariants} value={selectedConfigVariant} />
+              </select>
             </div>
 
             {/* Repo Default Sync */}

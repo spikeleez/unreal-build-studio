@@ -291,6 +291,7 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             additional_build_options: String::new(),
             additional_cooker_options: String::new(),
             additional_pak_options: String::new(),
+            config_variant: String::new(),
         },
         output_config: OutputConfig {
             output_root_dir: builds_root.to_string(),
@@ -714,6 +715,7 @@ mod history_tests {
             pinned,
             maps_used: Vec::new(),
             trigger: crate::models::BuildTrigger::default(),
+            config_variant: None,
         }
     }
 

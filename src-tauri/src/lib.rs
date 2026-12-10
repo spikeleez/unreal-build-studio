@@ -2,6 +2,7 @@ mod app_updater;
 mod build_queue;
 mod build_scheduler;
 mod changelog;
+mod config_variants;
 mod discovery;
 mod git_ops;
 mod hooks;
@@ -603,6 +604,7 @@ fn build_output_layout(
         build_number: profile.version_config.build_number,
         branch,
         short_commit,
+        config_variant: profile.unreal_config.selected_config_variant(),
     };
     output_mgr::resolve_output_layout(&profile.output_config, &ctx)
 }
@@ -1018,6 +1020,10 @@ pub fn run() {
         .setup(|app| {
             app.manage(app_updater::AppUpdaterState::new(app.handle()));
             let data_dir = app.state::<AppState>().data_dir.clone();
+            config_variants::recover_interrupted_sessions(
+                &config_variants::backup_root(&data_dir),
+                &|_, _| {},
+            );
             app.manage(queue_dispatcher::BuildQueueState::load(data_dir.clone()));
             app.manage(build_scheduler::BuildSchedulerState::load(data_dir));
             build_scheduler::start_scheduler(app.handle().clone());
@@ -1084,6 +1090,8 @@ pub fn run() {
             read_build_log_file,
             run_preflight_check,
             summarize_build_log,
+            config_variants::commands::list_config_variants,
+            config_variants::commands::preview_config_variant,
             get_app_update_status,
             queue_dispatcher::get_build_queue,
             queue_dispatcher::enqueue_profile_builds,
@@ -1586,6 +1594,7 @@ mod tests {
                 schedule_id: None,
                 commit: None,
             },
+            config_variant: None,
         }
     }
 

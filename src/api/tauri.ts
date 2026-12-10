@@ -6,6 +6,8 @@ import type {
   BuildHistoryEntry,
   BuildLogSummary,
   BuildProfile,
+  ConfigVariant,
+  ConfigVariantFilePreview,
   DiskVolumeInfo,
   EngineInstallation,
   GitBranchesSnapshot,
@@ -68,6 +70,10 @@ export const api = {
   rescanEnvironment: () => invoke<RescanResult>("rescan_environment"),
   inspectProject: (uprojectPath: string) =>
     invoke<ProjectInspection>("inspect_project", { uprojectPath }),
+  listConfigVariants: (uprojectPath: string) =>
+    invoke<ConfigVariant[]>("list_config_variants", { uprojectPath }),
+  previewConfigVariant: (uprojectPath: string, variantName: string) =>
+    invoke<ConfigVariantFilePreview[]>("preview_config_variant", { uprojectPath, variantName }),
   inspectHubProjectQuick: (uprojectPath: string) =>
     invoke<HubProjectQuickInfo>("inspect_hub_project_quick", { uprojectPath }),
   inspectProjectRepoConfig: (profile: BuildProfile) =>
