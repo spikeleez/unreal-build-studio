@@ -2,6 +2,7 @@
 // Smoke test of the MCP bridge: node scripts/mcp-smoke.mjs <path-to-unreal-build-studio.exe> [--writes]
 // --writes creates a scratch profile, edits it and reverts the edit; run it against a copy of the app data.
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const exe = process.argv[2];
@@ -22,18 +23,32 @@ createInterface({ input: child.stdout }).on("line", (line) => {
   const waiter = pending.get(message.id);
   if (waiter) {
     pending.delete(message.id);
-    waiter(message);
+    waiter.resolve(message);
   }
 });
+
+function failPending(reason) {
+  for (const waiter of pending.values()) waiter.reject(new Error(reason));
+  pending.clear();
+}
+
+child.on("error", (error) => failPending(`não foi possível iniciar a ponte: ${error.message}`));
+child.on("exit", (code) => failPending(`a ponte encerrou com código ${code}`));
 
 function send(method, params) {
   const id = nextId++;
   child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`timeout em ${method}`)), REQUEST_TIMEOUT_MS);
-    pending.set(id, (message) => {
-      clearTimeout(timer);
-      resolve(message);
+    pending.set(id, {
+      resolve: (message) => {
+        clearTimeout(timer);
+        resolve(message);
+      },
+      reject: (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
     });
   });
 }
@@ -73,7 +88,8 @@ try {
   console.log(`     ${tools.result?.tools?.length ?? 0} ferramentas: ${(tools.result?.tools ?? []).map((t) => t.name).join(", ")}`);
 
   const profiles = await step("profiles_list", send("tools/call", { name: "profiles_list", arguments: {} }));
-  const firstProfileId = profiles.result?.structuredContent?.profiles?.[0]?.id;
+  const profileList = profiles.result?.structuredContent?.profiles ?? [];
+  const firstProfileId = (profileList.find((p) => p.uprojectPath && existsSync(p.uprojectPath)) ?? profileList[0])?.id;
 
   await step("env_get_overview", send("tools/call", { name: "env_get_overview", arguments: {} }));
   await step("history_list", send("tools/call", { name: "history_list", arguments: { limit: 3 } }));
