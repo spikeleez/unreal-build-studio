@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Smoke test of the MCP bridge: node scripts/mcp-smoke.mjs <path-to-unreal-build-studio.exe>
+// Smoke test of the MCP bridge: node scripts/mcp-smoke.mjs <path-to-unreal-build-studio.exe> [--writes]
+// --writes creates a scratch profile, edits it and reverts the edit; run it against a copy of the app data.
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 
 const exe = process.argv[2];
+const includeWrites = process.argv.includes("--writes");
 if (!exe) {
   console.error("Uso: node scripts/mcp-smoke.mjs <caminho do unreal-build-studio.exe>");
   process.exit(2);
@@ -89,6 +91,43 @@ try {
       send("tools/call", { name: "pipeline_preflight", arguments: { profileId: firstProfileId } })
     );
     await step("variants_list", send("tools/call", { name: "variants_list", arguments: { profileId: firstProfileId } }));
+  }
+
+  if (includeWrites) {
+    const created = await step(
+      "profiles_create",
+      send("tools/call", { name: "profiles_create", arguments: { name: "MCP Smoke", patch: { description: "v1" } } })
+    );
+    const scratch = created.result?.structuredContent?.profile;
+    if (scratch) {
+      await step(
+        "profiles_patch (dryRun)",
+        send("tools/call", {
+          name: "profiles_patch",
+          arguments: { profileId: scratch.id, patch: { description: "v2" }, expectedUpdatedAt: scratch.updatedAt, dryRun: true },
+        })
+      );
+      await step(
+        "profiles_patch",
+        send("tools/call", {
+          name: "profiles_patch",
+          arguments: { profileId: scratch.id, patch: { description: "v2" }, expectedUpdatedAt: scratch.updatedAt },
+        })
+      );
+      const stale = await send("tools/call", {
+        name: "profiles_patch",
+        arguments: { profileId: scratch.id, patch: { description: "v3" }, expectedUpdatedAt: scratch.updatedAt },
+      });
+      console.log(`${stale.result?.isError ? "ok  " : "FAIL"} patch com updatedAt antigo é recusado`);
+      if (!stale.result?.isError) failures++;
+      const undone = await step(
+        "profiles_undo_last_change",
+        send("tools/call", { name: "profiles_undo_last_change", arguments: { profileId: scratch.id } })
+      );
+      const restored = undone.result?.structuredContent?.profile?.description;
+      console.log(`${restored === "v1" ? "ok  " : "FAIL"} desfazer restaurou a descrição (${restored})`);
+      if (restored !== "v1") failures++;
+    }
   }
 
   const unknown = await send("tools/call", { name: "does_not_exist", arguments: {} });
