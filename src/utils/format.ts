@@ -38,14 +38,6 @@ export function getAccentMeta(id?: ProfileAccentColor): AccentMeta {
   return PROFILE_ACCENTS.find((a) => a.id === id) ?? PROFILE_ACCENTS[0];
 }
 
-export function getAccentLabel(
-  id?: ProfileAccentColor,
-  lang: AppLanguage = "pt-BR"
-): string {
-  const meta = getAccentMeta(id);
-  return lang === "en" ? meta.labelEn : meta.label;
-}
-
 export function formatBytes(bytes: number, lang: AppLanguage = "pt-BR"): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
