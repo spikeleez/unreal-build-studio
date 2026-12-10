@@ -143,6 +143,7 @@ pub fn default_global_settings() -> GlobalSettings {
         app_accent: ProfileAccentColor::Mint,
         ambient_particles: true,
         appearance: crate::models::AppearanceSettings::default(),
+        mcp: crate::models::McpSettings::default(),
     }
 }
 

@@ -1,5 +1,6 @@
 use super::run_blocking;
 use crate::models::GlobalSettings;
+use crate::mcp::McpHost;
 use crate::{app_updater, storage, tray_manager, AppState};
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
@@ -38,6 +39,7 @@ pub(crate) async fn save_and_apply(
     .await?;
 
     state.environment.invalidate().await;
+    app.state::<McpHost>().apply_settings(&saved);
     app_updater::on_settings_saved(app, &saved);
     Ok(saved)
 }

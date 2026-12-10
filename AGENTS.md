@@ -18,6 +18,7 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 | --- | --- |
 | `src-tauri/src/lib.rs` | App setup, `AppState`, most Tauri commands, `invoke_handler` registration. |
 | `src-tauri/src/services/` | Use-case layer shared by Tauri commands and future integrations (MCP): profiles, settings, history, previews, runs, environment cache. |
+| `src-tauri/src/mcp/` | MCP server: per-user named pipe in the app, `--mcp` stdio bridge, tool registry (`tools/*`, one module per domain), resources and audit log. Tools call `services/`, never `storage` directly. |
 | `src-tauri/src/models.rs` | Serde models shared with the frontend (`src/types/*.ts` must mirror them). |
 | `src-tauri/src/run_launcher.rs` | Single entry point to start a pipeline run. Never spawn `pipeline::execute_pipeline` elsewhere. |
 | `src-tauri/src/pipeline.rs` | Pipeline orchestration (git, version, Unreal, zip, Steam, hooks, notifications). |

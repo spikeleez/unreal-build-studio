@@ -1,0 +1,78 @@
+mod environment;
+mod history;
+mod outputs;
+mod pipeline;
+mod profiles;
+mod variants;
+
+pub(super) use history::find_entry as find_history_entry;
+
+use super::registry::{ToolContext, ToolRegistry};
+use crate::models::BuildProfile;
+use crate::services::run_blocking;
+use serde::Serialize;
+use serde_json::Value;
+
+pub(crate) fn build_registry() -> ToolRegistry {
+    let mut registry = ToolRegistry::default();
+    environment::register(&mut registry);
+    profiles::register(&mut registry);
+    history::register(&mut registry);
+    outputs::register(&mut registry);
+    pipeline::register(&mut registry);
+    variants::register(&mut registry);
+    registry
+}
+
+pub(super) fn to_value<T: Serialize>(value: &T) -> Result<Value, String> {
+    serde_json::to_value(value).map_err(|e| format!("Erro serializando resposta: {e}"))
+}
+
+pub(super) async fn load_profile(
+    ctx: &ToolContext,
+    profile_id: String,
+) -> Result<BuildProfile, String> {
+    let profiles = ctx.state().profiles();
+    run_blocking(move || profiles.get(&profile_id)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tool_names_are_unique_snake_case_with_domain_prefix() {
+        let tools = build_registry().tools();
+        assert!(!tools.is_empty());
+        let prefixes = [
+            "env_",
+            "project_",
+            "profiles_",
+            "history_",
+            "outputs_",
+            "pipeline_",
+            "variants_",
+        ];
+        for tool in &tools {
+            let name = tool.name.as_ref();
+            assert!(
+                name.chars().all(|c| c.is_ascii_lowercase() || c == '_'),
+                "{name} must be snake_case"
+            );
+            assert!(
+                prefixes.iter().any(|p| name.starts_with(p)),
+                "{name} needs a domain prefix"
+            );
+            let annotations = tool.annotations.as_ref().expect("annotations");
+            assert_eq!(
+                annotations.read_only_hint,
+                Some(true),
+                "{name} must be read-only"
+            );
+            assert_eq!(
+                tool.input_schema.get("type").and_then(Value::as_str),
+                Some("object")
+            );
+        }
+    }
+}

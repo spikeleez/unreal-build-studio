@@ -14,17 +14,27 @@ fn project_dir_of(uproject_path: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| "Diretório do projeto inválido".to_string())
 }
 
+pub fn list_for_project(uproject_path: &str) -> Result<Vec<ConfigVariant>, String> {
+    let project_dir = project_dir_of(uproject_path)?;
+    Ok(discover_config_variants(
+        &project_dir,
+        &OverlayRegistry::default(),
+    ))
+}
+
+pub fn preview_for_project(
+    uproject_path: &str,
+    variant_name: &str,
+) -> Result<Vec<ConfigVariantFilePreview>, String> {
+    let project_dir = project_dir_of(uproject_path)?;
+    let registry = OverlayRegistry::default();
+    let variant = find_config_variant(&project_dir, variant_name, &registry)?;
+    ConfigVariantApplier::new(&registry).preview(&project_dir, &variant)
+}
+
 #[tauri::command]
 pub async fn list_config_variants(uproject_path: String) -> Result<Vec<ConfigVariant>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let project_dir = project_dir_of(&uproject_path)?;
-        Ok(discover_config_variants(
-            &project_dir,
-            &OverlayRegistry::default(),
-        ))
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    crate::services::run_blocking(move || list_for_project(&uproject_path)).await
 }
 
 #[tauri::command]
@@ -32,12 +42,5 @@ pub async fn preview_config_variant(
     uproject_path: String,
     variant_name: String,
 ) -> Result<Vec<ConfigVariantFilePreview>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let project_dir = project_dir_of(&uproject_path)?;
-        let registry = OverlayRegistry::default();
-        let variant = find_config_variant(&project_dir, &variant_name, &registry)?;
-        ConfigVariantApplier::new(&registry).preview(&project_dir, &variant)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    crate::services::run_blocking(move || preview_for_project(&uproject_path, &variant_name)).await
 }
