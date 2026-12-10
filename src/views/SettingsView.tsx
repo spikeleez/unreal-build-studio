@@ -47,6 +47,7 @@ import {
 import { TrayRadioOption } from "../components/TrayUI";
 import { useI18n } from "../i18n";
 import { AppearanceSettingsSection, type AppearanceControls } from "./settings/AppearanceSettingsSection";
+import { McpSettingsSection } from "./settings/McpSettingsSection";
 import { api, type AppUpdateStatus } from "../api/tauri";
 import { playNotificationSound } from "../utils/sound";
 
@@ -58,6 +59,7 @@ export type SettingsTab =
   | "env"
   | "integrations"
   | "security"
+  | "mcp"
   | "updates";
 
 type CategoryId =
@@ -67,6 +69,7 @@ type CategoryId =
   | "tray"
   | "env"
   | "integrations"
+  | "mcp"
   | "updates";
 
 function normalizeText(raw: string): string {
@@ -136,6 +139,7 @@ export const SettingsView: React.FC<{
     tray: null,
     env: null,
     integrations: null,
+    mcp: null,
     updates: null,
   });
 
@@ -359,6 +363,12 @@ export const SettingsView: React.FC<{
       integSecurity: check(
         "seguranca github personal access token pat dpapi criptografia cofre senhas credenciais security vault"
       ),
+      mcpServer: check(
+        "mcp model context protocol ia ai claude codex cursor gemini servidor agente assistente auditoria server agent audit"
+      ),
+      mcpClients: check(
+        "mcp conectar cliente configuracao copiar claude desktop code codex cursor gemini vscode connect client config copy"
+      ),
       updatesAuto: check(
         "atualizacoes automaticas nsis instalador versao canal beta estavel baixar reiniciar github releases updates installer"
       ),
@@ -377,6 +387,7 @@ export const SettingsView: React.FC<{
     tray: cardMatches.trayClose || cardMatches.trayStartup,
     env: cardMatches.envEngines || cardMatches.envIdes,
     integrations: cardMatches.integPaths || cardMatches.integSecurity,
+    mcp: cardMatches.mcpServer || cardMatches.mcpClients,
     updates: cardMatches.updatesAuto || cardMatches.updatesDiagnostics,
   };
 
@@ -1385,6 +1396,33 @@ export const SettingsView: React.FC<{
                 </ForgeCard>
               )}
             </div>
+          </section>
+        )}
+
+        {categoryVisibility.mcp && (
+          <section
+            ref={(el) => {
+              sectionRefs.current.mcp = el;
+            }}
+            className="flex flex-col gap-[16px]"
+          >
+            <div className="border-b border-[var(--divider)] pb-[10px]">
+              <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
+                {t("MCP e assistentes de IA", "MCP & AI assistants")}
+              </h2>
+              <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
+                {t(
+                  "Conecte Claude, Codex, Cursor, Gemini ou outro cliente MCP ao Unreal Build Studio.",
+                  "Connect Claude, Codex, Cursor, Gemini or any other MCP client to Unreal Build Studio."
+                )}
+              </p>
+            </div>
+            <McpSettingsSection
+              enabled={settings.mcp?.enabled ?? false}
+              onToggle={(enabled) => patchAndPersist({ mcp: { ...settings.mcp, enabled } })}
+              showServerCard={cardMatches.mcpServer}
+              showClientsCard={cardMatches.mcpClients}
+            />
           </section>
         )}
 

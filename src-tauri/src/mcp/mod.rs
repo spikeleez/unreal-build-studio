@@ -1,0 +1,28 @@
+mod args;
+mod audit;
+mod bridge;
+mod host;
+mod registry;
+mod resources;
+mod server;
+mod tools;
+mod transport_pipe;
+
+pub(crate) use bridge::run_bridge;
+pub(crate) use host::{McpHost, McpStatus};
+
+pub(crate) const BRIDGE_FLAG: &str = "--mcp";
+
+#[tauri::command]
+pub(crate) fn get_mcp_status(host: tauri::State<'_, McpHost>) -> McpStatus {
+    host.status()
+}
+
+#[tauri::command]
+pub(crate) async fn list_mcp_audit(
+    host: tauri::State<'_, McpHost>,
+    limit: usize,
+) -> Result<Vec<audit::AuditEntry>, String> {
+    let log = host.audit_log();
+    crate::services::run_blocking(move || log.recent(limit)).await
+}

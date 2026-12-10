@@ -1,0 +1,152 @@
+use super::args::ToolArgs;
+use super::audit::{AuditEntry, AuditLog};
+use super::host::McpHost;
+use super::registry::{ToolContext, ToolRegistry};
+use super::resources;
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
+    ReadResourceRequestParams, ReadResourceResponse, ServerCapabilities, ServerConfig,
+};
+use rmcp::service::RequestContext;
+use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
+use std::sync::Arc;
+use std::time::Instant;
+use tauri::{AppHandle, Manager};
+
+const SERVER_NAME: &str = "unreal-build-studio";
+const DISABLED_MESSAGE: &str = "O servidor MCP do Unreal Build Studio está desativado. Ative em Configurações > MCP e tente de novo.";
+const INSTRUCTIONS: &str = "Unreal Build Studio builds, packages and ships Unreal Engine games (including Steam uploads) from build profiles. \
+Start with profiles_list and env_get_overview. Use profiles_get for the full profile JSON, history_list/history_get_log to diagnose builds, \
+outputs_preview_layout to see where builds land, variants_list/variants_preview for project Config Variants and pipeline_preflight before suggesting a run. \
+This server is read-only for now: it never changes files, profiles or settings. Secrets (Steam password, GitHub PAT, webhook URLs) are never exposed.";
+
+#[derive(Clone)]
+pub(crate) struct StudioMcpServer {
+    app: AppHandle,
+    registry: Arc<ToolRegistry>,
+    audit: AuditLog,
+}
+
+impl StudioMcpServer {
+    pub(crate) fn new(app: AppHandle, registry: Arc<ToolRegistry>, audit: AuditLog) -> Self {
+        Self {
+            app,
+            registry,
+            audit,
+        }
+    }
+
+    fn ensure_enabled(&self) -> Result<(), McpError> {
+        if self.app.state::<McpHost>().is_enabled() {
+            Ok(())
+        } else {
+            Err(McpError::invalid_request(DISABLED_MESSAGE, None))
+        }
+    }
+}
+
+fn client_name(context: &RequestContext<RoleServer>) -> String {
+    context
+        .peer
+        .peer_info()
+        .map(|info| info.client_info.name.clone())
+        .unwrap_or_else(|| "desconhecido".to_string())
+}
+
+impl ServerHandler for StudioMcpServer {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
+            ServerCapabilities::builder()
+                .enable_tools()
+                .enable_resources()
+                .build(),
+        )
+        .with_server_info(Implementation::new(
+            SERVER_NAME,
+            self.app.package_info().version.to_string(),
+        ))
+        .with_instructions(INSTRUCTIONS)
+    }
+
+    async fn list_tools(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, McpError> {
+        self.ensure_enabled()?;
+        Ok(ListToolsResult::with_all_items(self.registry.tools()))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, McpError> {
+        self.ensure_enabled()?;
+        let args = ToolArgs::new(request.arguments);
+        let arguments = args.as_value();
+        let ctx = ToolContext::new(self.app.clone());
+        let future = self
+            .registry
+            .invoke(&request.name, ctx, args)
+            .ok_or_else(|| {
+                McpError::invalid_params(format!("Ferramenta desconhecida: {}", request.name), None)
+            })?;
+
+        let started = Instant::now();
+        let outcome = future.await;
+        let _ = self.audit.append(&AuditEntry {
+            at: chrono::Utc::now().to_rfc3339(),
+            client: client_name(&context),
+            tool: request.name.to_string(),
+            arguments,
+            ok: outcome.is_ok(),
+            duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            error: outcome.as_ref().err().cloned(),
+        });
+
+        let result = match outcome {
+            Ok(value) => CallToolResult::structured(value),
+            Err(message) => CallToolResult::error(vec![ContentBlock::text(message)]),
+        };
+        Ok(result.into())
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, McpError> {
+        self.ensure_enabled()?;
+        let ctx = ToolContext::new(self.app.clone());
+        resources::list(&ctx)
+            .await
+            .map(ListResourcesResult::with_all_items)
+            .map_err(|e| McpError::internal_error(e, None))
+    }
+
+    async fn list_resource_templates(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourceTemplatesResult, McpError> {
+        self.ensure_enabled()?;
+        Ok(ListResourceTemplatesResult::with_all_items(
+            resources::templates(),
+        ))
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, McpError> {
+        self.ensure_enabled()?;
+        let ctx = ToolContext::new(self.app.clone());
+        resources::read(&ctx, &request.uri)
+            .await
+            .map(Into::into)
+            .map_err(|e| McpError::resource_not_found(e, None))
+    }
+}

@@ -1,0 +1,213 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Check, Copy, RefreshCw } from "lucide-react";
+import {
+  ForgeButton,
+  ForgeCallout,
+  ForgeCard,
+  ForgeKeyValue,
+  ForgeSelect,
+  ForgeStatusBadge,
+  ForgeSwitch,
+} from "../../components/ForgeUI";
+import { mcpApi } from "../../api/mcp";
+import { useI18n } from "../../i18n";
+import type { McpAuditEntry, McpStatus } from "../../types/mcp";
+import { MCP_CLIENT_TARGETS } from "../../utils/mcpClientConfig";
+
+const STATUS_POLL_MS = 4000;
+const AUDIT_ROWS = 8;
+const COPY_FEEDBACK_MS = 1800;
+
+const CODE_BLOCK_CLASS =
+  "max-h-[220px] overflow-auto rounded-[8px] bg-[var(--surface-code)] border border-[var(--divider)] p-[14px] font-mono-code text-[11px] leading-[15px] text-[var(--profile-ink)] whitespace-pre-wrap break-all m-0";
+
+export const McpSettingsSection: React.FC<{
+  enabled: boolean;
+  onToggle: (enabled: boolean) => void;
+  showServerCard: boolean;
+  showClientsCard: boolean;
+}> = ({ enabled, onToggle, showServerCard, showClientsCard }) => {
+  const { lang, t } = useI18n();
+  const [status, setStatus] = useState<McpStatus | null>(null);
+  const [audit, setAudit] = useState<McpAuditEntry[]>([]);
+  const [clientId, setClientId] = useState<string>(MCP_CLIENT_TARGETS[0].id);
+  const [copied, setCopied] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const [nextStatus, nextAudit] = await Promise.all([
+        mcpApi.getStatus(),
+        mcpApi.listAudit(AUDIT_ROWS),
+      ]);
+      setStatus(nextStatus);
+      setAudit(nextAudit);
+    } catch {
+      setStatus(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), STATUS_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [refresh, enabled]);
+
+  const client = MCP_CLIENT_TARGETS.find((c) => c.id === clientId) ?? MCP_CLIENT_TARGETS[0];
+  const snippet = useMemo(
+    () =>
+      status
+        ? client.render({ command: status.launchCommand, args: status.launchArgs })
+        : "",
+    [client, status]
+  );
+
+  const handleCopy = async () => {
+    if (!snippet) return;
+    await navigator.clipboard.writeText(snippet);
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), COPY_FEEDBACK_MS);
+  };
+
+  const statusBadge = !enabled ? (
+    <ForgeStatusBadge tone="neutral">{t("Desativado", "Disabled")}</ForgeStatusBadge>
+  ) : status?.listening ? (
+    <ForgeStatusBadge tone="green">{t("Ativo", "Active")}</ForgeStatusBadge>
+  ) : (
+    <ForgeStatusBadge tone="yellow">{t("Sem conexão", "Not listening")}</ForgeStatusBadge>
+  );
+
+  const formatTime = (iso: string) =>
+    new Date(iso).toLocaleTimeString(lang === "en" ? "en-US" : "pt-BR", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    });
+
+  return (
+    <div className="flex flex-col gap-[16px]">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
+        {showServerCard && (
+          <ForgeCard className="flex flex-col gap-[14px]">
+            <div className="flex items-start justify-between gap-[14px]">
+              <div className="flex flex-col gap-[3px] min-w-0">
+                <div className="flex items-center gap-[8px]">
+                  <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                    {t("Servidor MCP", "MCP server")}
+                  </h3>
+                  {statusBadge}
+                </div>
+                <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0">
+                  {t(
+                    "Permite que Claude, Codex, Cursor, Gemini e outros clientes MCP consultem perfis, histórico, logs e saídas deste app.",
+                    "Lets Claude, Codex, Cursor, Gemini and other MCP clients read this app's profiles, history, logs and outputs."
+                  )}
+                </p>
+              </div>
+              <ForgeSwitch checked={enabled} onChange={onToggle} />
+            </div>
+
+            <div className="flex flex-col gap-[6px]">
+              <ForgeKeyValue
+                label={t("Clientes conectados", "Connected clients")}
+                value={String(status?.activeSessions ?? 0)}
+              />
+              <ForgeKeyValue
+                label={t("Ferramentas disponíveis", "Available tools")}
+                value={String(status?.toolCount ?? 0)}
+              />
+              <ForgeKeyValue label={t("Canal local", "Local channel")} value={status?.pipeName ?? "—"} />
+            </div>
+
+            <ForgeCallout tone="accent">
+              {t(
+                "Nesta versão o acesso é somente leitura: nada é alterado e senhas, tokens e URLs de webhook nunca são enviados ao modelo.",
+                "In this version access is read-only: nothing is changed and passwords, tokens and webhook URLs are never sent to the model."
+              )}
+            </ForgeCallout>
+          </ForgeCard>
+        )}
+
+        {showClientsCard && (
+          <ForgeCard className="flex flex-col gap-[14px]">
+            <div className="flex flex-col gap-[3px]">
+              <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                {t("Conectar um cliente", "Connect a client")}
+              </h3>
+              <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0">
+                {t(
+                  "Copie a configuração e cole no cliente. O cliente abre o app na bandeja se ele estiver fechado.",
+                  "Copy the configuration into the client. The client starts the app in the tray when it is closed."
+                )}
+              </p>
+            </div>
+
+            <ForgeSelect value={clientId} onChange={(e) => setClientId(e.target.value)}>
+              {MCP_CLIENT_TARGETS.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </ForgeSelect>
+
+            <span className="text-[12px] leading-[16px] text-[var(--label-secondary)]">
+              {t(client.locationPt, client.locationEn)}
+            </span>
+
+            <pre className={CODE_BLOCK_CLASS}>{snippet || "…"}</pre>
+
+            <div className="flex items-center gap-[10px]">
+              <ForgeButton size="sm" disabled={!snippet} onClick={() => void handleCopy()}>
+                {copied ? <Check className="w-[13px] h-[13px]" /> : <Copy className="w-[13px] h-[13px]" />}
+                {copied ? t("Copiado", "Copied") : t("Copiar", "Copy")}
+              </ForgeButton>
+            </div>
+          </ForgeCard>
+        )}
+      </div>
+
+      {showServerCard && (
+        <ForgeCard className="flex flex-col gap-[12px]">
+          <div className="flex items-center justify-between gap-[12px]">
+            <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+              {t("Atividade recente", "Recent activity")}
+            </h3>
+            <ForgeButton size="sm" variant="ghost" onClick={() => void refresh()}>
+              <RefreshCw className="w-[13px] h-[13px]" />
+              {t("Atualizar", "Refresh")}
+            </ForgeButton>
+          </div>
+          {audit.length === 0 ? (
+            <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0">
+              {t("Nenhuma chamada MCP registrada ainda.", "No MCP calls recorded yet.")}
+            </p>
+          ) : (
+            <div className="flex flex-col gap-[6px]">
+              {audit.map((entry) => (
+                <div
+                  key={`${entry.at}-${entry.tool}`}
+                  className="flex items-center justify-between gap-[12px] text-[12px] leading-[16px]"
+                >
+                  <span className="flex items-center gap-[8px] min-w-0">
+                    <ForgeStatusBadge tone={entry.ok ? "green" : "red"}>
+                      {entry.ok ? "OK" : t("Erro", "Error")}
+                    </ForgeStatusBadge>
+                    <span className="font-mono-code text-[var(--label-primary)] truncate">{entry.tool}</span>
+                    <span className="text-[var(--label-secondary)] truncate">{entry.client}</span>
+                  </span>
+                  <span className="text-[var(--label-secondary)] tabular-nums shrink-0">
+                    {formatTime(entry.at)} · {entry.durationMs} ms
+                  </span>
+                </div>
+              ))}
+              {status && (
+                <span className="text-[11px] leading-[14px] text-[var(--label-secondary)] pt-[4px] break-all">
+                  {t("Log completo:", "Full log:")} {status.auditLogPath}
+                </span>
+              )}
+            </div>
+          )}
+        </ForgeCard>
+      )}
+    </div>
+  );
+};

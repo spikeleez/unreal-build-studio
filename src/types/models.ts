@@ -645,6 +645,11 @@ export interface GlobalSettings {
   appAccent?: ProfileAccentColor;
   ambientParticles?: boolean;
   appearance?: AppearanceSettings;
+  mcp?: McpSettings;
+}
+
+export interface McpSettings {
+  enabled: boolean;
 }
 
 export type AppUpdatePhase =

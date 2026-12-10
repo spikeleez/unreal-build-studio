@@ -941,6 +941,15 @@ pub struct GlobalSettings {
     pub ambient_particles: bool,
     #[serde(default)]
     pub appearance: AppearanceSettings,
+    #[serde(default)]
+    pub mcp: McpSettings,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct McpSettings {
+    #[serde(default)]
+    pub enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -8,6 +8,7 @@ mod git_ops;
 mod hooks;
 mod http_client;
 mod log_summary;
+mod mcp;
 mod models;
 mod notifications;
 mod output_mgr;
@@ -673,6 +674,9 @@ fn get_app_update_status(app: AppHandle) -> AppUpdateStatus {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if std::env::args().any(|a| a == mcp::BRIDGE_FLAG) {
+        std::process::exit(mcp::run_bridge());
+    }
     let launch_in_tray = std::env::args().any(|a| a == "--tray");
     let instance_guard = match single_instance::acquire_or_notify(launch_in_tray) {
         single_instance::InstanceAcquisition::Primary(g) => g,
@@ -705,9 +709,13 @@ pub fn run() {
             );
             app.manage(queue_dispatcher::BuildQueueState::load(data_dir.clone()));
             app.manage(build_scheduler::BuildSchedulerState::load(data_dir.clone()));
+            let settings = storage::load_settings(&data_dir)
+                .unwrap_or_else(|_| storage::default_global_settings());
+            app.manage(mcp::McpHost::new(&data_dir, &settings));
             app.manage(window_state::WindowStateStore::load(data_dir));
             build_scheduler::start_scheduler(app.handle().clone());
             tray_manager::setup_tray_and_windows(app)?;
+            app.state::<mcp::McpHost>().start(app.handle());
             app.state::<AppState>().start_single_instance_ipc(app.handle());
             app_updater::schedule_startup_and_periodic_checks(app.handle().clone());
             Ok(())
@@ -772,6 +780,8 @@ pub fn run() {
             summarize_build_log,
             config_variants::commands::list_config_variants,
             config_variants::commands::preview_config_variant,
+            mcp::get_mcp_status,
+            mcp::list_mcp_audit,
             get_app_update_status,
             queue_dispatcher::get_build_queue,
             queue_dispatcher::enqueue_profile_builds,
