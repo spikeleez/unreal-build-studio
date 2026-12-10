@@ -3,12 +3,14 @@ use super::args::ToolArgs;
 use super::audit::{AuditEntry, AuditLog};
 use super::host::McpHost;
 use super::policy;
+use super::prompts::PromptCatalog;
 use super::registry::{ProgressReporter, ToolContext, ToolInvocation, ToolRegistry};
 use super::resources;
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    ListResourceTemplatesResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
-    ReadResourceRequestParams, ReadResourceResponse, ServerCapabilities, ServerConfig,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, GetPromptRequestParams,
+    GetPromptResponse, Implementation, ListPromptsResult, ListResourceTemplatesResult,
+    ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
+    ReadResourceResponse, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
@@ -21,7 +23,7 @@ const SERVER_NAME: &str = "unreal-build-studio";
 const DISABLED_MESSAGE: &str = "O servidor MCP do Unreal Build Studio está desativado. Ative em Configurações > MCP e tente de novo.";
 const STALE_APPROVAL_MESSAGE: &str = "O alvo da ação mudou enquanto a aprovação estava aberta. Nada foi executado; leia o estado de novo e peça outra vez.";
 const INSTRUCTIONS: &str = "Unreal Build Studio builds, packages and ships Unreal Engine games (including Steam uploads) from build profiles. \
-Start with profiles_list and env_get_overview. Use profiles_get for the full profile JSON, history_list/history_get_log to diagnose builds, \
+Start with profiles_list and env_get_overview. Use profiles_get for the full profile JSON, history_list/history_get_log to diagnose builds and history_compare_runs to measure what changed between two builds (time per stage, size, new warnings), \
 outputs_preview_layout to see where builds land (outputs_list_presets/outputs_apply_preset for ready-made layouts, outputs_cleanup_plan before freeing disk), variants_list/variants_preview for project Config Variants and pipeline_preflight before suggesting a run. \
 profiles_patch edits a profile with a JSON Merge Patch (send expectedUpdatedAt from profiles_get); every change can be rolled back with profiles_undo_last_change. \
 pipeline_start returns a runId right away; follow it with pipeline_wait (sends progress notifications when you pass a progressToken) or pipeline_status. \
@@ -35,6 +37,7 @@ Secrets (Steam password, GitHub PAT, webhook URLs) are never exposed.";
 pub(crate) struct StudioMcpServer {
     app: AppHandle,
     registry: Arc<ToolRegistry>,
+    prompts: Arc<PromptCatalog>,
     audit: AuditLog,
 }
 
@@ -43,6 +46,7 @@ impl StudioMcpServer {
         Self {
             app,
             registry,
+            prompts: Arc::new(PromptCatalog::default()),
             audit,
         }
     }
@@ -116,6 +120,7 @@ impl ServerHandler for StudioMcpServer {
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_resources()
+                .enable_prompts()
                 .build(),
         )
         .with_server_info(Implementation::new(
@@ -174,6 +179,27 @@ impl ServerHandler for StudioMcpServer {
             Err(message) => CallToolResult::error(vec![ContentBlock::text(message)]),
         };
         Ok(result.into())
+    }
+
+    async fn list_prompts(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListPromptsResult, McpError> {
+        self.ensure_enabled()?;
+        Ok(ListPromptsResult::with_all_items(self.prompts.list()))
+    }
+
+    async fn get_prompt(
+        &self,
+        request: GetPromptRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<GetPromptResponse, McpError> {
+        self.ensure_enabled()?;
+        self.prompts
+            .render(&request.name, request.arguments)
+            .map(Into::into)
+            .map_err(|e| McpError::invalid_params(e, None))
     }
 
     async fn list_resources(

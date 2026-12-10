@@ -6,6 +6,7 @@ mod host;
 mod json_patch;
 mod policy;
 mod profile_editor;
+mod prompts;
 mod registry;
 mod resources;
 mod run_monitor;
