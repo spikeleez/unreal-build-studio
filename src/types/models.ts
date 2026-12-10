@@ -264,7 +264,6 @@ export interface GitProfileConfig {
   autoPull: boolean;
   dirtyPolicy: GitDirtyPolicy;
   restoreBranchAfterBuild: boolean;
-  updateSubmodules?: boolean;
   lfsPull?: boolean;
   tagOnSuccess?: boolean;
   tagPattern?: string;

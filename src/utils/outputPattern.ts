@@ -10,7 +10,8 @@ export const FOLDER_OUTPUT_TOKENS: OutputTokenMeta[] = [
   { token: "{ProjectName}", key: "projectname", descPt: "Nome do projeto (.uproject)", descEn: "Project name", sample: "MeuJogo" },
   { token: "{Platform}", key: "platform", descPt: "Plataforma (Win64, PC, Linux…)", descEn: "Platform label", sample: "Win64" },
   { token: "{Config}", key: "config", descPt: "Development / Shipping / Test", descEn: "Build config", sample: "Shipping" },
-  { token: "{Version}", key: "version", descPt: "Versão do projeto", descEn: "Project version", sample: "1.2.0" },
+  { token: "{Version}", key: "version", descPt: "Versão do projeto, sem o estágio", descEn: "Project version, without the stage", sample: "1.2.0" },
+  { token: "{Stage}", key: "stage", descPt: "Estágio (dev, alpha, beta…). Vazio some com o separador ao lado", descEn: "Stage (dev, alpha, beta…). When empty, the separator next to it goes too", sample: "beta" },
   { token: "{Build}", key: "build", descPt: "Número sequencial da build", descEn: "Build number", sample: "42" },
   { token: "{Branch}", key: "branch", descPt: "Branch Git ativa", descEn: "Active Git branch", sample: "main" },
   { token: "{ShortCommit}", key: "shortcommit", descPt: "Hash curto do commit", descEn: "Short commit SHA", sample: "4f724f8" },
@@ -30,7 +31,7 @@ const PROFILE_TOKEN_KEYS = new Set(["variant", "channel", "steambranch", "target
 export const ZIP_OUTPUT_TOKENS: OutputTokenMeta[] = [
   { token: "{FolderName}", key: "foldername", descPt: "Nome da pasta final", descEn: "Final folder name", sample: "MeuJogo" },
   { token: "{GroupName}", key: "groupname", descPt: "Pasta organizadora", descEn: "Organization folder", sample: "09-12-2026-Win64" },
-  ...FOLDER_OUTPUT_TOKENS.slice(0, 8),
+  ...FOLDER_OUTPUT_TOKENS.slice(0, 9),
   ...FOLDER_OUTPUT_TOKENS.filter((t) => PROFILE_TOKEN_KEYS.has(t.key)),
 ];
 

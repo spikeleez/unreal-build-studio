@@ -507,19 +507,6 @@ export const SourceView: React.FC<{
                 )}
               />
               <ForgeCheckbox
-                checked={Boolean(gitConfig.updateSubmodules)}
-                onChange={(v) =>
-                  onChangeProfile({
-                    ...profile,
-                    gitConfig: { ...gitConfig, updateSubmodules: v },
-                  })
-                }
-                label={t(
-                  "Atualizar submódulos (--init --recursive)",
-                  "Update submodules (--init --recursive)"
-                )}
-              />
-              <ForgeCheckbox
                 checked={Boolean(gitConfig.lfsPull)}
                 onChange={(v) =>
                   onChangeProfile({

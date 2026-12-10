@@ -1,7 +1,8 @@
 use crate::models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildProfile, DiskVolumeInfo, OutputConfig, OutputDateFormat,
-    OutputPlatformFormat, OutputRetentionPolicy, StoredBuildFolderInfo,
+    OutputPlatformFormat, OutputRetentionPolicy, StoredBuildFolderInfo, DEFAULT_ORGANIZATION_PATTERN,
 };
+use crate::versioning::VersionParts;
 use chrono::{DateTime, Local};
 use std::collections::HashSet;
 use std::fs::{self, File};
@@ -20,6 +21,7 @@ pub struct OutputRenderContext<'a> {
     pub config_name: &'a str,
     pub platform: &'a str,
     pub version: &'a str,
+    pub stage: &'a str,
     pub build_number: u32,
     pub branch: &'a str,
     pub short_commit: &'a str,
@@ -34,7 +36,7 @@ impl<'a> OutputRenderContext<'a> {
     pub fn for_profile(
         profile: &'a BuildProfile,
         project_name: &'a str,
-        version: &'a str,
+        version: &'a VersionParts,
         branch: &'a str,
         short_commit: &'a str,
     ) -> Self {
@@ -42,7 +44,8 @@ impl<'a> OutputRenderContext<'a> {
             project_name,
             config_name: profile.unreal_config.configuration.as_str(),
             platform: &profile.unreal_config.platform,
-            version,
+            version: &version.base,
+            stage: &version.stage,
             build_number: profile.version_config.build_number,
             branch,
             short_commit,
@@ -172,6 +175,10 @@ fn format_platform_for_output(format: OutputPlatformFormat, platform: &str) -> &
     }
 }
 
+fn is_token_separator(c: char) -> bool {
+    matches!(c, '-' | '_' | '.' | '+' | ' ')
+}
+
 fn expand_tokens<F>(template: &str, lookup: F) -> String
 where
     F: Fn(&str) -> Option<String>,
@@ -184,8 +191,18 @@ where
         if let Some(close) = after_open.find('}') {
             let key = &after_open[..close];
             if let Some(val) = lookup(key) {
-                out.push_str(&val);
                 rest = &after_open[close + 1..];
+                if val.is_empty() {
+                    // An empty token takes one neighboring separator with it, so
+                    // "{Version}-{Stage}" renders "1.0.0" instead of "1.0.0-".
+                    if out.ends_with(is_token_separator) {
+                        out.pop();
+                    } else if rest.starts_with(is_token_separator) {
+                        rest = &rest[1..];
+                    }
+                } else {
+                    out.push_str(&val);
+                }
                 continue;
             }
         }
@@ -233,6 +250,7 @@ fn render_output_template(
         "config" => Some(ctx.config_name.to_string()),
         "platform" => Some(platform_str.to_string()),
         "version" => Some(ctx.version.to_string()),
+        "stage" => Some(ctx.stage.trim().replace(['/', '\\'], "-")),
         "build" => Some(build_str.clone()),
         "branch" => Some(safe_branch.clone()),
         "shortcommit" | "short_commit" => Some(safe_commit.to_string()),
@@ -253,6 +271,42 @@ fn render_output_template(
     })
 }
 
+/// Appends `-{Stage}` after every `{Version}` of a pattern written when `{Version}` still carried the
+/// pre-release label, so the rendered names stay the same.
+pub fn split_stage_from_version_token(pattern: &str) -> String {
+    if pattern.to_ascii_lowercase().contains("{stage}") {
+        return pattern.to_string();
+    }
+    let mut out = String::with_capacity(pattern.len() + 8);
+    let mut rest = pattern;
+    while let Some(open) = rest.find('{') {
+        out.push_str(&rest[..open]);
+        let after_open = &rest[open..];
+        match after_open.find('}') {
+            Some(close) => {
+                let token = &after_open[..=close];
+                out.push_str(token);
+                if token[1..token.len() - 1].eq_ignore_ascii_case("version") {
+                    out.push_str("-{Stage}");
+                }
+                rest = &after_open[close + 1..];
+            }
+            None => {
+                out.push_str(after_open);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+pub fn split_stage_from_version_tokens(cfg: &mut OutputConfig) {
+    cfg.folder_name_pattern = split_stage_from_version_token(&cfg.folder_name_pattern);
+    cfg.zip_name_pattern = split_stage_from_version_token(&cfg.zip_name_pattern);
+    cfg.organization_pattern = split_stage_from_version_token(&cfg.organization_pattern);
+}
+
 pub fn resolve_output_layout_with_now(
     cfg: &OutputConfig,
     ctx: &OutputRenderContext<'_>,
@@ -262,7 +316,7 @@ pub fn resolve_output_layout_with_now(
 
     let group_dir = if cfg.organize_builds {
         let org_tpl = if cfg.organization_pattern.trim().is_empty() {
-            "{Date}-{Platform}-v{Version}"
+            DEFAULT_ORGANIZATION_PATTERN
         } else {
             cfg.organization_pattern.as_str()
         };
@@ -270,7 +324,7 @@ pub fn resolve_output_layout_with_now(
         let mut sub = sanitize_relative_subpath(&rendered_org);
         if sub.as_os_str().is_empty() {
             let fallback = render_output_template(
-                "{Date}-{Platform}-v{Version}",
+                DEFAULT_ORGANIZATION_PATTERN,
                 cfg,
                 ctx,
                 now,
@@ -292,7 +346,7 @@ pub fn resolve_output_layout_with_now(
         if cfg.organize_builds {
             "{ProjectName}"
         } else {
-            "{ProjectName}_{Config}_v{Version}"
+            "{ProjectName}_{Config}_v{Version}-{Stage}"
         }
     } else {
         cfg.folder_name_pattern.as_str()
@@ -827,14 +881,14 @@ mod tests {
     fn sample_output_config(root: &Path) -> OutputConfig {
         OutputConfig {
             output_root_dir: root.to_string_lossy().to_string(),
-            folder_name_pattern: "{ProjectName}_{Config}_v{Version}".to_string(),
+            folder_name_pattern: "{ProjectName}_{Config}_v{Version}-{Stage}".to_string(),
             retention_policy: OutputRetentionPolicy::KeepLastN,
             keep_last_count: 1,
             create_zip: true,
             zip_name_pattern: "{FolderName}.zip".to_string(),
             zip_output_dir: String::new(),
             organize_builds: false,
-            organization_pattern: "{Date}-{Platform}-v{Version}".to_string(),
+            organization_pattern: DEFAULT_ORGANIZATION_PATTERN.to_string(),
             date_format: OutputDateFormat::DdMmYyyy,
             platform_format: OutputPlatformFormat::Friendly,
             channel: String::new(),
@@ -847,7 +901,8 @@ mod tests {
             project_name: "MyGame",
             config_name: "Development",
             platform: "Win64",
-            version: "1.0.11-dev",
+            version: "1.0.11",
+            stage: "dev",
             build_number: 42,
             branch: "feature/ui",
             short_commit: "abc1234",
@@ -933,19 +988,77 @@ mod tests {
         let layout = resolve_output_layout_with_now(&cfg, &sample_context(), fixed_now());
         assert_eq!(
             layout.group_dir.as_deref(),
-            Some(Path::new("C:\\Builds\\2026-12-07\\Windows\\1.0.11-dev-b42\\escape"))
+            Some(Path::new("C:\\Builds\\2026-12-07\\Windows\\1.0.11-b42\\escape"))
         );
         assert_eq!(
             layout.output_dir,
             Path::new(
-                "C:\\Builds\\2026-12-07\\Windows\\1.0.11-dev-b42\\escape\\2026-12-07Windows1.0.11-dev42"
+                "C:\\Builds\\2026-12-07\\Windows\\1.0.11-b42\\escape\\2026-12-07Windows1.0.1142"
             )
         );
         assert_eq!(
             layout.zip_path,
             Path::new(
-                "C:\\Builds\\2026-12-07\\Windows\\1.0.11-dev-b42\\escape\\escape-MyGame.zip"
+                "C:\\Builds\\2026-12-07\\Windows\\1.0.11-b42\\escape\\escape-MyGame.zip"
             )
+        );
+    }
+
+    #[test]
+    fn stage_token_is_separate_from_version_and_config() {
+        let root = PathBuf::from("C:\\Builds");
+        let mut cfg = sample_output_config(&root);
+        cfg.folder_name_pattern = "{ProjectName}_v{Version}_{Config}".to_string();
+        let layout = resolve_output_layout_with_now(&cfg, &sample_context(), fixed_now());
+        assert_eq!(layout.output_dir, Path::new("C:\\Builds\\MyGame_v1.0.11_Development"));
+
+        cfg.folder_name_pattern = "{ProjectName}_v{Version}-{Stage}_{Config}".to_string();
+        let layout = resolve_output_layout_with_now(&cfg, &sample_context(), fixed_now());
+        assert_eq!(layout.output_dir, Path::new("C:\\Builds\\MyGame_v1.0.11-dev_Development"));
+    }
+
+    #[test]
+    fn empty_stage_drops_one_neighboring_separator() {
+        let root = PathBuf::from("C:\\Builds");
+        let mut cfg = sample_output_config(&root);
+        let mut ctx = sample_context();
+        ctx.stage = "";
+
+        let layout = resolve_output_layout_with_now(&cfg, &ctx, fixed_now());
+        assert_eq!(layout.output_dir, Path::new("C:\\Builds\\MyGame_Development_v1.0.11"));
+
+        cfg.folder_name_pattern = "{Stage}_{ProjectName}+{Stage}+b{Build}".to_string();
+        let layout = resolve_output_layout_with_now(&cfg, &ctx, fixed_now());
+        assert_eq!(layout.output_dir, Path::new("C:\\Builds\\MyGame+b42"));
+    }
+
+    #[test]
+    fn version_tokens_of_old_patterns_keep_their_stage() {
+        assert_eq!(
+            split_stage_from_version_token("{ProjectName}_{Config}_v{Version}"),
+            "{ProjectName}_{Config}_v{Version}-{Stage}"
+        );
+        assert_eq!(
+            split_stage_from_version_token("{version}/{Platform}-{VERSION}.zip"),
+            "{version}-{Stage}/{Platform}-{VERSION}-{Stage}.zip"
+        );
+        assert_eq!(
+            split_stage_from_version_token("v{Version}-{stage}_{Config}"),
+            "v{Version}-{stage}_{Config}"
+        );
+        assert_eq!(split_stage_from_version_token("{FolderName}.zip"), "{FolderName}.zip");
+        assert_eq!(split_stage_from_version_token("broken{Version"), "broken{Version");
+
+        let root = PathBuf::from("C:\\Builds");
+        let mut cfg = sample_output_config(&root);
+        cfg.organize_builds = true;
+        cfg.folder_name_pattern = "{ProjectName}_{Config}_v{Version}".to_string();
+        cfg.organization_pattern = "{Date}-{Platform}-v{Version}".to_string();
+        split_stage_from_version_tokens(&mut cfg);
+        let layout = resolve_output_layout_with_now(&cfg, &sample_context(), fixed_now());
+        assert_eq!(
+            layout.output_dir,
+            Path::new("C:\\Builds\\07-12-2026-PC-v1.0.11-dev\\MyGame_Development_v1.0.11-dev")
         );
     }
 
@@ -962,7 +1075,7 @@ mod tests {
         }"#;
         let parsed: OutputConfig = serde_json::from_str(legacy_json).unwrap();
         assert!(!parsed.organize_builds);
-        assert_eq!(parsed.organization_pattern, "{Date}-{Platform}-v{Version}");
+        assert_eq!(parsed.organization_pattern, DEFAULT_ORGANIZATION_PATTERN);
         assert_eq!(parsed.date_format, OutputDateFormat::DdMmYyyy);
         assert_eq!(parsed.platform_format, OutputPlatformFormat::Unreal);
     }
