@@ -27,6 +27,7 @@ export interface MotionTokens {
   tooltip: PresenceMotion;
   toast: PresenceMotion;
   indicator: Transition;
+  press: DirectionalMotion;
   elasticScroll: boolean;
   themeReveal: boolean;
 }
@@ -45,6 +46,7 @@ interface MotionProfileSpec {
   dialogSpring: SpringSpec;
   popoverSpring: SpringSpec;
   indicatorSpring: SpringSpec;
+  pressSpring: SpringSpec;
   elasticScroll: boolean;
   themeReveal: boolean;
 }
@@ -60,6 +62,7 @@ const PROFILE_SPECS: Record<Exclude<ResolvedMotionLevel, "off">, MotionProfileSp
     dialogSpring: { stiffness: 620, damping: 52, mass: 0.7 },
     popoverSpring: { stiffness: 640, damping: 52, mass: 0.6 },
     indicatorSpring: { stiffness: 700, damping: 60, mass: 0.6 },
+    pressSpring: { stiffness: 700, damping: 50, mass: 0.5 },
     elasticScroll: false,
     themeReveal: false,
   },
@@ -71,6 +74,7 @@ const PROFILE_SPECS: Record<Exclude<ResolvedMotionLevel, "off">, MotionProfileSp
     dialogSpring: { stiffness: 440, damping: 32, mass: 0.78 },
     popoverSpring: { stiffness: 500, damping: 34, mass: 0.65 },
     indicatorSpring: { stiffness: 520, damping: 38, mass: 0.72 },
+    pressSpring: { stiffness: 560, damping: 30, mass: 0.5 },
     elasticScroll: true,
     themeReveal: true,
   },
@@ -82,6 +86,7 @@ const PROFILE_SPECS: Record<Exclude<ResolvedMotionLevel, "off">, MotionProfileSp
     dialogSpring: { stiffness: 360, damping: 22, mass: 0.85 },
     popoverSpring: { stiffness: 420, damping: 24, mass: 0.7 },
     indicatorSpring: { stiffness: 420, damping: 26, mass: 0.8 },
+    pressSpring: { stiffness: 480, damping: 22, mass: 0.55 },
     elasticScroll: true,
     themeReveal: true,
   },
@@ -125,6 +130,14 @@ function directional(axis: "x" | "y", enterDistance: number, exitDistance: numbe
   };
 }
 
+function pressVariants(scaleDelta: number): Variants {
+  return {
+    rest: { scale: 1 },
+    hover: { scale: 1 + 0.08 * scaleDelta },
+    tap: { scale: 1 - 0.06 * scaleDelta },
+  };
+}
+
 function createOffTokens(): MotionTokens {
   const still = presence({}, {}, 1, INSTANT);
   const staticVariants = directional("y", 0, 0, 0);
@@ -139,6 +152,7 @@ function createOffTokens(): MotionTokens {
     tooltip: still,
     toast: still,
     indicator: INSTANT,
+    press: { variants: pressVariants(0), transition: INSTANT },
     elasticScroll: false,
     themeReveal: false,
   };
@@ -165,6 +179,7 @@ function createAnimatedTokens(level: Exclude<ResolvedMotionLevel, "off">): Motio
     tooltip: presence({ x: -4 * d }, { x: -4 * d }, 1, fade(spec.fadeDuration * 0.7)),
     toast: presence({ y: 14 * d }, { y: 10 * d }, 1 - 0.03 * s, spring(spec.dialogSpring)),
     indicator: spring(spec.indicatorSpring),
+    press: { variants: pressVariants(s), transition: spring(spec.pressSpring) },
     elasticScroll: spec.elasticScroll,
     themeReveal: spec.themeReveal,
   };
