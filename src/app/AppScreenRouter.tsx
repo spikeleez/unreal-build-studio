@@ -3,7 +3,10 @@ import type { ScreenId } from "../components/ForgeUI";
 import {
   PROJECT_SCOPED_SCREENS,
   ProjectConfigHeader,
+  projectTabIndex,
 } from "../components/ProjectConfigHeader";
+import { SlideCrossfade } from "../components/MotionPrimitives";
+import { useNavigationDirection } from "../hooks/useNavigationDirection";
 import { useAppControllerContext } from "./AppControllerContext";
 import { AutomationScreen } from "./screens/AutomationScreen";
 import { AppearanceScreen } from "./screens/AppearanceScreen";
@@ -75,10 +78,23 @@ export const AppScreenRouter: React.FC<{ screen: ScreenId }> = ({ screen }) => {
     return <>{content}</>;
   }
 
+  return <ProjectScreenFrame screen={screen}>{content}</ProjectScreenFrame>;
+};
+
+const ProjectScreenFrame: React.FC<{ screen: ScreenId; children: React.ReactNode }> = ({
+  screen,
+  children,
+}) => {
+  const direction = useNavigationDirection(projectTabIndex(screen));
+
   return (
     <div className="flex flex-col h-full min-h-0">
       <ProjectConfigHeader screen={screen} />
-      <div className="flex-1 min-h-0 overflow-hidden">{content}</div>
+      <div className="relative flex-1 min-h-0 overflow-hidden">
+        <SlideCrossfade contentKey={screen} direction={direction}>
+          {children}
+        </SlideCrossfade>
+      </div>
     </div>
   );
 };

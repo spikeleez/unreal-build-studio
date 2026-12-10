@@ -38,6 +38,12 @@ const PROJECT_TABS: ProjectTabDef[] = [
   { id: "export_config", pt: "Exportar JSON", en: "Export JSON" },
 ];
 
+export function projectTabIndex(screen: ScreenId): number {
+  return PROJECT_TABS.findIndex((tab) =>
+    tab.matchScreens ? tab.matchScreens.includes(screen) : tab.id === screen
+  );
+}
+
 export const ProjectConfigHeader: React.FC<{ screen: ScreenId }> = ({ screen }) => {
   const { t } = useI18n();
   const { actions } = useAppControllerContext();
