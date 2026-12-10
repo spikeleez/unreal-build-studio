@@ -3,7 +3,6 @@ import { getCachedRepoConfig, setCachedRepoConfig } from "../app/services/fastCa
 import {
   AlertTriangle,
   ArrowLeft,
-  Check,
   ChevronRight,
   Download,
   FileCode2,
@@ -32,6 +31,7 @@ import {
   type ScreenId,
 } from "../components/ForgeUI";
 import { motion } from "motion/react";
+import { ForgeOptionMenu, type ForgeOptionMenuItem } from "../components/ForgeOptionMenu";
 import { useMotionTokens } from "../components/motion/MotionPreference";
 import { useI18n } from "../i18n";
 import type {
@@ -299,36 +299,14 @@ export const PlatformBuildView: React.FC<{
     return [{ name: baseName, targetType: "Game" }];
   }, [inspection?.targets, inspection?.projectName]);
 
-  const advancedSettingsHatch = (
-    <div className="mt-auto rounded-[10px] border border-[var(--divider)] bg-[var(--fill-tertiary)] px-[12px] py-[9px] flex items-center justify-between gap-[10px]">
-      <div className="flex items-center gap-[8px] text-[12px] text-[var(--label-secondary)] min-w-0">
-        <SlidersHorizontal className="w-[14px] h-[14px] shrink-0" />
-        <span className="truncate">
-          {t(
-            "Ajustes opcionais: Mapas, Flags UAT e Hooks",
-            "Optional fine-tuning: Maps, UAT Flags & Hooks"
-          )}
-        </span>
-      </div>
-      <ForgeButton
-        variant="secondary"
-        onClick={() => onNavigate("unreal")}
-      >
-        {t("Avançado →", "Advanced →")}
-      </ForgeButton>
-    </div>
-  );
+  const preflightReady =
+    hasUproject && hasEngine && (workflow === "unreal_only" || sdkReady);
 
-  const workflowCards: {
-    id: PlatformWorkflowMode;
-    title: string;
-    desc: string;
-    icon: React.ReactNode;
-  }[] = [
+  const workflowOptions: ForgeOptionMenuItem<PlatformWorkflowMode>[] = [
     {
       id: "full_pipeline",
       title: t("Build + Enviar para Steam", "Build + Upload to Steam"),
-      desc: t(
+      description: t(
         `Git Sync → Compilar ${platformMeta.chip}${oc.createZip ? " → Compactar ZIP" : ""} → Upload Steam`,
         `Git Sync → Compile ${platformMeta.chip}${oc.createZip ? " → Compress ZIP" : ""} → Steam Upload`
       ),
@@ -337,7 +315,7 @@ export const PlatformBuildView: React.FC<{
     {
       id: "unreal_only",
       title: t("Somente Gerar Build", "Build Only"),
-      desc: t(
+      description: t(
         "Compila e empacota localmente sem enviar para a Steam",
         "Compiles and packages locally without uploading to Steam"
       ),
@@ -346,7 +324,7 @@ export const PlatformBuildView: React.FC<{
     {
       id: "steam_only",
       title: t("Somente Enviar à Steam", "Upload to Steam Only"),
-      desc: t(
+      description: t(
         "Envia uma build já compilada direto para os depots da Steam",
         "Uploads an already compiled build directly to Steam depots"
       ),
@@ -415,95 +393,80 @@ export const PlatformBuildView: React.FC<{
             `Build Options — ${projectDisplayName} (${platformMeta.label})`
           )}
           subtitle={t(
-            "Escolha o workflow (Build, Steam ou ambos), ajuste o essencial e inicie sem abrir editores.",
-            "Choose the workflow (Build, Steam, or both), configure essentials, and launch directly."
+            "Escolha o workflow, ajuste o essencial e inicie.",
+            "Pick a workflow, adjust the essentials and launch."
           )}
         />
       </div>
 
       {/* Scrollable Main Content */}
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
-        {/* Project & Engine Summary Banner */}
-        <div className="rounded-[13px] border border-[var(--divider)] bg-[var(--fill-secondary)] px-[16px] py-[12px] flex items-center justify-between gap-[16px] flex-wrap">
-          <div className="flex items-center gap-[14px] min-w-0 flex-1">
+        {/* 01 · Workflow, Project Status & Actions */}
+        <div className="rounded-[13px] border border-[var(--divider)] bg-[var(--fill-secondary)] px-[14px] py-[10px] flex items-center justify-between gap-[12px] flex-wrap">
+          <div className="flex items-center gap-[12px] min-w-0 flex-1 flex-wrap">
             <ProjectCoverCard
               thumbnailUrl={inspection?.thumbnailDataUrl}
               projectName={projectDisplayName}
               palette={resolveSingleProjectCoverPalette(profile, profiles)}
               size="sm"
             />
+            <ForgeOptionMenu
+              label={t("Workflow", "Workflow")}
+              value={workflow}
+              options={workflowOptions}
+              onChange={handleSelectWorkflow}
+              className="w-[260px] shrink-0"
+            />
 
-            <div className="min-w-0 flex flex-col gap-[4px]">
-              <div className="flex items-center gap-[14px] flex-wrap text-[12px]">
-                <span className="text-[var(--label-secondary)]" title={projectDir}>
-                  {t("Projeto:", "Project:")}{" "}
-                  <strong className="font-mono font-medium text-[var(--label-primary)]">
-                    {formatReadablePath(projectDir).shortDisplay}
-                  </strong>
-                </span>
-                <span className="text-[var(--label-secondary)]">
-                  {t("Engine:", "Engine:")}{" "}
-                  <strong className="font-mono font-medium text-[var(--label-primary)]">
-                    {resolvedEngine
-                      ? `UE_${resolvedEngine.majorVersion}.${resolvedEngine.minorVersion} (${resolvedEngine.version})`
-                      : t("Não selecionada", "Not selected")}
-                  </strong>
-                </span>
-              </div>
-
-              <div className="flex items-center gap-[8px] flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => onNavigate("source")}
-                  className="h-[24px] px-[9px] rounded-[7px] border border-[var(--divider)] bg-[var(--fill-primary)] hover:bg-[var(--fill-hover)] flex items-center gap-[5px] text-[11.5px] font-mono text-[var(--label-primary)] cursor-pointer transition-colors"
-                >
-                  <GitBranch className="w-[12px] h-[12px] text-[var(--cyan)]" />
-                  <span>{branchDisplay}</span>
-                </button>
-                <span className="h-[24px] px-[9px] rounded-[7px] border border-[var(--divider)] bg-[var(--fill-primary)] flex items-center gap-[5px] text-[11.5px] text-[var(--label-secondary)]">
-                  <PlatformBrandIcon
-                    platform={activePlatform}
-                    className="w-[12px] h-[12px]"
-                  />
-                  {platformMeta.subtitle}
-                </span>
-                <ForgeStatusBadge
-                  tone={
-                    hasUproject && hasEngine && (workflow === "unreal_only" || sdkReady)
-                      ? "green"
-                      : "yellow"
-                  }
-                >
-                  ●{" "}
-                  {hasUproject && hasEngine && (workflow === "unreal_only" || sdkReady)
-                    ? t("Pré-voo: Tudo pronto", "Preflight: Ready")
-                    : t("Pré-voo: Atenção", "Preflight: Check config")}
-                </ForgeStatusBadge>
-
-                {repoStatus?.found ? (
-                  repoStatus.hasLocalOverrides ? (
-                    <ForgeStatusBadge tone="yellow">
-                      ● {t("Modificado localmente", "Modified locally")}
-                    </ForgeStatusBadge>
-                  ) : (
-                    <ForgeStatusBadge tone="green">
-                      <FileCode2 className="w-[11px] h-[11px]" />
-                      {t(
-                        `Sincronizado (${repoStatus.fileName})`,
-                        `Synced (${repoStatus.fileName})`
-                      )}
-                    </ForgeStatusBadge>
-                  )
-                ) : (
-                  <ForgeStatusBadge tone="neutral">
-                    {t("Sem config no repo", "No repo config")}
+            <div className="flex items-center gap-[8px] flex-wrap min-w-0">
+              <button
+                type="button"
+                onClick={() => onNavigate("source")}
+                title={projectDir}
+                className="h-[26px] px-[9px] rounded-[7px] border border-[var(--divider)] bg-[var(--fill-primary)] hover:bg-[var(--fill-hover)] flex items-center gap-[5px] text-[11.5px] font-mono text-[var(--label-primary)] cursor-pointer transition-colors"
+              >
+                <GitBranch className="w-[12px] h-[12px] text-[var(--cyan)]" />
+                <span>{branchDisplay}</span>
+              </button>
+              <span className="h-[26px] px-[9px] rounded-[7px] border border-[var(--divider)] bg-[var(--fill-primary)] flex items-center gap-[5px] text-[11.5px] font-mono text-[var(--label-secondary)]">
+                <BrandIconUnreal className="w-[12px] h-[12px]" />
+                {resolvedEngine
+                  ? resolvedEngine.version
+                  : t("Engine não selecionada", "No engine selected")}
+              </span>
+              <ForgeStatusBadge tone={preflightReady ? "green" : "yellow"}>
+                ●{" "}
+                {preflightReady
+                  ? t("Pronto", "Ready")
+                  : t("Verificar config", "Check config")}
+              </ForgeStatusBadge>
+              {repoStatus?.found &&
+                (repoStatus.hasLocalOverrides ? (
+                  <ForgeStatusBadge tone="yellow">
+                    ● {t("Modificado localmente", "Modified locally")}
                   </ForgeStatusBadge>
-                )}
-              </div>
+                ) : (
+                  <ForgeStatusBadge tone="green">
+                    <FileCode2 className="w-[11px] h-[11px]" />
+                    {t("Sincronizado com o repo", "Synced with repo")}
+                  </ForgeStatusBadge>
+                ))}
             </div>
           </div>
 
-          <div className="flex items-center gap-[8px] shrink-0">
+          <div className="flex items-center gap-[6px] shrink-0">
+            <ForgeButton
+              size="sm"
+              variant="ghost"
+              onClick={() => onNavigate("unreal")}
+              title={t(
+                "Ajustes do projeto: Mapas, Flags UAT e Hooks",
+                "Project settings: Maps, UAT Flags & Hooks"
+              )}
+            >
+              <SlidersHorizontal className="w-[13px] h-[13px]" />
+              {t("Avançado", "Advanced")}
+            </ForgeButton>
             {repoStatus?.found && repoStatus.hasLocalOverrides && (
               <ForgeButton
                 size="sm"
@@ -546,58 +509,6 @@ export const PlatformBuildView: React.FC<{
               <Download className="w-[13px] h-[13px]" />
               {t("Exportar .json", "Export .json")}
             </ForgeButton>
-          </div>
-        </div>
-
-        {/* 01 · SELECIONE O WORKFLOW */}
-        <div className="flex flex-col gap-[8px]">
-          <span className="text-[11px] leading-[14px] font-bold uppercase tracking-[0.06em] text-[var(--profile-ink)]">
-            01 · {t("SELECIONE O WORKFLOW", "SELECT WORKFLOW")}
-          </span>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-[12px]">
-            {workflowCards.map((card) => {
-              const selected = workflow === card.id;
-              return (
-                <button
-                  key={card.id}
-                  type="button"
-                  onClick={() => handleSelectWorkflow(card.id)}
-                  className={`rounded-[13px] border p-[14px] text-left cursor-pointer transition-all flex flex-col gap-[6px] ${
-                    selected
-                      ? "border-[var(--profile-border)] bg-[var(--fill-primary)] forge-card-highlighted shadow-sm"
-                      : "border-[var(--divider)] bg-[var(--fill-secondary)] hover:bg-[var(--fill-primary)]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-[8px]">
-                    <span className="flex items-center gap-[8px] text-[13.5px] font-bold text-[var(--label-primary)]">
-                      <span
-                        className={
-                          selected
-                            ? "text-[var(--profile-ink)]"
-                            : "text-[var(--label-secondary)]"
-                        }
-                      >
-                        {card.icon}
-                      </span>
-                      {card.title}
-                    </span>
-                    <span
-                      className={`h-[16px] w-[16px] rounded-full border flex items-center justify-center shrink-0 ${
-                        selected
-                          ? "border-[var(--profile-ink)] bg-[var(--profile-ink)] text-white"
-                          : "border-[var(--divider-strong)]"
-                      }`}
-                    >
-                      {selected && <Check className="w-[10px] h-[10px]" />}
-                    </span>
-                  </div>
-                  <p className="text-[11.5px] leading-[16px] text-[var(--label-secondary)] m-0">
-                    {card.desc}
-                  </p>
-                </button>
-              );
-            })}
           </div>
         </div>
 
@@ -773,8 +684,6 @@ export const PlatformBuildView: React.FC<{
                 )}
               </div>
             </div>
-
-            {!showSteamPanel && advancedSettingsHatch}
           </ForgeCard>
 
           {/* 03 · Distribuição Steam */}
@@ -879,8 +788,6 @@ export const PlatformBuildView: React.FC<{
                 onChange={(v) => patchSc({ previewOnly: v })}
               />
             </div>
-
-            {advancedSettingsHatch}
           </ForgeCard>
           </motion.div>
         </motion.div>
