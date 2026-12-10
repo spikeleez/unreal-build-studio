@@ -883,16 +883,12 @@ export const ForgeSidebar: React.FC<{
 export const ForgePageHeader: React.FC<{
   breadcrumb: string;
   rightMeta: string;
-  subtitle: string;
-}> = ({ breadcrumb, rightMeta, subtitle }) => (
-  <div className="flex flex-col gap-[6px] pt-[26px] pb-[22px] px-[40px] shrink-0 min-w-0">
-    <div className="flex items-start justify-between gap-[16px] min-w-0 text-[12px] leading-[15px] text-[var(--label-secondary)]">
-      <span className="uppercase whitespace-pre truncate min-w-0 flex-1">{breadcrumb}</span>
-      <span className="whitespace-pre shrink-0">{rightMeta}</span>
-    </div>
-    <p className="text-[13px] leading-[16px] font-normal text-[var(--label-secondary)] m-0">
-      {subtitle}
-    </p>
+  actions?: React.ReactNode;
+}> = ({ breadcrumb, rightMeta, actions }) => (
+  <div className="flex items-center justify-between gap-[16px] min-h-[78px] pt-[18px] pb-[20px] px-[40px] shrink-0 min-w-0 text-[12px] leading-[15px] text-[var(--label-secondary)]">
+    <span className="uppercase whitespace-pre truncate min-w-0 flex-1">{breadcrumb}</span>
+    {rightMeta && <span className="whitespace-pre shrink-0">{rightMeta}</span>}
+    {actions && <div className="flex items-center gap-[8px] shrink-0">{actions}</div>}
   </div>
 );
 

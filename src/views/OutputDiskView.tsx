@@ -300,10 +300,6 @@ export const OutputDiskView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "Defina onde salvar, o que preservar e quando compactar.",
-          "Configure output paths, retention policy, and optional ZIP packaging."
-        )}
       />
 
       <ElasticScrollArea

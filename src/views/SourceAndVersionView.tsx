@@ -156,10 +156,6 @@ export const SourceView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "Repositório, branch e commit ficam registrados em cada execução.",
-          "Repository, branch, and commit are recorded on every execution."
-        )}
       />
 
       <ElasticScrollArea
@@ -815,10 +811,6 @@ export const VersionView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "Versionamento claro mantém histórico, pacotes e uploads da Steam alinhados.",
-          "Clear versioning keeps build history, local packages, and Steam uploads in sync."
-        )}
       />
 
       <ElasticScrollArea

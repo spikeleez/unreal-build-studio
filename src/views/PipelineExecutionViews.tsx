@@ -108,22 +108,6 @@ export const ReviewView: React.FC<{
     hasSteamReady &&
     !preflightBlocked;
 
-  const heroSubtitle =
-    scope === "build"
-      ? t(
-          "Esta execução não acessa o SDK Steam e não altera nenhuma branch de distribuição.",
-          "This execution will not touch the Steam SDK or alter any distribution branch."
-        )
-      : scope === "upload"
-      ? t(
-          "Envia a pasta selecionada sem recompilar a Unreal Engine.",
-          "Uploads the selected folder without recompiling Unreal Engine."
-        )
-      : t(
-          "Revise o escopo antes de reservar a versão e iniciar a execução.",
-          "Review the execution scope before reserving the build number and starting."
-        );
-
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
@@ -147,7 +131,6 @@ export const ReviewView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={heroSubtitle}
       />
 
       <ElasticScrollArea
@@ -566,10 +549,6 @@ export const ExecutionLogsView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "Logs contínuos do Git, Unreal Automation Tool e SteamPipe em tempo real.",
-          "Live streaming output from Git, Unreal Automation Tool, and SteamPipe."
-        )}
       />
 
       <div className="flex-1 min-h-0 overflow-hidden px-[40px] pb-[20px] flex flex-col gap-[14px]">
@@ -774,10 +753,6 @@ export const CancelledView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "As etapas concluídas e os artefatos locais já gravados foram preservados.",
-          "Completed steps and local artifacts already written to disk were preserved."
-        )}
       />
 
       <ElasticScrollArea
@@ -909,10 +884,6 @@ export const FailureResumeView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "Revise a causa registrada e retome ou ajuste apenas a etapa que falhou.",
-          "Inspect the logged failure and resume or tweak only the failing step."
-        )}
       />
 
       <ElasticScrollArea

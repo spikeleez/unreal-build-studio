@@ -129,10 +129,6 @@ export const UnrealView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "Configure o BuildCookRun sem abrir o editor ou o terminal.",
-          "Configure BuildCookRun without opening the editor or command prompt."
-        )}
       />
 
       <ElasticScrollArea
@@ -687,10 +683,6 @@ export const MapsPickerView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "Selecione os mapas que serão preparados para esta distribuição.",
-          "Choose which levels will be cooked and staged in this build."
-        )}
       />
 
       <ElasticScrollArea
@@ -969,10 +961,6 @@ export const AdvancedUnrealView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "Todas as flags do Unreal Automation Tool e UnrealBuildTool com prévia antes de executar.",
-          "Full Unreal Automation Tool and UnrealBuildTool flags with live command preview."
-        )}
       />
 
       <ElasticScrollArea

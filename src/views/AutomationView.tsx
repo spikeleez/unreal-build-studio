@@ -27,10 +27,6 @@ export const AutomationView: React.FC<{
           `${pending} na fila     ·     ${activeSchedules} agendamento(s) ativo(s)`,
           `${pending} queued     ·     ${activeSchedules} active schedule(s)`
         )}
-        subtitle={t(
-          "Enfileire vários projetos, agende builds noturnas e dispare builds a cada novo commit.",
-          "Queue several projects, schedule nightly builds, and trigger builds on every new commit."
-        )}
       />
       <ElasticScrollArea
         wrapperClassName="flex-1 min-h-0"

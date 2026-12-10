@@ -83,10 +83,6 @@ export const SteamView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "Configure o SDK, a conta de build e o destino da distribuição.",
-          "Configure Steamworks SDK, build account credentials, and upload target."
-        )}
       />
 
       <ElasticScrollArea
@@ -503,10 +499,6 @@ export const DepotsView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "Mapeie o conteúdo da distribuição para os depots do seu app.",
-          "Map package contents to your Steam app depots."
-        )}
       />
 
       <ElasticScrollArea
@@ -887,10 +879,6 @@ export const SteamGuardView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "A execução aguarda sua autenticação Steam Guard. Nenhum progresso será perdido.",
-          "Execution is waiting for your Steam Guard authentication. No build progress will be lost."
-        )}
       />
 
       <ElasticScrollArea

@@ -149,10 +149,6 @@ export const AppearanceView: React.FC<{
         rightMeta={`${t("COR GLOBAL", "GLOBAL ACCENT")}     ·     ${
           lang === "en" ? activeMeta.labelEn : activeMeta.label
         }`}
-        subtitle={t(
-          "O plano de fundo segue fielmente o tema escolhido e permanece neutro no Hub — cores vibrantes iluminam o app apenas durante builds, avisos e conclusão.",
-          "The background stays pure and faithful to your selected theme in the Hub — status colors illuminate the app strictly during active builds and brief completion."
-        )}
       />
 
       <ElasticScrollArea

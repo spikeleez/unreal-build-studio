@@ -50,10 +50,6 @@ export const ExportConfigView: React.FC<{
           "PROJECT   /   EXPORT CONFIGURATION"
         )}
         rightMeta={`${profile.name}     ·     ${t("JSON portátil", "Portable JSON")}`}
-        subtitle={t(
-          "Salve no repositório (unreal-build.config.json) para sincronizar o time pelo Git ou exporte um arquivo JSON portátil.",
-          "Save to the repository (unreal-build.config.json) to sync via Git or export a standalone portable JSON file."
-        )}
       />
 
       <ElasticScrollArea

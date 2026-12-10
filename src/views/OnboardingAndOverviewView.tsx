@@ -77,10 +77,6 @@ export const OnboardingView: React.FC<{
           "WORKSPACE   /   FIRST RUN"
         )}
         rightMeta={t("CONFIGURAÇÃO INICIAL", "INITIAL SETUP")}
-        subtitle={t(
-          "Configure seu ambiente uma vez. Troque de projeto sem recomeçar.",
-          "Configure your environment once. Switch projects without starting over."
-        )}
       />
 
       <ElasticScrollArea
@@ -350,10 +346,6 @@ export const OverviewView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "Um perfil configurado executa o pipeline completo sem abrir editores ou linhas de comando.",
-          "A configured profile runs the full pipeline without opening editors or command prompts."
-        )}
       />
 
       <ElasticScrollArea

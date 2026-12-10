@@ -158,10 +158,6 @@ export const NotificationsView: React.FC<{
             ? t("projeto no Hub", "project in Hub")
             : t("projetos no Hub", "projects in Hub")
         }`}
-        subtitle={t(
-          "Configure alertas sonoros globais no Windows e personalize canais do Discord, Slack ou endpoints HTTP por projeto.",
-          "Configure global Windows audio/banner alerts and per-project Discord, Slack or JSON webhook destinations."
-        )}
       />
 
       <ElasticScrollArea

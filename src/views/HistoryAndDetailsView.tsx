@@ -115,10 +115,6 @@ export const HistoryView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        subtitle={t(
-          "Filtre, compare e encontre a versão exata, o commit e os logs que precisa.",
-          "Filter, compare, and locate the exact version, commit, and logs you need."
-        )}
       />
 
       <ElasticScrollArea
@@ -369,17 +365,6 @@ export const BuildDetailsView: React.FC<{
           "Registro imutável",
           "Immutable record"
         )}`}
-        subtitle={
-          isLocalOnlySuccess
-            ? t(
-                "Pacote disponível localmente. Nenhuma ação foi executada na Steam.",
-                "Package ready locally. No Steam action was run."
-              )
-            : t(
-                "Artefatos, origem e distribuição reunidos em um registro permanente.",
-                "Artifacts, source, and distribution gathered in a permanent record."
-              )
-        }
       />
 
       <ElasticScrollArea
