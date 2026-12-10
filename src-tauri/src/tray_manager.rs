@@ -420,11 +420,7 @@ pub fn setup_tray_and_windows(app: &App) -> tauri::Result<()> {
                     api.prevent_close();
                     let cfg = storage::load_settings(&st.data_dir)
                         .unwrap_or_else(|_| storage::default_global_settings());
-                    let has_active_run = st
-                        .active_run
-                        .lock()
-                        .map(|g| g.is_some())
-                        .unwrap_or(false);
+                    let has_active_run = st.has_active_run();
 
                     match cfg.close_behavior {
                         CloseBehavior::Tray => {
@@ -808,11 +804,7 @@ pub fn exit_application(
             }
         }
     }
-    let has_active_run = state
-        .active_run
-        .lock()
-        .map(|g| g.is_some())
-        .unwrap_or(false);
+    let has_active_run = state.has_active_run();
     let should_apply_update = !cancel
         && !has_active_run
         && crate::app_updater::has_pending_update(&app)

@@ -113,7 +113,7 @@ fn load_settings_or_default(app: &AppHandle) -> crate::models::GlobalSettings {
 
 fn is_pipeline_running_now(app: &AppHandle) -> bool {
     app.try_state::<AppState>()
-        .and_then(|st| st.active_run.lock().ok().map(|g| g.is_some()))
+        .map(|st| st.has_active_run())
         .unwrap_or(false)
 }
 

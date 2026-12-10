@@ -17,6 +17,7 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 | Path | Purpose |
 | --- | --- |
 | `src-tauri/src/lib.rs` | App setup, `AppState`, most Tauri commands, `invoke_handler` registration. |
+| `src-tauri/src/services/` | Use-case layer shared by Tauri commands and future integrations (MCP): profiles, settings, history, previews, runs, environment cache. |
 | `src-tauri/src/models.rs` | Serde models shared with the frontend (`src/types/*.ts` must mirror them). |
 | `src-tauri/src/run_launcher.rs` | Single entry point to start a pipeline run. Never spawn `pipeline::execute_pipeline` elsewhere. |
 | `src-tauri/src/pipeline.rs` | Pipeline orchestration (git, version, Unreal, zip, Steam, hooks, notifications). |
@@ -54,7 +55,8 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 ## Rust (src-tauri)
 
 - Tauri commands return `Result<T, String>`. Error messages are user-facing and written in Portuguese, e.g. `"Erro salvando perfil: {e}"`.
-- Any command that does file, process or network I/O is `async` and moves the work into `tauri::async_runtime::spawn_blocking`, mapping the join error with `format!("Erro interno: {e}")`.
+- Tauri commands are thin adapters. Logic that another entry point could need (profiles, settings, history, previews, runs) lives in `services/` and is reached through `AppState` (`state.profiles()`, `state.settings()`, `state.history()`, `state.environment`).
+- Any command that does file, process or network I/O is `async` and moves the work off the async runtime with `services::run_blocking`, which maps the join error to `"Erro interno: {e}"`.
 - New commands must be registered in `invoke_handler` in `lib.rs` and get a typed wrapper in `src/api/`.
 - Models exchanged with the frontend use `#[serde(rename_all = "camelCase")]` (enums follow the existing casing of their neighbors) and `#[serde(default)]` for fields added later, so old JSON files keep loading.
 - Shared state lives in `tauri::State` structs behind a `Mutex`. Keep critical sections short, never hold a lock across I/O to the network or a child process, and persist snapshots taken under the same lock that produced them.

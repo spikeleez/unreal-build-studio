@@ -18,6 +18,7 @@ mod queue_dispatcher;
 mod repo_config;
 mod run_launcher;
 mod schedule_triggers;
+mod services;
 mod runner;
 mod single_instance;
 mod steam;
@@ -37,18 +38,20 @@ use models::{
     WebhookSecretStatus, WebhookTestResult,
 };
 use runner::ActiveRunControl;
+use services::{
+    run_blocking, EnvironmentCatalog, EnvironmentSnapshot, HistoryService, ProfileService,
+    SettingsService, SourceContext,
+};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Manager, State};
-use uuid::Uuid;
 
 pub(crate) struct AppState {
     pub(crate) data_dir: PathBuf,
     pub(crate) active_run: Mutex<Option<Arc<ActiveRunControl>>>,
-    cached_engines: tokio::sync::Mutex<Option<Vec<EngineInstallation>>>,
-    cached_ides: tokio::sync::Mutex<Option<Vec<IdeInstallation>>>,
+    pub(crate) environment: EnvironmentCatalog,
     pub(crate) allow_exit: std::sync::atomic::AtomicBool,
     pub(crate) tray_snapshot: Mutex<Option<serde_json::Value>>,
     pub(crate) active_prompt: Mutex<Option<tray_manager::TrayPromptPayload>>,
@@ -57,6 +60,25 @@ pub(crate) struct AppState {
 }
 
 impl AppState {
+    pub(crate) fn profiles(&self) -> ProfileService {
+        ProfileService::new(self.data_dir.clone())
+    }
+
+    pub(crate) fn settings(&self) -> SettingsService {
+        SettingsService::new(self.data_dir.clone())
+    }
+
+    pub(crate) fn history(&self) -> HistoryService {
+        HistoryService::new(self.data_dir.clone())
+    }
+
+    pub(crate) fn has_active_run(&self) -> bool {
+        self.active_run
+            .lock()
+            .map(|g| g.is_some())
+            .unwrap_or(false)
+    }
+
     pub(crate) fn start_single_instance_ipc(&self, app: &AppHandle) {
         if let Ok(mut guard) = self.instance_guard.lock() {
             if let Some(ref mut lock_guard) = *guard {
@@ -109,83 +131,23 @@ struct AppUpdateStatus {
     repo_url: String,
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct RescanResult {
-    engines: Vec<EngineInstallation>,
-    ides: Vec<IdeInstallation>,
-}
-
-async fn get_engines_cached(state: &AppState) -> Result<Vec<EngineInstallation>, String> {
-    {
-        let guard = state.cached_engines.lock().await;
-        if let Some(ref list) = *guard {
-            return Ok(list.clone());
-        }
+fn optional_pat(pat: &str) -> Option<&str> {
+    if pat.trim().is_empty() {
+        None
+    } else {
+        Some(pat)
     }
-    let data_dir = state.data_dir.clone();
-    let discovered = tauri::async_runtime::spawn_blocking(move || {
-        let settings = storage::load_settings(&data_dir)?;
-        Ok::<Vec<EngineInstallation>, String>(discovery::discover_unreal_engines(
-            &settings.custom_engines,
-        ))
-    })
-    .await
-    .map_err(|e| format!("Falha interna buscando engines: {e}"))??;
-
-    let mut guard = state.cached_engines.lock().await;
-    *guard = Some(discovered.clone());
-    Ok(discovered)
-}
-
-async fn get_ides_cached(state: &AppState) -> Result<Vec<IdeInstallation>, String> {
-    {
-        let guard = state.cached_ides.lock().await;
-        if let Some(ref list) = *guard {
-            return Ok(list.clone());
-        }
-    }
-    let data_dir = state.data_dir.clone();
-    let discovered = tauri::async_runtime::spawn_blocking(move || {
-        let settings = storage::load_settings(&data_dir)?;
-        Ok::<Vec<IdeInstallation>, String>(discovery::discover_ides(&settings.custom_ides))
-    })
-    .await
-    .map_err(|e| format!("Falha interna buscando IDEs: {e}"))??;
-
-    let mut guard = state.cached_ides.lock().await;
-    *guard = Some(discovered.clone());
-    Ok(discovered)
 }
 
 #[tauri::command]
 async fn get_global_settings(state: State<'_, AppState>) -> Result<GlobalSettings, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || storage::load_settings(&data_dir))
-        .await
-        .map_err(|e| format!("Erro interno: {e}"))?
+    let settings = state.settings();
+    run_blocking(move || settings.load()).await
 }
 
 #[tauri::command]
-async fn save_global_settings(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    settings: GlobalSettings,
-) -> Result<GlobalSettings, String> {
-    let data_dir = state.data_dir.clone();
-    let launch_on_startup = settings.launch_on_startup;
-    let saved = tauri::async_runtime::spawn_blocking(move || {
-        storage::save_settings(&data_dir, &settings)?;
-        tray_manager::apply_windows_autostart(launch_on_startup)?;
-        Ok::<GlobalSettings, String>(settings)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))??;
-
-    *state.cached_engines.lock().await = None;
-    *state.cached_ides.lock().await = None;
-    app_updater::on_settings_saved(&app, &saved);
-    Ok(saved)
+async fn save_global_settings(app: AppHandle, settings: GlobalSettings) -> Result<GlobalSettings, String> {
+    services::settings::save_and_apply(&app, settings).await
 }
 
 #[tauri::command]
@@ -193,9 +155,7 @@ async fn get_global_secrets_status(
     state: State<'_, AppState>,
 ) -> Result<GlobalSecretsStatus, String> {
     let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || vault::get_global_secrets_status(&data_dir))
-        .await
-        .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || vault::get_global_secrets_status(&data_dir)).await
 }
 
 #[tauri::command]
@@ -204,9 +164,7 @@ async fn set_github_pat(
     pat: String,
 ) -> Result<GlobalSecretsStatus, String> {
     let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || vault::set_github_pat(&data_dir, pat))
-        .await
-        .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || vault::set_github_pat(&data_dir, pat)).await
 }
 
 #[tauri::command]
@@ -215,11 +173,7 @@ async fn get_profile_secrets_status(
     profile_id: String,
 ) -> Result<ProfileSecretsStatus, String> {
     let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        vault::get_profile_secrets_status(&data_dir, &profile_id)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || vault::get_profile_secrets_status(&data_dir, &profile_id)).await
 }
 
 #[tauri::command]
@@ -229,11 +183,7 @@ async fn update_profile_secrets(
     input: ProfileSecretsInput,
 ) -> Result<ProfileSecretsStatus, String> {
     let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        vault::update_profile_secrets(&data_dir, &profile_id, input)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || vault::update_profile_secrets(&data_dir, &profile_id, input)).await
 }
 
 #[tauri::command]
@@ -243,11 +193,8 @@ async fn get_webhook_secrets_status(
     target_ids: Vec<String>,
 ) -> Result<Vec<WebhookSecretStatus>, String> {
     let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        vault::get_webhook_secrets_status(&data_dir, &profile_id, &target_ids)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || vault::get_webhook_secrets_status(&data_dir, &profile_id, &target_ids))
+        .await
 }
 
 #[tauri::command]
@@ -261,11 +208,7 @@ async fn set_webhook_url(
         notifications::validate_webhook_url(&url)?;
     }
     let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        vault::set_webhook_url(&data_dir, &profile_id, &target_id, &url)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || vault::set_webhook_url(&data_dir, &profile_id, &target_id, &url)).await
 }
 
 #[tauri::command]
@@ -275,12 +218,8 @@ async fn test_webhook(
     target_id: String,
 ) -> Result<WebhookTestResult, String> {
     let data_dir = state.data_dir.clone();
-    let settings = {
-        let dir = data_dir.clone();
-        tauri::async_runtime::spawn_blocking(move || storage::load_settings(&dir))
-            .await
-            .map_err(|e| format!("Erro interno: {e}"))??
-    };
+    let settings_service = state.settings();
+    let settings = run_blocking(move || settings_service.load()).await?;
     let notification = notifications::BuildNotification::test(
         &profile,
         &settings.author_display_name,
@@ -291,44 +230,34 @@ async fn test_webhook(
 
 #[tauri::command]
 async fn discover_engines(state: State<'_, AppState>) -> Result<Vec<EngineInstallation>, String> {
-    get_engines_cached(&state).await
+    state.environment.engines().await
 }
 
 #[tauri::command]
 async fn discover_ides(state: State<'_, AppState>) -> Result<Vec<IdeInstallation>, String> {
-    get_ides_cached(&state).await
+    state.environment.ides().await
 }
 
 #[tauri::command]
-async fn rescan_environment(state: State<'_, AppState>) -> Result<RescanResult, String> {
-    *state.cached_engines.lock().await = None;
-    *state.cached_ides.lock().await = None;
-    let engines = get_engines_cached(&state).await?;
-    let ides = get_ides_cached(&state).await?;
-    Ok(RescanResult { engines, ides })
+async fn rescan_environment(state: State<'_, AppState>) -> Result<EnvironmentSnapshot, String> {
+    state.environment.rescan().await
 }
 
 #[tauri::command]
 async fn inspect_project(uproject_path: String) -> Result<ProjectInspection, String> {
-    tauri::async_runtime::spawn_blocking(move || discovery::inspect_uproject(&uproject_path))
-        .await
-        .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || discovery::inspect_uproject(&uproject_path)).await
 }
 
 #[tauri::command]
 async fn inspect_hub_project_quick(uproject_path: String) -> Result<HubProjectQuickInfo, String> {
-    tauri::async_runtime::spawn_blocking(move || discovery::inspect_hub_project_quick(&uproject_path))
-        .await
-        .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || discovery::inspect_hub_project_quick(&uproject_path)).await
 }
 
 #[tauri::command]
 async fn inspect_project_repo_config(
     profile: BuildProfile,
 ) -> Result<ProjectRepoConfigStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || Ok(repo_config::inspect_repo_config_status(&profile)))
-        .await
-        .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || Ok(repo_config::inspect_repo_config_status(&profile))).await
 }
 
 #[tauri::command]
@@ -336,11 +265,8 @@ async fn save_project_repo_config(
     profile: BuildProfile,
     save_preset_for_config: bool,
 ) -> Result<ProjectRepoConfigStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        repo_config::save_profile_to_repo_config(&profile, save_preset_for_config)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || repo_config::save_profile_to_repo_config(&profile, save_preset_for_config))
+        .await
 }
 
 #[tauri::command]
@@ -350,36 +276,18 @@ async fn reset_project_to_repo_config(
     preset_name: Option<String>,
 ) -> Result<BuildProfile, String> {
     let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        repo_config::reset_profile_to_repo(&data_dir, profile, preset_name)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || repo_config::reset_profile_to_repo(&data_dir, profile, preset_name)).await
 }
 
 #[tauri::command]
 async fn inspect_steam_sdk(sdk_path: String) -> Result<SteamSdkInfo, String> {
-    tauri::async_runtime::spawn_blocking(move || discovery::inspect_steam_sdk(&sdk_path))
-        .await
-        .map_err(|e| format!("Erro interno: {e}"))
+    run_blocking(move || Ok(discovery::inspect_steam_sdk(&sdk_path))).await
 }
 
 #[tauri::command]
 async fn list_profiles(state: State<'_, AppState>) -> Result<Vec<BuildProfile>, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut profiles = storage::list_profiles(&data_dir)?;
-        if profiles.is_empty() {
-            let settings = storage::load_settings(&data_dir)?;
-            let default_profile =
-                storage::create_blank_profile("Perfil Padrão", &settings.default_builds_root);
-            let saved = storage::save_profile(&data_dir, default_profile)?;
-            profiles.push(saved);
-        }
-        Ok(profiles)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    let profiles = state.profiles();
+    run_blocking(move || profiles.list_or_seed()).await
 }
 
 #[tauri::command]
@@ -387,14 +295,8 @@ async fn create_profile(
     state: State<'_, AppState>,
     name: String,
 ) -> Result<BuildProfile, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let settings = storage::load_settings(&data_dir)?;
-        let profile = storage::create_blank_profile(&name, &settings.default_builds_root);
-        storage::save_profile(&data_dir, profile)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    let profiles = state.profiles();
+    run_blocking(move || profiles.create(&name)).await
 }
 
 #[tauri::command]
@@ -402,20 +304,8 @@ async fn save_profile(
     state: State<'_, AppState>,
     profile: BuildProfile,
 ) -> Result<BuildProfile, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let saved = storage::save_profile(&data_dir, profile)?;
-        let target_ids: Vec<String> = saved
-            .notification_config
-            .targets
-            .iter()
-            .map(|t| t.id.clone())
-            .collect();
-        let _ = vault::prune_webhook_urls(&data_dir, &saved.id, &target_ids);
-        Ok(saved)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    let profiles = state.profiles();
+    run_blocking(move || profiles.save(profile)).await
 }
 
 #[tauri::command]
@@ -424,29 +314,14 @@ async fn duplicate_profile(
     profile_id: String,
     new_name: String,
 ) -> Result<BuildProfile, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut original = storage::get_profile(&data_dir, &profile_id)?;
-        original.id = Uuid::new_v4().to_string();
-        original.name = new_name;
-        original.created_at = chrono::Utc::now().to_rfc3339();
-        original.updated_at = original.created_at.clone();
-        storage::save_profile(&data_dir, original)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    let profiles = state.profiles();
+    run_blocking(move || profiles.duplicate(&profile_id, new_name)).await
 }
 
 #[tauri::command]
 async fn delete_profile(state: State<'_, AppState>, profile_id: String) -> Result<(), String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        storage::delete_profile(&data_dir, &profile_id)?;
-        let _ = vault::delete_profile_secrets(&data_dir, &profile_id);
-        Ok(())
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    let profiles = state.profiles();
+    run_blocking(move || profiles.delete(&profile_id)).await
 }
 
 #[tauri::command]
@@ -454,15 +329,8 @@ async fn export_profile_json(
     state: State<'_, AppState>,
     profile_id: String,
 ) -> Result<String, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let profile = storage::get_profile(&data_dir, &profile_id)?;
-        let settings = storage::load_settings(&data_dir).ok();
-        let env = storage::build_export_envelope_signed(&profile, settings.as_ref());
-        serde_json::to_string_pretty(&env).map_err(|e| format!("Erro exportando JSON: {e}"))
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    let profiles = state.profiles();
+    run_blocking(move || profiles.export_json(&profile_id)).await
 }
 
 #[tauri::command]
@@ -470,47 +338,34 @@ async fn import_profile_json(
     state: State<'_, AppState>,
     raw_json: String,
 ) -> Result<BuildProfile, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let imported = storage::parse_imported_profile(&raw_json)?;
-        storage::save_profile(&data_dir, imported)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    let profiles = state.profiles();
+    run_blocking(move || profiles.import_json(&raw_json)).await
 }
 
 #[tauri::command]
 async fn write_text_file(path: String, content: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    run_blocking(move || {
         fs::write(&path, content).map_err(|e| format!("Erro gravando arquivo {path}: {e}"))
     })
     .await
-    .map_err(|e| format!("Erro interno: {e}"))?
 }
 
 #[tauri::command]
 async fn read_text_file(path: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    run_blocking(move || {
         fs::read_to_string(&path).map_err(|e| format!("Erro lendo arquivo {path}: {e}"))
     })
     .await
-    .map_err(|e| format!("Erro interno: {e}"))?
 }
 
 #[tauri::command]
 async fn git_inspect_repo(project_dir: String) -> Result<GitRepoStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || git_ops::inspect_git_repo(Path::new(&project_dir)))
-        .await
-        .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || git_ops::inspect_git_repo(Path::new(&project_dir))).await
 }
 
 #[tauri::command]
 async fn git_list_branches_fast(project_dir: String) -> Result<GitBranchesSnapshot, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        git_ops::inspect_git_branches_fast(Path::new(&project_dir))
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || git_ops::inspect_git_branches_fast(Path::new(&project_dir))).await
 }
 
 #[tauri::command]
@@ -519,43 +374,28 @@ async fn git_sync_remote_head(
     repo_dir: String,
 ) -> Result<GitRepoStatus, String> {
     let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    run_blocking(move || {
         let pat = vault::get_github_pat(&data_dir).unwrap_or_default();
-        let pat_opt = if pat.trim().is_empty() {
-            None
-        } else {
-            Some(pat.as_str())
-        };
-        let (_, status) = git_ops::sync_remote_head_and_inspect(Path::new(&repo_dir), pat_opt)?;
+        let (_, status) =
+            git_ops::sync_remote_head_and_inspect(Path::new(&repo_dir), optional_pat(&pat))?;
         Ok(status)
     })
     .await
-    .map_err(|e| format!("Erro interno: {e}"))?
 }
 
 #[tauri::command]
 async fn git_fetch(state: State<'_, AppState>, repo_dir: String) -> Result<String, String> {
     let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    run_blocking(move || {
         let pat = vault::get_github_pat(&data_dir).unwrap_or_default();
-        let pat_opt = if pat.trim().is_empty() {
-            None
-        } else {
-            Some(pat.as_str())
-        };
-        git_ops::fetch_remote(Path::new(&repo_dir), pat_opt)
+        git_ops::fetch_remote(Path::new(&repo_dir), optional_pat(&pat))
     })
     .await
-    .map_err(|e| format!("Erro interno: {e}"))?
 }
 
 #[tauri::command]
 async fn git_checkout_branch(repo_dir: String, branch: String) -> Result<GitRepoStatus, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        git_ops::checkout_branch(Path::new(&repo_dir), &branch)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || git_ops::checkout_branch(Path::new(&repo_dir), &branch)).await
 }
 
 #[tauri::command]
@@ -564,11 +404,7 @@ async fn git_list_commits(
     branch_or_ref: String,
     limit: usize,
 ) -> Result<Vec<GitCommitInfo>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        git_ops::list_commits(Path::new(&repo_dir), &branch_or_ref, limit)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || git_ops::list_commits(Path::new(&repo_dir), &branch_or_ref, limit)).await
 }
 
 #[tauri::command]
@@ -577,37 +413,8 @@ async fn github_fetch_summary(
     owner_repo: String,
 ) -> Result<GitHubRepoSummary, String> {
     let data_dir = state.data_dir.clone();
-    let pat = tauri::async_runtime::spawn_blocking(move || {
-        vault::get_github_pat(&data_dir).unwrap_or_default()
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?;
-    let pat_opt = if pat.trim().is_empty() {
-        None
-    } else {
-        Some(pat.as_str())
-    };
-    git_ops::fetch_github_summary(&owner_repo, pat_opt).await
-}
-
-fn build_output_layout(
-    profile: &BuildProfile,
-    project_name: &str,
-    branch: &str,
-    short_commit: &str,
-) -> output_mgr::ResolvedOutputLayout {
-    let version = versioning::format_version(&profile.version_config);
-    let ctx = output_mgr::OutputRenderContext {
-        project_name,
-        config_name: profile.unreal_config.configuration.as_str(),
-        platform: &profile.unreal_config.platform,
-        version: &version,
-        build_number: profile.version_config.build_number,
-        branch,
-        short_commit,
-        config_variant: profile.unreal_config.selected_config_variant(),
-    };
-    output_mgr::resolve_output_layout(&profile.output_config, &ctx)
+    let pat = run_blocking(move || Ok(vault::get_github_pat(&data_dir).unwrap_or_default())).await?;
+    git_ops::fetch_github_summary(&owner_repo, optional_pat(&pat)).await
 }
 
 #[tauri::command]
@@ -617,11 +424,12 @@ async fn preview_output_paths(
     branch: String,
     short_commit: String,
 ) -> Result<(String, String), String> {
-    let layout = build_output_layout(&profile, &project_name, &branch, &short_commit);
-    Ok((
-        layout.output_dir.to_string_lossy().to_string(),
-        layout.zip_path.to_string_lossy().to_string(),
-    ))
+    let source = SourceContext {
+        project_name: &project_name,
+        branch: &branch,
+        short_commit: &short_commit,
+    };
+    Ok(services::previews::output_paths(&profile, source))
 }
 
 #[tauri::command]
@@ -631,15 +439,12 @@ async fn preview_output_layout(
     branch: String,
     short_commit: String,
 ) -> Result<OutputLayoutPreview, String> {
-    let layout = build_output_layout(&profile, &project_name, &branch, &short_commit);
-    Ok(OutputLayoutPreview {
-        root_dir: layout.root_dir.to_string_lossy().to_string(),
-        group_dir: layout
-            .group_dir
-            .map(|p| p.to_string_lossy().to_string()),
-        output_dir: layout.output_dir.to_string_lossy().to_string(),
-        zip_path: layout.zip_path.to_string_lossy().to_string(),
-    })
+    let source = SourceContext {
+        project_name: &project_name,
+        branch: &branch,
+        short_commit: &short_commit,
+    };
+    Ok(services::previews::output_layout_preview(&profile, source))
 }
 
 #[tauri::command]
@@ -651,36 +456,13 @@ async fn preview_unreal_command(
     branch: String,
     short_commit: String,
 ) -> Result<String, String> {
-    let engines = get_engines_cached(&state).await?;
-    let engine = unreal::resolve_engine_for_project(
-        &engines,
-        profile.engine_id_override.as_deref(),
-        &project_association,
-    )
-    .ok_or_else(|| "Nenhuma Unreal Engine instalada encontrada.".to_string())?;
-    let layout = build_output_layout(&profile, &project_name, &branch, &short_commit);
-    let out_dir = layout.output_dir;
-    let client_cmd = unreal::build_uat_command_string(
-        Path::new(&engine.install_dir),
-        Path::new(&profile.uproject_path),
-        &profile.unreal_config,
-        &out_dir,
-        false,
-    );
-    if profile.unreal_config.build_server_also {
-        let server_cmd = unreal::build_uat_command_string(
-            Path::new(&engine.install_dir),
-            Path::new(&profile.uproject_path),
-            &profile.unreal_config,
-            &out_dir,
-            true,
-        );
-        Ok(format!(
-            "// Client/Game:\n{client_cmd}\n\n// Dedicated Server:\n{server_cmd}"
-        ))
-    } else {
-        Ok(client_cmd)
-    }
+    let engines = state.environment.engines().await?;
+    let source = SourceContext {
+        project_name: &project_name,
+        branch: &branch,
+        short_commit: &short_commit,
+    };
+    services::previews::unreal_command(&engines, &profile, &project_association, source)
 }
 
 #[tauri::command]
@@ -691,35 +473,17 @@ async fn preview_steam_vdf(
     branch: String,
     short_commit: String,
 ) -> Result<VdfPreview, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let settings = storage::load_settings(&data_dir)?;
-        let sdk_path = if !profile.steam_config.steam_sdk_path_override.trim().is_empty() {
-            &profile.steam_config.steam_sdk_path_override
-        } else {
-            &settings.default_steam_sdk_path
+    let settings_service = state.settings();
+    run_blocking(move || {
+        let settings = settings_service.load()?;
+        let source = SourceContext {
+            project_name: &project_name,
+            branch: &branch,
+            short_commit: &short_commit,
         };
-        let sdk = discovery::inspect_steam_sdk(sdk_path);
-        let out_dir = build_output_layout(&profile, &project_name, &branch, &short_commit).output_dir;
-        let desc = versioning::format_steam_description(
-            &profile.version_config,
-            &project_name,
-            &branch,
-            &short_commit,
-            profile.unreal_config.configuration.as_str(),
-        );
-        Ok(steam::generate_vdf_preview(
-            &profile.steam_config,
-            if sdk.valid { Some(&sdk) } else { None },
-            &profile.id,
-            &desc,
-            Some(&out_dir),
-            &profile.unreal_config.platform,
-            &profile.unreal_config.server_platform,
-        ))
+        Ok(services::previews::steam_vdf(&settings, &profile, source))
     })
     .await
-    .map_err(|e| format!("Erro interno: {e}"))?
 }
 
 #[tauri::command]
@@ -728,8 +492,8 @@ async fn open_in_unreal_editor(
     uproject_path: String,
     engine_id_override: Option<String>,
 ) -> Result<(), String> {
-    let engines = get_engines_cached(&state).await?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let engines = state.environment.engines().await?;
+    run_blocking(move || {
         let inspection = discovery::inspect_uproject(&uproject_path)?;
         let engine = unreal::resolve_engine_for_project(
             &engines,
@@ -740,7 +504,6 @@ async fn open_in_unreal_editor(
         unreal::launch_unreal_editor(Path::new(&engine.install_dir), Path::new(&uproject_path))
     })
     .await
-    .map_err(|e| format!("Erro interno: {e}"))?
 }
 
 #[tauri::command]
@@ -749,8 +512,8 @@ async fn open_in_ide(
     uproject_path: String,
     ide_id: String,
 ) -> Result<(), String> {
-    let ides = get_ides_cached(&state).await?;
-    tauri::async_runtime::spawn_blocking(move || {
+    let ides = state.environment.ides().await?;
+    run_blocking(move || {
         let ide = ides
             .iter()
             .find(|i| i.id == ide_id)
@@ -759,12 +522,11 @@ async fn open_in_ide(
         unreal::launch_ide_for_project(ide, &inspection)
     })
     .await
-    .map_err(|e| format!("Erro interno: {e}"))?
 }
 
 #[tauri::command]
 async fn open_folder_in_explorer(path: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    run_blocking(move || {
         let p = Path::new(&path);
         if !p.exists() {
             return Err(format!("Caminho não existe: {path}"));
@@ -776,14 +538,11 @@ async fn open_folder_in_explorer(path: String) -> Result<(), String> {
         Ok(())
     })
     .await
-    .map_err(|e| format!("Erro interno: {e}"))?
 }
 
 #[tauri::command]
 async fn open_git_bash(path: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || git_ops::launch_git_bash(Path::new(&path)))
-        .await
-        .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || git_ops::launch_git_bash(Path::new(&path))).await
 }
 
 #[tauri::command]
@@ -791,14 +550,13 @@ async fn sync_version_ini_now(
     uproject_path: String,
     version_str: String,
 ) -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(move || {
+    run_blocking(move || {
         let project_dir = Path::new(&uproject_path)
             .parent()
             .ok_or_else(|| "Caminho de projeto inválido".to_string())?;
         versioning::update_default_game_ini_version(project_dir, &version_str)
     })
     .await
-    .map_err(|e| format!("Erro interno: {e}"))?
 }
 
 #[tauri::command]
@@ -808,66 +566,37 @@ async fn start_pipeline(
     mode: PipelineActionMode,
     existing_output_override: Option<String>,
 ) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        run_launcher::launch_pipeline(
-            &app,
-            run_launcher::PipelineLaunchRequest {
-                profile,
-                mode,
-                existing_output_override,
-                trigger: models::BuildTrigger::manual(),
-                persist_profile: true,
-                run_id: None,
-            },
-        )
-        .map_err(run_launcher::LaunchError::into_message)
-    })
+    services::runs::start(
+        app,
+        services::runs::RunRequest {
+            profile,
+            mode,
+            existing_output_override,
+            trigger: models::BuildTrigger::manual(),
+        },
+    )
     .await
-    .map_err(|e| format!("Erro interno: {e}"))?
 }
 
 #[tauri::command]
 fn cancel_pipeline(state: State<AppState>) -> Result<(), String> {
-    let guard = state
-        .active_run
-        .lock()
-        .map_err(|_| "Erro de sincronização".to_string())?;
-    if let Some(ctrl) = guard.as_ref() {
-        ctrl.cancel();
-        Ok(())
-    } else {
-        Err("Nenhuma pipeline rodando no momento.".to_string())
-    }
+    services::runs::cancel(&state)
 }
 
 #[tauri::command]
 fn send_steam_guard_input(state: State<AppState>, code: String) -> Result<(), String> {
-    let guard = state
-        .active_run
-        .lock()
-        .map_err(|_| "Erro de sincronização".to_string())?;
-    if let Some(ctrl) = guard.as_ref() {
-        ctrl.send_pty_input(&code)
-    } else {
-        Err("Nenhum processo SteamCMD ativo.".to_string())
-    }
+    services::runs::send_steam_guard_input(&state, &code)
 }
 
 #[tauri::command]
 fn is_pipeline_running(state: State<AppState>) -> bool {
-    state
-        .active_run
-        .lock()
-        .map(|g| g.is_some())
-        .unwrap_or(false)
+    state.has_active_run()
 }
 
 #[tauri::command]
 async fn list_build_history(state: State<'_, AppState>) -> Result<Vec<BuildHistoryEntry>, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || storage::load_history(&data_dir))
-        .await
-        .map_err(|e| format!("Erro interno: {e}"))?
+    let history = state.history();
+    run_blocking(move || history.list()).await
 }
 
 #[tauri::command]
@@ -875,18 +604,14 @@ async fn delete_history_entry(
     state: State<'_, AppState>,
     id: String,
 ) -> Result<Vec<BuildHistoryEntry>, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || storage::delete_history_entry(&data_dir, &id))
-        .await
-        .map_err(|e| format!("Erro interno: {e}"))?
+    let history = state.history();
+    run_blocking(move || history.delete_entry(&id)).await
 }
 
 #[tauri::command]
 async fn clear_build_history(state: State<'_, AppState>) -> Result<(), String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || storage::clear_history(&data_dir))
-        .await
-        .map_err(|e| format!("Erro interno: {e}"))?
+    let history = state.history();
+    run_blocking(move || history.clear()).await
 }
 
 #[tauri::command]
@@ -895,12 +620,8 @@ async fn toggle_pin_history_entry(
     id: String,
     pinned: bool,
 ) -> Result<Vec<BuildHistoryEntry>, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        storage::toggle_pin_history_entry(&data_dir, &id, pinned)
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    let history = state.history();
+    run_blocking(move || history.set_pinned(&id, pinned)).await
 }
 
 #[tauri::command]
@@ -908,13 +629,8 @@ async fn get_disk_volume_info(
     state: State<'_, AppState>,
     root_path: String,
 ) -> Result<DiskVolumeInfo, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let history = storage::load_history(&data_dir).unwrap_or_default();
-        Ok(output_mgr::collect_disk_volume_info(&root_path, &history))
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    let history = state.history();
+    run_blocking(move || Ok(history.disk_volume_info(&root_path))).await
 }
 
 #[tauri::command]
@@ -922,31 +638,13 @@ async fn delete_build_artifacts(
     state: State<'_, AppState>,
     ids: Vec<String>,
 ) -> Result<ArtifactCleanupResult, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut stop_roots: Vec<PathBuf> = storage::list_profiles(&data_dir)
-            .unwrap_or_default()
-            .into_iter()
-            .map(|p| output_mgr::resolve_root_dir(&p.output_config.output_root_dir))
-            .collect();
-        if let Ok(settings) = storage::load_settings(&data_dir) {
-            stop_roots.push(output_mgr::resolve_root_dir(&settings.default_builds_root));
-        }
-        storage::modify_history(&data_dir, |history| {
-            output_mgr::delete_artifacts_for_entries(history, &ids, &stop_roots)
-        })
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    let history = state.history();
+    run_blocking(move || history.delete_artifacts(&ids)).await
 }
 
 #[tauri::command]
 async fn read_build_log_file(log_path: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        fs::read_to_string(&log_path).map_err(|e| format!("Não foi possível abrir log: {e}"))
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || services::history::read_log_file(&log_path)).await
 }
 
 #[tauri::command]
@@ -956,31 +654,12 @@ async fn run_preflight_check(
     mode: PipelineActionMode,
     existing_output_override: Option<String>,
 ) -> Result<PreflightReport, String> {
-    let data_dir = state.data_dir.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let settings = storage::load_settings(&data_dir)?;
-        let secrets = vault::get_profile_secrets(&data_dir, &profile.id).unwrap_or_default();
-        Ok(preflight::run_preflight(&preflight::PreflightInput {
-            profile: &profile,
-            settings: &settings,
-            mode: &mode,
-            secrets: &secrets,
-            existing_output_override: existing_output_override.as_deref(),
-        }))
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    services::runs::preflight(state.data_dir.clone(), profile, mode, existing_output_override).await
 }
 
 #[tauri::command]
 async fn summarize_build_log(log_path: String) -> Result<BuildLogSummary, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let content = fs::read_to_string(&log_path)
-            .map_err(|e| format!("Não foi possível abrir log: {e}"))?;
-        Ok(log_summary::summarize_log(&content))
-    })
-    .await
-    .map_err(|e| format!("Erro interno: {e}"))?
+    run_blocking(move || services::history::summarize_log_file(&log_path)).await
 }
 
 #[tauri::command]
@@ -1002,10 +681,9 @@ pub fn run() {
 
     let data_dir = storage::get_data_dir();
     let state = AppState {
+        environment: EnvironmentCatalog::new(data_dir.clone()),
         data_dir,
         active_run: Mutex::new(None),
-        cached_engines: tokio::sync::Mutex::new(None),
-        cached_ides: tokio::sync::Mutex::new(None),
         allow_exit: std::sync::atomic::AtomicBool::new(false),
         tray_snapshot: Mutex::new(None),
         active_prompt: Mutex::new(None),
@@ -1157,6 +835,7 @@ mod tests {
     use super::*;
     use crate::models::{MapSelectionMode, ProfileSecretsInput};
     use std::path::PathBuf;
+    use uuid::Uuid;
 
     fn temp_dir(name: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!("unrealsteam_test_{}_{}", name, Uuid::new_v4()));
