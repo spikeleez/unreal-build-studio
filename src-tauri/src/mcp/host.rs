@@ -2,7 +2,7 @@ use super::approval::ApprovalBroker;
 use super::audit::AuditLog;
 use super::registry::ToolRegistry;
 use super::run_monitor::RunMonitor;
-use super::{tools, transport_pipe, BRIDGE_FLAG};
+use super::{tools, transport_pipe};
 use crate::models::GlobalSettings;
 use serde::Serialize;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -91,16 +91,14 @@ impl McpHost {
     }
 
     pub(crate) fn status(&self) -> McpStatus {
-        let launch_command = std::env::current_exe()
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_default();
+        let launch = super::bridge_launch();
         McpStatus {
             enabled: self.is_enabled(),
             listening: self.listening.load(Ordering::SeqCst),
             active_sessions: self.active_sessions.load(Ordering::SeqCst),
             pipe_name: self.pipe_name.clone(),
-            launch_command,
-            launch_args: vec![BRIDGE_FLAG.to_string()],
+            launch_command: launch.command,
+            launch_args: launch.args,
             audit_log_path: self.audit.path().to_string_lossy().to_string(),
             tool_count: self.registry.tools().len(),
         }
