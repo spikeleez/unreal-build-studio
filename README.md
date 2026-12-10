@@ -37,6 +37,10 @@ Desktop App nativo em **Tauri 2.0 (Rust + React + TypeScript + Tailwind CSS)** p
   - Interface completa em **Português (BR)** e **Inglês** (incluindo janelas principais, notificações e bandeja do Windows), configurável em *Configurações → Idioma e preferências*.
   - Alternância rápida entre modo **Claro** e **Escuro** diretamente na barra lateral de navegação.
 
+## Integração com IA (MCP)
+
+O app tem um servidor MCP para Claude, Codex, Cursor, Gemini, VS Code e outros clientes. Ligue em **Configurações > MCP**. O guia de uso está em [docs/mcp/USO-MCP.md](docs/mcp/USO-MCP.md).
+
 ## Instalação e Build
 
 - **Usuários finais (Windows)**: baixe o instalador `Unreal Build Studio_<versão>_x64-setup.exe` diretamente na página de [Releases](https://github.com/spikeleez/unreal-build-studio/releases).
