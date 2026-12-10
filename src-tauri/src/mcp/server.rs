@@ -26,6 +26,7 @@ outputs_preview_layout to see where builds land (outputs_list_presets/outputs_ap
 profiles_patch edits a profile with a JSON Merge Patch (send expectedUpdatedAt from profiles_get); every change can be rolled back with profiles_undo_last_change. \
 pipeline_start returns a runId right away; follow it with pipeline_wait (sends progress notifications when you pass a progressToken) or pipeline_status. \
 queue_* manages the build queue and schedules_* the automatic schedules. \
+variants_create/variants_set_entry/variants_remove_entry write Config Variants (only inside the project's Build/Variants) and variants_select picks the one a profile applies. \
 storage_targets_* registers other disks and Dropbox/Google Drive/OneDrive folders that profiles copy builds to (outputConfig.storageTargetIds); copying to a cloud folder counts as publishing. \
 Starting builds, uploads to Steam, schedules, deleting profiles and changing global settings wait for the user to approve in the app window; if they deny or do not answer, report it and do not retry in a loop. \
 Secrets (Steam password, GitHub PAT, webhook URLs) are never exposed.";
