@@ -1,10 +1,13 @@
 use super::transport_pipe;
+use crate::storage;
 use std::time::Duration;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(45);
 const RETRY_DELAY: Duration = Duration::from_millis(250);
 const EXIT_OK: i32 = 0;
 const EXIT_FAILED: i32 = 1;
+const DISABLED_MESSAGE: &str =
+    "o servidor MCP está desativado. Ative em Configurações > MCP no Unreal Build Studio.";
 
 /// Entry point of `--mcp`: relays the MCP client's stdio to the running app over the
 /// per-user named pipe, starting the app in the tray when it is not running yet.
@@ -68,6 +71,7 @@ async fn connect_or_launch(
             Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 if !launched {
+                    ensure_enabled_in_settings()?;
                     launch_app_in_tray()?;
                     launched = true;
                 }
@@ -84,10 +88,42 @@ async fn connect_or_launch(
     }
 }
 
+/// Starting the app only to have it refuse every request would leave a tray icon behind
+/// and make the client wait for the connect timeout, so a disabled server fails right away.
+fn ensure_enabled_in_settings() -> Result<(), String> {
+    match storage::load_settings(&storage::get_data_dir()) {
+        Ok(settings) if !settings.mcp.enabled => Err(DISABLED_MESSAGE.to_string()),
+        _ => Ok(()),
+    }
+}
+
+/// The client's stdio pipes must not leak into the long-lived app: while the app holds
+/// them the client never sees this bridge exit.
+#[cfg(windows)]
+fn stop_stdio_inheritance() {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+
+    let handles = [
+        std::io::stdin().as_raw_handle(),
+        std::io::stdout().as_raw_handle(),
+        std::io::stderr().as_raw_handle(),
+    ];
+    for handle in handles {
+        if !handle.is_null() {
+            // SAFETY: the handles belong to this process for its whole lifetime.
+            unsafe {
+                SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+    }
+}
+
 #[cfg(windows)]
 fn launch_app_in_tray() -> Result<(), String> {
     use std::process::{Command, Stdio};
 
+    stop_stdio_inheritance();
     let exe = std::env::current_exe().map_err(|e| format!("caminho do app inválido: {e}"))?;
     Command::new(exe)
         .arg("--tray")
