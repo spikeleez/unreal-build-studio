@@ -1288,18 +1288,34 @@ const HubToolIconButton: React.FC<{
   dimmed?: boolean;
   onClick: () => void;
   children: React.ReactNode;
-}> = ({ title, dimmed = false, onClick, children }) => (
-  <button
-    type="button"
-    title={title}
-    onClick={onClick}
-    className={`h-[32px] w-[32px] rounded-full border border-[var(--divider)] bg-[var(--fill-secondary)] hover:bg-[var(--fill-hover)] text-[var(--label-primary)] flex items-center justify-center cursor-pointer transition-all hover:scale-[1.06] active:scale-[0.95] ${
-      dimmed ? "opacity-40" : ""
-    }`}
-  >
-    {children}
-  </button>
-);
+}> = ({ title, dimmed = false, onClick, children }) => {
+  const motionTokens = useMotionTokens();
+
+  // Only the glyph scales: a CSS scale transition on the bordered circle is rasterized
+  // once by the compositor, which blurs and clips it under fractional webview zoom.
+  return (
+    <motion.button
+      type="button"
+      title={title}
+      onClick={onClick}
+      initial="rest"
+      animate="rest"
+      whileHover="hover"
+      whileTap="tap"
+      className={`h-[32px] w-[32px] rounded-full border border-[var(--divider)] bg-[var(--fill-secondary)] hover:bg-[var(--fill-hover)] text-[var(--label-primary)] flex items-center justify-center cursor-pointer transition-colors duration-200 ${
+        dimmed ? "opacity-40" : ""
+      }`}
+    >
+      <motion.span
+        variants={motionTokens.press.variants}
+        transition={motionTokens.press.transition}
+        className="flex items-center justify-center"
+      >
+        {children}
+      </motion.span>
+    </motion.button>
+  );
+};
 
 const EngineContextMenu: React.FC<{
   canMoveUp: boolean;
