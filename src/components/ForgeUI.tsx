@@ -658,36 +658,8 @@ export const ForgeSidebar: React.FC<{
         isCompact ? "w-[74px] px-[12px]" : "w-[244px] px-[16px]"
       } h-full shrink-0 bg-[var(--fill-tertiary)] border-r border-[var(--divider)] flex flex-col gap-[10px] pt-[16px] pb-[14px] transition-[width,padding] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`}
     >
-      {/* Top Row: Brand Header + Collapse/Expand Toggle */}
-      <div
-        className={`flex items-center ${
-          isCompact ? "justify-center" : "justify-between gap-[8px]"
-        }`}
-      >
-        {!isCompact && (
-          <button
-            type="button"
-            onClick={() => onNavigate("overview")}
-            className="flex items-center gap-[10px] min-w-0 flex-1 py-[3px] px-[4px] -ml-[4px] rounded-[12px] hover:bg-[var(--fill-tertiary)] transition-colors cursor-pointer text-left"
-            title={t("Ir para Visão geral (Hub)", "Go to Overview (Hub)")}
-          >
-            <img
-              src={windowIconUrl}
-              alt=""
-              className="w-[28px] h-[28px] rounded-[8px] object-contain shrink-0 pointer-events-none"
-              draggable={false}
-            />
-            <span className="flex flex-col min-w-0">
-              <span className="text-[13px] leading-[16px] font-bold text-[var(--label-primary)] truncate">
-                Build Studio
-              </span>
-              <span className="text-[9.5px] leading-[12px] font-semibold tracking-[0.06em] text-[var(--profile-ink)] uppercase truncate">
-                BUILD. SHIP. REPEAT.
-              </span>
-            </span>
-          </button>
-        )}
-
+      {/* Top Row: Collapse/Expand Toggle */}
+      <div className={`flex items-center ${isCompact ? "justify-center" : "justify-end"}`}>
         <button
           type="button"
           onClick={onToggleSidebarMode}
