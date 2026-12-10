@@ -233,6 +233,7 @@ async fn describe_delete(ctx: &ToolContext, args: ToolArgs) -> Result<ApprovalDr
             format!("Projeto: {}", profile.uproject_path),
             format!("Plataforma: {} · {}", profile.unreal_config.platform, profile.unreal_config.configuration.as_str()),
         ],
+        grant: None,
     })
 }
 

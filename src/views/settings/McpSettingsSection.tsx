@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Copy, RefreshCw } from "lucide-react";
+import { Check, Copy, RefreshCw, X } from "lucide-react";
 import {
   ForgeButton,
   ForgeCallout,
@@ -21,12 +21,19 @@ const COPY_FEEDBACK_MS = 1800;
 const CODE_BLOCK_CLASS =
   "max-h-[220px] overflow-auto rounded-[8px] bg-[var(--surface-code)] border border-[var(--divider)] p-[14px] font-mono-code text-[11px] leading-[15px] text-[var(--profile-ink)] whitespace-pre-wrap break-all m-0";
 
+export interface McpTrustedProfile {
+  id: string;
+  name: string | null;
+}
+
 export const McpSettingsSection: React.FC<{
   enabled: boolean;
   onToggle: (enabled: boolean) => void;
+  trustedRunProfiles: McpTrustedProfile[];
+  onRevokeRunTrust: (profileId: string) => void;
   showServerCard: boolean;
   showClientsCard: boolean;
-}> = ({ enabled, onToggle, showServerCard, showClientsCard }) => {
+}> = ({ enabled, onToggle, trustedRunProfiles, onRevokeRunTrust, showServerCard, showClientsCard }) => {
   const { lang, t } = useI18n();
   const [status, setStatus] = useState<McpStatus | null>(null);
   const [audit, setAudit] = useState<McpAuditEntry[]>([]);
@@ -120,8 +127,8 @@ export const McpSettingsSection: React.FC<{
 
             <ForgeCallout tone="accent">
               {t(
-                "O modelo pode ler tudo e editar perfis (cada edição pode ser desfeita). Apagar perfis e mudar configurações globais pedem sua aprovação aqui no app. Senhas, tokens e URLs de webhook nunca são enviados.",
-                "The model can read everything and edit profiles (every edit can be undone). Deleting profiles and changing global settings ask for your approval here in the app. Passwords, tokens and webhook URLs are never sent."
+                "O modelo pode ler tudo e editar perfis (cada edição pode ser desfeita). Rodar builds, enviar para a Steam, criar agendamentos, apagar perfis e mudar configurações globais pedem sua aprovação aqui no app. Senhas, tokens e URLs de webhook nunca são enviados.",
+                "The model can read everything and edit profiles (every edit can be undone). Running builds, Steam uploads, creating schedules, deleting profiles and changing global settings ask for your approval here in the app. Passwords, tokens and webhook URLs are never sent."
               )}
             </ForgeCallout>
           </ForgeCard>
@@ -164,6 +171,41 @@ export const McpSettingsSection: React.FC<{
           </ForgeCard>
         )}
       </div>
+
+      {showServerCard && (
+        <ForgeCard className="flex flex-col gap-[12px]">
+          <div className="flex flex-col gap-[3px]">
+            <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+              {t("Builds locais sem confirmação", "Local builds without confirmation")}
+            </h3>
+            <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0">
+              {t(
+                "Perfis marcados com \"Sempre permitir\" na janela de aprovação. Uploads para a Steam continuam pedindo confirmação.",
+                "Profiles marked \"Always allow\" in the approval dialog. Steam uploads still ask for confirmation."
+              )}
+            </p>
+          </div>
+          {trustedRunProfiles.length === 0 ? (
+            <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0">
+              {t("Todas as builds pedem confirmação.", "Every build asks for confirmation.")}
+            </p>
+          ) : (
+            <div className="flex flex-col gap-[6px]">
+              {trustedRunProfiles.map((trusted) => (
+                <div key={trusted.id} className="flex items-center justify-between gap-[12px] text-[12px] leading-[16px]">
+                  <span className="text-[var(--label-primary)] truncate">
+                    {trusted.name ?? t("Perfil removido", "Removed profile")}
+                  </span>
+                  <ForgeButton size="sm" variant="ghost" onClick={() => onRevokeRunTrust(trusted.id)}>
+                    <X className="w-[13px] h-[13px]" />
+                    {t("Revogar", "Revoke")}
+                  </ForgeButton>
+                </div>
+              ))}
+            </div>
+          )}
+        </ForgeCard>
+      )}
 
       {showServerCard && (
         <ForgeCard className="flex flex-col gap-[12px]">

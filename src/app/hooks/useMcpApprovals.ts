@@ -6,7 +6,7 @@ import type { McpApprovalRequest, McpApprovalResolvedEvent } from "../../types/m
 export interface McpApprovalsState {
   current: McpApprovalRequest | null;
   pendingCount: number;
-  respond: (approved: boolean) => Promise<void>;
+  respond: (approved: boolean, remember: boolean) => Promise<void>;
 }
 
 export function useMcpApprovals(): McpApprovalsState {
@@ -24,10 +24,10 @@ export function useMcpApprovals(): McpApprovalsState {
   const current = queue[0] ?? null;
 
   const respond = useCallback(
-    async (approved: boolean) => {
+    async (approved: boolean, remember: boolean) => {
       if (!current) return;
       drop(current.id);
-      await mcpApi.resolveApproval(current.id, approved).catch(() => false);
+      await mcpApi.resolveApproval(current.id, approved, remember).catch(() => false);
     },
     [current, drop]
   );

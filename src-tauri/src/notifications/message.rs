@@ -170,6 +170,7 @@ impl BuildNotification {
             BuildTriggerKind::Queue => self.tr("Fila", "Queue"),
             BuildTriggerKind::Schedule => self.tr("Agendamento", "Schedule"),
             BuildTriggerKind::GitCommit => self.tr("Novo commit", "New commit"),
+            BuildTriggerKind::Mcp => self.tr("MCP", "MCP"),
         };
         match non_empty(&self.trigger.label) {
             Some(label) => Some(format!("{kind} · {label}")),

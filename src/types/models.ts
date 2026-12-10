@@ -650,6 +650,7 @@ export interface GlobalSettings {
 
 export interface McpSettings {
   enabled: boolean;
+  trustedRunProfileIds?: string[];
 }
 
 export type AppUpdatePhase =

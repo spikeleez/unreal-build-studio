@@ -2,7 +2,8 @@ use super::approval::{ApprovalRequest, APPROVAL_TIMEOUT};
 use super::args::ToolArgs;
 use super::audit::{AuditEntry, AuditLog};
 use super::host::McpHost;
-use super::registry::{ToolContext, ToolInvocation, ToolRegistry};
+use super::policy;
+use super::registry::{ProgressReporter, ToolContext, ToolInvocation, ToolRegistry};
 use super::resources;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
@@ -18,11 +19,15 @@ use tauri::{AppHandle, Manager};
 
 const SERVER_NAME: &str = "unreal-build-studio";
 const DISABLED_MESSAGE: &str = "O servidor MCP do Unreal Build Studio está desativado. Ative em Configurações > MCP e tente de novo.";
+const STALE_APPROVAL_MESSAGE: &str = "O alvo da ação mudou enquanto a aprovação estava aberta. Nada foi executado; leia o estado de novo e peça outra vez.";
 const INSTRUCTIONS: &str = "Unreal Build Studio builds, packages and ships Unreal Engine games (including Steam uploads) from build profiles. \
 Start with profiles_list and env_get_overview. Use profiles_get for the full profile JSON, history_list/history_get_log to diagnose builds, \
 outputs_preview_layout to see where builds land, variants_list/variants_preview for project Config Variants and pipeline_preflight before suggesting a run. \
 profiles_patch edits a profile with a JSON Merge Patch (send expectedUpdatedAt from profiles_get); every change can be rolled back with profiles_undo_last_change. \
-Deleting profiles and changing global settings wait for the user to approve in the app window; if they deny or do not answer, report it and do not retry in a loop. Secrets (Steam password, GitHub PAT, webhook URLs) are never exposed.";
+pipeline_start returns a runId right away; follow it with pipeline_wait (sends progress notifications when you pass a progressToken) or pipeline_status. \
+queue_* manages the build queue and schedules_* the automatic schedules. \
+Starting builds, uploads to Steam, schedules, deleting profiles and changing global settings wait for the user to approve in the app window; if they deny or do not answer, report it and do not retry in a loop. \
+Secrets (Steam password, GitHub PAT, webhook URLs) are never exposed.";
 
 #[derive(Clone)]
 pub(crate) struct StudioMcpServer {
@@ -47,25 +52,41 @@ impl StudioMcpServer {
         invocation: ToolInvocation,
     ) -> Result<Value, String> {
         if let Some(describe) = invocation.approval {
-            let draft = describe.await?;
+            let draft = describe().await?;
+            let grant = draft.grant.clone().filter(|_| !invocation.destructive);
+            let preapproved = match &grant {
+                Some(grant) => policy::is_granted(&self.app, grant).await?,
+                None => false,
+            };
+            if preapproved {
+                return (invocation.run)().await;
+            }
             let request = ApprovalRequest {
                 id: uuid::Uuid::new_v4().to_string(),
                 client: client.to_string(),
                 tool: tool.to_string(),
-                title: draft.title,
-                summary: draft.summary,
-                details: draft.details,
+                title: draft.title.clone(),
+                summary: draft.summary.clone(),
+                details: draft.details.clone(),
                 destructive: invocation.destructive,
                 expires_at: (chrono::Utc::now()
                     + chrono::Duration::from_std(APPROVAL_TIMEOUT).unwrap_or_default())
                 .to_rfc3339(),
+                offered_grant: grant.clone(),
             };
-            self.app
+            let remember = self
+                .app
                 .state::<McpHost>()
                 .approvals()
                 .request(&self.app, request)
                 .await
                 .into_result()?;
+            if describe().await? != draft {
+                return Err(STALE_APPROVAL_MESSAGE.to_string());
+            }
+            if let (true, Some(grant)) = (remember, &grant) {
+                let _ = policy::remember(&self.app, grant).await;
+            }
         }
         (invocation.run)().await
     }
@@ -120,7 +141,11 @@ impl ServerHandler for StudioMcpServer {
         let args = ToolArgs::new(request.arguments);
         let arguments = args.as_value();
         let client = client_name(&context);
-        let ctx = ToolContext::new(self.app.clone(), client.clone());
+        let progress = context
+            .meta
+            .get_progress_token()
+            .map(|token| ProgressReporter::new(context.peer.clone(), token));
+        let ctx = ToolContext::new(self.app.clone(), client.clone()).with_progress(progress);
         let invocation = self
             .registry
             .prepare(&request.name, ctx, args)

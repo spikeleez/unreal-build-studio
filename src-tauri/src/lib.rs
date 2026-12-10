@@ -574,6 +574,7 @@ async fn start_pipeline(
             mode,
             existing_output_override,
             trigger: models::BuildTrigger::manual(),
+            persist_profile: true,
         },
     )
     .await

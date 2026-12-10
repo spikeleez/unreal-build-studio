@@ -12,6 +12,7 @@ export const SettingsScreen: React.FC = () => {
     ides,
     isRunning,
     profile,
+    profiles,
     rescanEnvironment,
     rescanning,
     saveSettingsNow,
@@ -32,6 +33,7 @@ export const SettingsScreen: React.FC = () => {
     <SettingsView
       settings={settings}
       profile={profile}
+      profiles={profiles}
       engines={engines}
       ides={ides}
       globalSecretsStatus={globalSecrets}

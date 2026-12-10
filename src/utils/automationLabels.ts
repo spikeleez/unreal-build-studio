@@ -54,6 +54,8 @@ export function buildTriggerLabel(trigger: BuildTrigger | undefined, t: Translat
       const sha = trigger.commit ? trigger.commit.slice(0, 7) : "";
       return t(`Novo commit ${sha}`.trim(), `New commit ${sha}`.trim());
     }
+    case "mcp":
+      return trigger.label ? `MCP · ${trigger.label}` : "MCP";
   }
 }
 

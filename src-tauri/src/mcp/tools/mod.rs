@@ -4,6 +4,9 @@ mod outputs;
 mod pipeline;
 mod profile_writes;
 mod profiles;
+mod queue;
+mod run_requests;
+mod schedules;
 mod settings;
 mod variants;
 
@@ -27,6 +30,8 @@ pub(crate) fn build_registry() -> ToolRegistry {
     history::register(&mut registry);
     outputs::register(&mut registry);
     pipeline::register(&mut registry);
+    queue::register(&mut registry);
+    schedules::register(&mut registry);
     variants::register(&mut registry);
     registry
 }
@@ -67,6 +72,8 @@ mod tests {
             "pipeline_",
             "variants_",
             "settings_",
+            "queue_",
+            "schedules_",
         ];
         for tool in &tools {
             let name = tool.name.as_ref();

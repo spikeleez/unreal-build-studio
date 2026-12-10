@@ -1,3 +1,4 @@
+use super::policy::ApprovalGrant;
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -20,6 +21,7 @@ pub(crate) struct ApprovalRequest {
     pub(crate) details: Vec<String>,
     pub(crate) destructive: bool,
     pub(crate) expires_at: String,
+    pub(crate) offered_grant: Option<ApprovalGrant>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -30,16 +32,23 @@ struct ApprovalResolvedEvent {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ApprovalAnswer {
+    pub(crate) approved: bool,
+    pub(crate) remember: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ApprovalOutcome {
-    Approved,
+    Approved { remember: bool },
     Denied,
     Expired,
 }
 
 impl ApprovalOutcome {
-    pub(crate) fn into_result(self) -> Result<(), String> {
+    /// Ok carries whether the user asked to stop asking for this kind of call.
+    pub(crate) fn into_result(self) -> Result<bool, String> {
         match self {
-            ApprovalOutcome::Approved => Ok(()),
+            ApprovalOutcome::Approved { remember } => Ok(remember),
             ApprovalOutcome::Denied => Err("Ação negada pelo usuário no Unreal Build Studio.".to_string()),
             ApprovalOutcome::Expired => Err(
                 "Ninguém aprovou a ação no Unreal Build Studio a tempo. Peça ao usuário para abrir o app e tente de novo."
@@ -52,11 +61,11 @@ impl ApprovalOutcome {
 /// Pending approvals keyed by request id; the UI answers through `resolve`.
 #[derive(Default)]
 pub(crate) struct ApprovalBroker {
-    pending: Mutex<HashMap<String, oneshot::Sender<bool>>>,
+    pending: Mutex<HashMap<String, oneshot::Sender<ApprovalAnswer>>>,
 }
 
 impl ApprovalBroker {
-    fn register(&self, id: &str) -> oneshot::Receiver<bool> {
+    fn register(&self, id: &str) -> oneshot::Receiver<ApprovalAnswer> {
         let (tx, rx) = oneshot::channel();
         self.pending
             .lock()
@@ -72,24 +81,26 @@ impl ApprovalBroker {
             .remove(id);
     }
 
-    pub(crate) fn resolve(&self, id: &str, approved: bool) -> bool {
+    pub(crate) fn resolve(&self, id: &str, answer: ApprovalAnswer) -> bool {
         let sender = self
             .pending
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .remove(id);
-        sender.is_some_and(|tx| tx.send(approved).is_ok())
+        sender.is_some_and(|tx| tx.send(answer).is_ok())
     }
 
     async fn wait(
         &self,
         id: &str,
-        rx: oneshot::Receiver<bool>,
+        rx: oneshot::Receiver<ApprovalAnswer>,
         timeout: Duration,
     ) -> ApprovalOutcome {
         let outcome = match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(true)) => ApprovalOutcome::Approved,
-            Ok(Ok(false)) | Ok(Err(_)) => ApprovalOutcome::Denied,
+            Ok(Ok(answer)) if answer.approved => ApprovalOutcome::Approved {
+                remember: answer.remember,
+            },
+            Ok(Ok(_)) | Ok(Err(_)) => ApprovalOutcome::Denied,
             Err(_) => ApprovalOutcome::Expired,
         };
         self.forget(id);
@@ -114,7 +125,7 @@ impl ApprovalBroker {
             RESOLVED_EVENT,
             ApprovalResolvedEvent {
                 id,
-                approved: outcome == ApprovalOutcome::Approved,
+                approved: matches!(outcome, ApprovalOutcome::Approved { .. }),
             },
         );
         outcome
@@ -125,24 +136,50 @@ impl ApprovalBroker {
 mod tests {
     use super::*;
 
+    const APPROVE: ApprovalAnswer = ApprovalAnswer {
+        approved: true,
+        remember: false,
+    };
+
     #[tokio::test]
     async fn resolve_delivers_answer_and_unknown_ids_are_ignored() {
         let broker = ApprovalBroker::default();
         let rx = broker.register("a");
-        assert!(!broker.resolve("missing", true));
-        assert!(broker.resolve("a", true));
+        assert!(!broker.resolve("missing", APPROVE));
+        assert!(broker.resolve("a", APPROVE));
         assert_eq!(
             broker.wait("a", rx, Duration::from_secs(1)).await,
-            ApprovalOutcome::Approved
+            ApprovalOutcome::Approved { remember: false }
         );
-        assert!(!broker.resolve("a", true));
+        assert!(!broker.resolve("a", APPROVE));
 
         let rx = broker.register("b");
-        assert!(broker.resolve("b", false));
+        assert!(broker.resolve(
+            "b",
+            ApprovalAnswer {
+                approved: false,
+                remember: true
+            }
+        ));
         assert_eq!(
             broker.wait("b", rx, Duration::from_secs(1)).await,
             ApprovalOutcome::Denied
         );
+    }
+
+    #[tokio::test]
+    async fn remember_flag_reaches_the_caller() {
+        let broker = ApprovalBroker::default();
+        let rx = broker.register("r");
+        assert!(broker.resolve(
+            "r",
+            ApprovalAnswer {
+                approved: true,
+                remember: true
+            }
+        ));
+        let outcome = broker.wait("r", rx, Duration::from_secs(1)).await;
+        assert_eq!(outcome.into_result(), Ok(true));
     }
 
     #[tokio::test]
@@ -151,7 +188,7 @@ mod tests {
         let rx = broker.register("slow");
         let outcome = broker.wait("slow", rx, Duration::from_millis(20)).await;
         assert_eq!(outcome, ApprovalOutcome::Expired);
-        assert!(!broker.resolve("slow", true));
+        assert!(!broker.resolve("slow", APPROVE));
         assert!(outcome.into_result().is_err());
     }
 }

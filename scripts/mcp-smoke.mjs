@@ -78,6 +78,8 @@ try {
   await step("env_get_overview", send("tools/call", { name: "env_get_overview", arguments: {} }));
   await step("history_list", send("tools/call", { name: "history_list", arguments: { limit: 3 } }));
   await step("pipeline_status", send("tools/call", { name: "pipeline_status", arguments: {} }));
+  await step("queue_get", send("tools/call", { name: "queue_get", arguments: {} }));
+  await step("schedules_list", send("tools/call", { name: "schedules_list", arguments: {} }));
   await step("resources/list", send("resources/list", {}));
 
   if (firstProfileId) {
@@ -91,6 +93,10 @@ try {
       send("tools/call", { name: "pipeline_preflight", arguments: { profileId: firstProfileId } })
     );
     await step("variants_list", send("tools/call", { name: "variants_list", arguments: { profileId: firstProfileId } }));
+    await step(
+      "pipeline_preview_commands",
+      send("tools/call", { name: "pipeline_preview_commands", arguments: { profileId: firstProfileId } })
+    );
   }
 
   if (includeWrites) {
