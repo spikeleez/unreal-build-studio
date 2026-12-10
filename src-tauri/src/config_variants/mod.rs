@@ -1,5 +1,6 @@
 mod catalog;
 pub mod commands;
+mod editor;
 mod ini;
 mod overlay;
 mod session;
@@ -7,9 +8,10 @@ mod text_codec;
 mod types;
 
 pub use catalog::{discover_config_variants, find_config_variant};
+pub use editor::{NewConfigVariant, VariantEntryChange};
 pub use overlay::OverlayRegistry;
 pub use session::{recover_interrupted_sessions, ConfigVariantApplier, ConfigVariantSession};
-pub use types::ConfigVariant;
+pub use types::{ConfigOverrideOperation, ConfigVariant};
 
 use std::path::{Path, PathBuf};
 

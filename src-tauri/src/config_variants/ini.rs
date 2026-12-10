@@ -294,6 +294,85 @@ impl IniDocument {
         }
         (changes, warnings)
     }
+
+    /// Writes one entry into an overlay file: a plain set replaces every line of the key,
+    /// a clear replaces earlier clears and goes before the key's other lines, and the
+    /// array operations are added once. Returns whether the document changed.
+    pub fn upsert_entry(
+        &mut self,
+        section: &str,
+        operation: ConfigOverrideOperation,
+        key: &str,
+        value: &str,
+    ) -> bool {
+        let before = self.render();
+        let mut entry = IniEntry {
+            operation,
+            key: key.trim().to_string(),
+            value: value.trim().to_string(),
+        };
+        if operation == ConfigOverrideOperation::Clear && entry.value.is_empty() {
+            entry.value = DEFAULT_CLEAR_VALUE.to_string();
+        }
+        let target = self.section_mut_or_insert(section.trim());
+        match operation {
+            ConfigOverrideOperation::Set => {
+                let (_, first_index) = target.remove_where(|e| e.has_key(&entry.key));
+                let index = first_index.unwrap_or_else(|| target.content_end());
+                target.insert_entry(index, entry);
+            }
+            ConfigOverrideOperation::Clear => {
+                target.remove_where(|e| {
+                    e.has_key(&entry.key) && e.operation == ConfigOverrideOperation::Clear
+                });
+                let index = target
+                    .entries()
+                    .find(|(_, e)| e.has_key(&entry.key))
+                    .map(|(index, _)| index)
+                    .unwrap_or_else(|| target.content_end());
+                target.insert_entry(index, entry);
+            }
+            _ => {
+                if !target.entries().any(|(_, e)| *e == entry) {
+                    let index = target.insertion_index_for(&entry.key);
+                    target.insert_entry(index, entry);
+                }
+            }
+        }
+        self.render() != before
+    }
+
+    /// Removes the entries of a key, optionally narrowed to one operation and value.
+    /// A section left without any line is dropped. Returns how many entries were removed.
+    pub fn remove_entries(
+        &mut self,
+        section: &str,
+        key: &str,
+        operation: Option<ConfigOverrideOperation>,
+        value: Option<&str>,
+    ) -> usize {
+        let section_name = section.trim();
+        let key = key.trim();
+        let value = value.map(str::trim);
+        let Some(index) = self.sections.iter().position(|s| s.is_named(section_name)) else {
+            return 0;
+        };
+        let (removed, _) = self.sections[index].remove_where(|e| {
+            e.has_key(key)
+                && operation.map(|op| e.operation == op).unwrap_or(true)
+                && value.map(|v| e.value == v).unwrap_or(true)
+        });
+        if removed > 0 && self.sections[index].content_end() == 0 {
+            self.sections.remove(index);
+            if index == self.sections.len() {
+                if let Some(previous) = self.sections.last_mut() {
+                    let end = previous.content_end();
+                    previous.lines.truncate(end);
+                }
+            }
+        }
+        removed
+    }
 }
 
 fn apply_entry(
@@ -456,6 +535,46 @@ mod tests {
         let result = merge_ini_overlay("[S]\nA=1\n", "Loose=1\n[S]\nA=2\n");
         assert_eq!(result.content, "[S]\nA=2\n");
         assert_eq!(result.warnings.len(), 1);
+    }
+
+    #[test]
+    fn upsert_set_replaces_every_line_of_the_key() {
+        let mut doc = IniDocument::parse("[S]\r\nA=1\r\n+A=2\r\nB=3\r\n");
+        assert!(doc.upsert_entry("s", ConfigOverrideOperation::Set, "a", "9"));
+        assert_eq!(doc.render(), "[S]\r\na=9\r\nB=3\r\n");
+        assert!(!doc.upsert_entry("S", ConfigOverrideOperation::Set, "a", "9"));
+    }
+
+    #[test]
+    fn upsert_array_operations_are_added_once_and_clear_goes_first() {
+        let mut doc = IniDocument::parse("[S]\n+Maps=/Game/A\n");
+        assert!(doc.upsert_entry("S", ConfigOverrideOperation::AddUnique, "Maps", "/Game/B"));
+        assert!(!doc.upsert_entry("S", ConfigOverrideOperation::AddUnique, "Maps", "/Game/B"));
+        assert!(doc.upsert_entry("S", ConfigOverrideOperation::Clear, "Maps", ""));
+        assert_eq!(
+            doc.render(),
+            "[S]\n!Maps=ClearArray\n+Maps=/Game/A\n+Maps=/Game/B\n"
+        );
+    }
+
+    #[test]
+    fn upsert_creates_missing_section_in_empty_file() {
+        let mut doc = IniDocument::parse("");
+        assert!(doc.upsert_entry("S", ConfigOverrideOperation::Set, "A", "1"));
+        assert_eq!(doc.render(), "[S]\nA=1\n");
+    }
+
+    #[test]
+    fn remove_entries_filters_and_drops_empty_sections() {
+        let mut doc = IniDocument::parse("[A]\nX=1\n\n[S]\n+K=1\n+K=2\n");
+        assert_eq!(doc.remove_entries("S", "k", None, Some("1")), 1);
+        assert_eq!(doc.render(), "[A]\nX=1\n\n[S]\n+K=2\n");
+        assert_eq!(
+            doc.remove_entries("S", "K", Some(ConfigOverrideOperation::AddUnique), None),
+            1
+        );
+        assert_eq!(doc.render(), "[A]\nX=1\n");
+        assert_eq!(doc.remove_entries("Missing", "K", None, None), 0);
     }
 
     #[test]

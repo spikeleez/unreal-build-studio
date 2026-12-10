@@ -1,6 +1,6 @@
 use super::overlay::OverlayRegistry;
 use super::types::{ConfigVariant, ConfigVariantFile};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use walkdir::WalkDir;
@@ -8,13 +8,15 @@ use walkdir::WalkDir;
 const VARIANTS_PARENT_DIR_NAME: &str = "Build";
 const VARIANTS_DIR_NAME: &str = "Variants";
 pub const VARIANT_MANIFEST_FILE: &str = "Variant.json";
-const PROJECT_CONFIG_DIR: &str = "Config";
+pub(super) const PROJECT_CONFIG_DIR: &str = "Config";
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
-struct VariantManifest {
-    display_name: Option<String>,
-    description: Option<String>,
+pub(super) struct VariantManifest {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) display_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) description: Option<String>,
 }
 
 pub fn variants_root(project_dir: &Path) -> PathBuf {
@@ -63,7 +65,7 @@ pub fn find_config_variant(
         })
 }
 
-fn load_variant(dir: &Path, name: &str, registry: &OverlayRegistry) -> ConfigVariant {
+pub(super) fn load_variant(dir: &Path, name: &str, registry: &OverlayRegistry) -> ConfigVariant {
     let manifest = read_manifest(dir);
     let mut files = Vec::new();
     let mut ignored_files = Vec::new();
@@ -128,14 +130,14 @@ pub fn map_to_project_path(variant_relative: &Path) -> PathBuf {
     }
 }
 
-fn to_forward_slashes(path: &Path) -> String {
+pub(super) fn to_forward_slashes(path: &Path) -> String {
     path.components()
         .map(|c| c.as_os_str().to_string_lossy().to_string())
         .collect::<Vec<String>>()
         .join("/")
 }
 
-fn is_hidden(name: &str) -> bool {
+pub(super) fn is_hidden(name: &str) -> bool {
     name.starts_with('.')
 }
 

@@ -1,4 +1,7 @@
 use super::catalog::{discover_config_variants, find_config_variant};
+use super::editor::{
+    create_variant, edit_variant_file, NewConfigVariant, VariantEntryChange, VariantFileEdit,
+};
 use super::overlay::OverlayRegistry;
 use super::session::ConfigVariantApplier;
 use super::types::{ConfigVariant, ConfigVariantFilePreview};
@@ -30,6 +33,30 @@ pub fn preview_for_project(
     let registry = OverlayRegistry::default();
     let variant = find_config_variant(&project_dir, variant_name, &registry)?;
     ConfigVariantApplier::new(&registry).preview(&project_dir, &variant)
+}
+
+pub fn create_for_project(
+    uproject_path: &str,
+    request: &NewConfigVariant,
+) -> Result<ConfigVariant, String> {
+    let project_dir = project_dir_of(uproject_path)?;
+    create_variant(&project_dir, request, &OverlayRegistry::default())
+}
+
+pub fn edit_for_project(
+    uproject_path: &str,
+    variant_name: &str,
+    file: &str,
+    change: &VariantEntryChange,
+) -> Result<VariantFileEdit, String> {
+    let project_dir = project_dir_of(uproject_path)?;
+    edit_variant_file(
+        &project_dir,
+        variant_name,
+        file,
+        change,
+        &OverlayRegistry::default(),
+    )
 }
 
 #[tauri::command]
