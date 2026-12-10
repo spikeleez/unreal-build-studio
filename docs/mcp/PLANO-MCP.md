@@ -1,6 +1,6 @@
 # Plano: servidor MCP no Unreal Build Studio
 
-> Status: proposta para revisão. Nenhum código de MCP foi implementado ainda.
+> Status: aprovado (decisões na seção 9). Implementação começa depois da release 2.1.0.
 > Base: `master` em v2.0.3. Variants está sendo feito em paralelo e entra aqui como dependência.
 
 ## 1. Objetivo
@@ -9,7 +9,7 @@ Permitir que qualquer cliente MCP (Claude Desktop/Code, Codex, Cursor, Gemini CL
 
 - ler, criar, editar, duplicar, exportar e importar perfis;
 - analisar logs e histórico para sugerir e aplicar otimizações;
-- padronizar a organização das saídas (chaves/pastas) para HD, SSD e nuvem (Dropbox, Google Drive, OneDrive);
+- padronizar a organização das saídas (chaves/pastas) para HD, SSD e pastas de nuvem sincronizadas (Dropbox, Google Drive, OneDrive);
 - escolher Variants (`<Projeto>/Variants/<Nome>/Config/*.ini`);
 - rodar pré-voo, pipelines, fila e agendamentos, e acompanhar o progresso;
 - tudo com **controle total, mas seguro**: nada destrutivo ou que publica na Steam acontece sem confirmação explícita do usuário dentro do app.
@@ -80,9 +80,9 @@ Cada tool tem um **nível de risco**, refletido nas anotações MCP (`readOnlyHi
 |---|---|---|
 | `read` | listar perfis, ler log, preview de layout | livre |
 | `write` | salvar perfil, mudar padrão de saída, enfileirar build | livre, com auditoria e undo (snapshot anterior guardado) |
-| `run` | iniciar pipeline local, compilar | livre ou confirmação (configurável) |
+| `run` | iniciar pipeline local, compilar | confirmação no app por padrão; o usuário pode marcar "Sempre permitir" por perfil |
 | `destructive` | apagar perfil, apagar artefatos, limpar histórico | **sempre** confirmação no app |
-| `publish` | upload Steam, `setlive` em branch, envio para nuvem | **sempre** confirmação no app, mostrando AppID, branch e depots |
+| `publish` | upload Steam, `setlive` em branch, cópia para pasta de nuvem | **sempre** confirmação no app, mostrando AppID, branch, depots e destinos |
 
 Regras fixas:
 
@@ -102,6 +102,7 @@ Nomes em `snake_case` com prefixo de domínio, para o modelo achar fácil. Entre
 - `env_get_overview`: engines, IDEs, Steam SDK, pasta de builds padrão, versão do app (`discover_engines`, `discover_ides`, `inspect_steam_sdk`, `get_global_settings`).
 - `env_rescan` (write) (`rescan_environment`).
 - `project_inspect`: targets, mapas, plataformas, se tem pasta `Variants` (`inspect_project`).
+- `settings_get` (read) / `settings_patch` (write, com aprovação no app): configurações globais (`get_global_settings`, `save_global_settings`), por JSON Merge Patch. Campos de segredo e a própria política do MCP ficam fora do patch.
 
 ### 4.2 Perfis
 
@@ -128,7 +129,9 @@ Tools:
 - `outputs_cleanup` (destructive) (`delete_build_artifacts`), com simulação (`dryRun: true`) por padrão.
 - `storage_targets_list` / `storage_targets_save` (write): destinos de armazenamento (seção 5).
 
-Novos tokens necessários: `{Variant}`, `{Channel}` (ex.: `steam`, `internal`, `qa`), `{SteamBranch}`, `{Target}`.
+Novos tokens necessários: `{Variant}`, `{Channel}`, `{SteamBranch}`, `{Target}`.
+
+`{Channel}` vem de uma lista configurável nas Configurações, com os padrões `steam`, `internal`, `qa` e `demo`. Cada perfil escolhe o seu canal.
 
 Preset recomendado ("Padrão organizado"):
 
@@ -191,12 +194,11 @@ Hoje só existe `outputRootDir`. Proposta: um conceito de **StorageTarget** glob
 
 ```
 StorageTarget { id, label, kind, rootPath, retention, channelFilter }
-kind = LocalDisk | SyncedFolder(Dropbox|GoogleDrive|OneDrive) | CloudApi(...)   // CloudApi fica para depois
+kind = LocalDisk | SyncedFolder(Dropbox|GoogleDrive|OneDrive)
 ```
 
-- **Fase inicial: `SyncedFolder`.** Detecta as pastas locais do Dropbox, Google Drive para desktop e OneDrive (registro/arquivos de config dos clientes) e trata como disco local. O cliente de sincronização faz o upload. Zero credenciais novas, funciona já.
+- **Nuvem = pasta sincronizada, sem API.** Detecta as pastas locais do Dropbox, Google Drive para desktop e OneDrive (registro/arquivos de config dos clientes) e trata como disco local. O cliente de sincronização faz o upload. Zero credenciais novas, funciona já.
 - O pipeline ganha um estágio opcional **"Copiar para destinos"** depois do zip: copia a saída para 1..N destinos (ex.: SSD rápido para testes + Dropbox para o time), cada um com sua retenção.
-- **Depois (opcional): `CloudApi`** com upload direto pelas APIs (OAuth, tokens no vault DPAPI). Só vale se o fluxo de pasta sincronizada não atender.
 - Tools: `storage_targets_detect` (read), `storage_targets_list`, `storage_targets_save` (write), e cópia para nuvem conta como `publish` na política.
 
 ## 6. Configuração nos clientes
@@ -239,9 +241,9 @@ Release sugerida: fases 1 a 4 já entregam valor ("configurar e rodar builds pel
 - Política: teste por nível garantindo que `destructive`/`publish` nunca executam sem aprovação e que nenhuma resposta contém segredos (varredura no JSON de saída).
 - Manual: roteiro com Claude Desktop, Codex e Cursor no Windows (criar perfil, patch, pré-voo, build local, tentativa de upload negada e aprovada).
 
-## 9. Perguntas em aberto
+## 9. Decisões
 
-1. Rodar pipeline local (`run`) deve pedir confirmação por padrão, ou só `destructive`/`publish`?
-2. Nuvem: começar só com pasta sincronizada (recomendado) ou já planejar upload por API para algum serviço específico?
-3. `{Channel}`: quais canais vocês usam hoje? Sugestão inicial: `steam`, `internal`, `qa`, `demo`.
-4. Permitir que o MCP edite `GlobalSettings` (tema, idioma, etc.) ou limitar a perfis, saídas e automação?
+1. **Builds locais pedem confirmação.** `pipeline_start` em modo local passa pela janela de aprovação por padrão. Na janela existe "Sempre permitir para este perfil", que fica salvo na política do MCP e pode ser revogado em Configurações → MCP. `destructive` e `publish` continuam sempre pedindo confirmação.
+2. **Nuvem só por pasta sincronizada.** Sem upload por API e sem credenciais novas. O app aponta para a pasta local do Dropbox, Google Drive ou OneDrive, e o cliente de sincronização faz o resto.
+3. **Canais padrão:** `steam`, `internal`, `qa` e `demo`, numa lista editável.
+4. **O MCP pode editar as configurações globais** via `settings_patch`, sempre com aprovação no app. Segredos e a política do MCP ficam fora.
