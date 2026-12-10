@@ -101,6 +101,9 @@ try {
   await step("storage_targets_list", send("tools/call", { name: "storage_targets_list", arguments: {} }));
   await step("storage_targets_detect", send("tools/call", { name: "storage_targets_detect", arguments: {} }));
   await step("resources/list", send("resources/list", {}));
+  const prompts = await step("prompts/list", send("prompts/list", {}));
+  console.log(`     ${prompts.result?.prompts?.length ?? 0} prompts: ${(prompts.result?.prompts ?? []).map((p) => p.name).join(", ")}`);
+  await step("prompts/get", send("prompts/get", { name: "auditar_perfis", arguments: {} }));
 
   if (firstProfileId) {
     await step("profiles_get", send("tools/call", { name: "profiles_get", arguments: { profileId: firstProfileId } }));

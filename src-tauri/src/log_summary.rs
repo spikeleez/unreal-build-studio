@@ -1,5 +1,8 @@
 use crate::models::{BuildLogSummary, LogIssue};
+use serde::Serialize;
 use std::collections::HashMap;
+
+const SECONDS_PER_DAY: u64 = 24 * 60 * 60;
 
 const MAX_ISSUES_PER_LEVEL: usize = 60;
 
@@ -114,6 +117,75 @@ pub fn summarize_log(content: &str) -> BuildLogSummary {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StageTiming {
+    pub stage: String,
+    pub duration_secs: u64,
+    pub lines: usize,
+}
+
+fn clock_seconds(timestamp: &str) -> Option<u64> {
+    let mut parts = timestamp.split(':');
+    let hours: u64 = parts.next()?.trim().parse().ok()?;
+    let minutes: u64 = parts.next()?.trim().parse().ok()?;
+    let seconds: u64 = parts.next()?.trim().parse().ok()?;
+    if parts.next().is_some() || hours > 23 || minutes > 59 || seconds > 59 {
+        return None;
+    }
+    Some(hours * 3600 + minutes * 60 + seconds)
+}
+
+/// Time spent per stage, from the wall-clock stamps of the log lines, in order of first appearance.
+/// Log stamps carry no date, so a stamp earlier than the previous one is taken as the next day.
+pub fn stage_timings(content: &str) -> Vec<StageTiming> {
+    let mut timings: Vec<StageTiming> = Vec::new();
+    let mut current: Option<(usize, u64)> = None;
+    let mut day_offset = 0u64;
+    let mut last_clock: Option<u64> = None;
+    let mut last_elapsed = 0u64;
+
+    for line in content.lines() {
+        let Some(parsed) = parse_line(line) else {
+            continue;
+        };
+        let Some(clock) = clock_seconds(parsed.timestamp) else {
+            continue;
+        };
+        if last_clock.is_some_and(|previous| clock < previous) {
+            day_offset += SECONDS_PER_DAY;
+        }
+        last_clock = Some(clock);
+        let elapsed = clock + day_offset;
+        last_elapsed = elapsed;
+
+        let index = match timings.iter().position(|t| t.stage == parsed.stage) {
+            Some(index) => index,
+            None => {
+                timings.push(StageTiming {
+                    stage: parsed.stage.to_string(),
+                    duration_secs: 0,
+                    lines: 0,
+                });
+                timings.len() - 1
+            }
+        };
+        timings[index].lines += 1;
+        match current {
+            Some((current_index, _)) if current_index == index => {}
+            Some((current_index, started)) => {
+                timings[current_index].duration_secs += elapsed.saturating_sub(started);
+                current = Some((index, elapsed));
+            }
+            None => current = Some((index, elapsed)),
+        }
+    }
+    if let Some((index, started)) = current {
+        timings[index].duration_secs += last_elapsed.saturating_sub(started);
+    }
+    timings
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,5 +207,28 @@ garbage line";
         assert_eq!(summary.errors[0].text, "LogCook: Error: Missing asset /Game/A");
         assert_eq!(summary.errors[1].stage, "steam");
         assert_eq!(summary.warning_count, 1);
+    }
+
+    #[test]
+    fn stage_timings_follow_stage_changes_and_midnight() {
+        let log = "\
+[23:59:00] [git] [info] fetch
+[23:59:30] [git] [info] done
+[23:59:50] [unreal] [info] cook
+[00:01:50] [unreal] [warn] slow
+[00:02:00] [git] [info] tag
+[00:02:05] [zip] [info] zip
+not a log line
+[00:02:35] [zip] [info] done";
+        let timings = stage_timings(log);
+        assert_eq!(
+            timings,
+            vec![
+                StageTiming { stage: "git".to_string(), duration_secs: 55, lines: 3 },
+                StageTiming { stage: "unreal".to_string(), duration_secs: 130, lines: 2 },
+                StageTiming { stage: "zip".to_string(), duration_secs: 30, lines: 2 },
+            ]
+        );
+        assert!(stage_timings("").is_empty());
     }
 }

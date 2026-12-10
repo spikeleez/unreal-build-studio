@@ -1,4 +1,5 @@
 mod app_updater;
+mod build_compare;
 mod build_queue;
 mod build_scheduler;
 mod changelog;
