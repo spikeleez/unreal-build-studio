@@ -131,7 +131,7 @@ Tools:
 
 Novos tokens necessários: `{Variant}`, `{Channel}`, `{SteamBranch}`, `{Target}`.
 
-`{Channel}` vem de uma lista configurável nas Configurações, com os padrões `steam`, `internal`, `qa` e `demo`. Cada perfil escolhe o seu canal.
+`{Channel}` vem de uma lista configurável nas Configurações, com os padrões `steam`, `internal`, `qa` e `release`. Cada perfil escolhe o seu canal.
 
 Preset recomendado ("Padrão organizado"):
 
@@ -245,5 +245,5 @@ Release sugerida: fases 1 a 4 já entregam valor ("configurar e rodar builds pel
 
 1. **Builds locais pedem confirmação.** `pipeline_start` em modo local passa pela janela de aprovação por padrão. Na janela existe "Sempre permitir para este perfil", que fica salvo na política do MCP e pode ser revogado em Configurações → MCP. `destructive` e `publish` continuam sempre pedindo confirmação.
 2. **Nuvem só por pasta sincronizada.** Sem upload por API e sem credenciais novas. O app aponta para a pasta local do Dropbox, Google Drive ou OneDrive, e o cliente de sincronização faz o resto.
-3. **Canais padrão:** `steam`, `internal`, `qa` e `demo`, numa lista editável.
+3. **Canais padrão:** `steam`, `internal`, `qa` e `release`, numa lista editável.
 4. **O MCP pode editar as configurações globais** via `settings_patch`, sempre com aprovação no app. Segredos e a política do MCP ficam fora.
