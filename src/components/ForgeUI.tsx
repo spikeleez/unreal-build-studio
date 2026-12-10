@@ -911,17 +911,13 @@ export const ForgeSidebar: React.FC<{
 export const ForgePageHeader: React.FC<{
   breadcrumb: string;
   rightMeta: string;
-  title: string;
   subtitle: string;
-}> = ({ breadcrumb, rightMeta, title, subtitle }) => (
+}> = ({ breadcrumb, rightMeta, subtitle }) => (
   <div className="flex flex-col gap-[6px] pt-[26px] pb-[22px] px-[40px] shrink-0 min-w-0">
     <div className="flex items-start justify-between gap-[16px] min-w-0 text-[12px] leading-[15px] text-[var(--label-secondary)]">
       <span className="uppercase whitespace-pre truncate min-w-0 flex-1">{breadcrumb}</span>
       <span className="whitespace-pre shrink-0">{rightMeta}</span>
     </div>
-    <h1 className="text-[22px] leading-[26px] font-bold text-[var(--label-primary)] m-0">
-      {title}
-    </h1>
     <p className="text-[13px] leading-[16px] font-normal text-[var(--label-secondary)] m-0">
       {subtitle}
     </p>

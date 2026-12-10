@@ -129,7 +129,6 @@ export const UnrealView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={t("Do projeto ao pacote.", "From project to packaged build.")}
         subtitle={t(
           "Configure o BuildCookRun sem abrir o editor ou o terminal.",
           "Configure BuildCookRun without opening the editor or command prompt."
@@ -688,7 +687,6 @@ export const MapsPickerView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={t("Só os mundos que importam.", "Only the maps that matter.")}
         subtitle={t(
           "Selecione os mapas que serão preparados para esta distribuição.",
           "Choose which levels will be cooked and staged in this build."
@@ -971,10 +969,6 @@ export const AdvancedUnrealView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={t(
-          "O controle que seu projeto precisa.",
-          "The precision control your project needs."
-        )}
         subtitle={t(
           "Todas as flags do Unreal Automation Tool e UnrealBuildTool com prévia antes de executar.",
           "Full Unreal Automation Tool and UnrealBuildTool flags with live command preview."

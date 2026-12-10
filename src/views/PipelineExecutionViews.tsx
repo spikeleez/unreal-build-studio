@@ -108,12 +108,6 @@ export const ReviewView: React.FC<{
     hasSteamReady &&
     !preflightBlocked;
 
-  const heroTitle =
-    scope === "build"
-      ? t("Gere a build. Pare por aqui.", "Generate the build. Stop there.")
-      : scope === "upload"
-      ? t("Suba o artefato pronto para a Steam.", "Upload the ready artifact to Steam.")
-      : t("Uma última conferência.", "One final check.");
   const heroSubtitle =
     scope === "build"
       ? t(
@@ -153,7 +147,6 @@ export const ReviewView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={heroTitle}
         subtitle={heroSubtitle}
       />
 
@@ -573,7 +566,6 @@ export const ExecutionLogsView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={t("Sua entrega, em movimento.", "Your release in motion.")}
         subtitle={t(
           "Logs contínuos do Git, Unreal Automation Tool e SteamPipe em tempo real.",
           "Live streaming output from Git, Unreal Automation Tool, and SteamPipe."
@@ -782,7 +774,6 @@ export const CancelledView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={t("Execução encerrada com segurança.", "Execution safely stopped.")}
         subtitle={t(
           "As etapas concluídas e os artefatos locais já gravados foram preservados.",
           "Completed steps and local artifacts already written to disk were preserved."
@@ -918,7 +909,6 @@ export const FailureResumeView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={t("Um problema. Não um recomeço.", "A setback, not a reset.")}
         subtitle={t(
           "Revise a causa registrada e retome ou ajuste apenas a etapa que falhou.",
           "Inspect the logged failure and resume or tweak only the failing step."

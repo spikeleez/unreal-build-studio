@@ -605,7 +605,6 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
           <ForgePageHeader
             breadcrumb={t("HUB  /  VISÃO GERAL", "HUB  /  OVERVIEW")}
             rightMeta=""
-            title={t("Hub de Builds Unreal", "Unreal Build Hub")}
             subtitle={t(
               "Adicione suas Unreal Engines, vincule projetos (.uproject) e dispare builds ou personalize cada projeto pelo menu (···).",
               "Add your Unreal Engines, bind .uproject games, launch builds, or customize any project via its (···) menu."

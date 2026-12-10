@@ -386,10 +386,6 @@ export const PlatformBuildView: React.FC<{
         <ForgePageHeader
           breadcrumb=""
           rightMeta=""
-          title={t(
-            `Opções de Build — ${projectDisplayName} (${platformMeta.label})`,
-            `Build Options — ${projectDisplayName} (${platformMeta.label})`
-          )}
           subtitle={t(
             "Escolha o workflow (Build, Steam ou ambos), ajuste o essencial e inicie sem abrir editores.",
             "Choose the workflow (Build, Steam, or both), configure essentials, and launch directly."

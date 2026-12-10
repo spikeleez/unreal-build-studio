@@ -156,7 +156,6 @@ export const SourceView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={t("Escolha o ponto de partida.", "Choose the starting point.")}
         subtitle={t(
           "Repositório, branch e commit ficam registrados em cada execução.",
           "Repository, branch, and commit are recorded on every execution."
@@ -816,7 +815,6 @@ export const VersionView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={t("Nomeie sua entrega.", "Name your release.")}
         subtitle={t(
           "Versionamento claro mantém histórico, pacotes e uploads da Steam alinhados.",
           "Clear versioning keeps build history, local packages, and Steam uploads in sync."

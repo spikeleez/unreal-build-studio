@@ -77,10 +77,6 @@ export const OnboardingView: React.FC<{
           "WORKSPACE   /   FIRST RUN"
         )}
         rightMeta={t("CONFIGURAÇÃO INICIAL", "INITIAL SETUP")}
-        title={t(
-          "Seu próximo build começa aqui.",
-          "Your next build starts here."
-        )}
         subtitle={t(
           "Configure seu ambiente uma vez. Troque de projeto sem recomeçar.",
           "Configure your environment once. Switch projects without starting over."
@@ -295,7 +291,6 @@ export const OnboardingView: React.FC<{
 
 export const OverviewView: React.FC<{
   profile: BuildProfile;
-  authorDisplayName?: string;
   engines: EngineInstallation[];
   ides: IdeInstallation[];
   inspection: ProjectInspection | null;
@@ -311,7 +306,6 @@ export const OverviewView: React.FC<{
   onOpenReviewWithScope: (scope: "full" | "build" | "upload") => void;
 }> = ({
   profile,
-  authorDisplayName,
   engines,
   ides,
   inspection,
@@ -356,14 +350,6 @@ export const OverviewView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={
-          authorDisplayName?.trim()
-            ? t(
-                `Olá, ${authorDisplayName.trim()}. Seu centro de entrega.`,
-                `Hi, ${authorDisplayName.trim()}. Your release hub.`
-              )
-            : t("Seu centro de entrega.", "Your release hub.")
-        }
         subtitle={t(
           "Um perfil configurado executa o pipeline completo sem abrir editores ou linhas de comando.",
           "A configured profile runs the full pipeline without opening editors or command prompts."

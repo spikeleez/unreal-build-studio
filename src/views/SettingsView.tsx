@@ -401,7 +401,6 @@ export const SettingsView: React.FC<{
           "Preferências salvas neste PC",
           "Preferences saved on this PC"
         )}`}
-        title={t("Configurações", "Settings")}
         subtitle={t(
           "Role pela página para explorar todas as categorias ou busque qualquer ajuste em tempo real.",
           "Scroll through all categories on one page or search for any setting in real time."
