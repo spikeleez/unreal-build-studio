@@ -4,9 +4,11 @@ mod audit;
 mod bridge;
 mod host;
 mod json_patch;
+mod policy;
 mod profile_editor;
 mod registry;
 mod resources;
+mod run_monitor;
 mod server;
 mod snapshots;
 mod tools;
@@ -36,6 +38,13 @@ pub(crate) fn resolve_mcp_approval(
     host: tauri::State<'_, McpHost>,
     id: String,
     approved: bool,
+    remember: Option<bool>,
 ) -> bool {
-    host.approvals().resolve(&id, approved)
+    host.approvals().resolve(
+        &id,
+        approval::ApprovalAnswer {
+            approved,
+            remember: remember.unwrap_or(false),
+        },
+    )
 }

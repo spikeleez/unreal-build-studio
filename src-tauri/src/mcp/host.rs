@@ -1,6 +1,7 @@
 use super::approval::ApprovalBroker;
 use super::audit::AuditLog;
 use super::registry::ToolRegistry;
+use super::run_monitor::RunMonitor;
 use super::{tools, transport_pipe, BRIDGE_FLAG};
 use crate::models::GlobalSettings;
 use serde::Serialize;
@@ -30,6 +31,7 @@ pub(crate) struct McpHost {
     registry: Arc<ToolRegistry>,
     audit: AuditLog,
     approvals: ApprovalBroker,
+    runs: RunMonitor,
     pipe_name: String,
 }
 
@@ -42,11 +44,13 @@ impl McpHost {
             registry: Arc::new(tools::build_registry()),
             audit: AuditLog::new(data_dir),
             approvals: ApprovalBroker::default(),
+            runs: RunMonitor::default(),
             pipe_name: transport_pipe::pipe_name(),
         }
     }
 
     pub(crate) fn start(&self, app: &AppHandle) {
+        self.runs.install(app);
         transport_pipe::spawn_listener(app.clone(), self.pipe_name.clone());
     }
 
@@ -76,6 +80,10 @@ impl McpHost {
 
     pub(crate) fn approvals(&self) -> &ApprovalBroker {
         &self.approvals
+    }
+
+    pub(crate) fn runs(&self) -> &RunMonitor {
+        &self.runs
     }
 
     pub(crate) fn audit_log(&self) -> AuditLog {

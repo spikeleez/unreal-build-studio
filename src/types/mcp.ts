@@ -28,7 +28,10 @@ export interface McpApprovalRequest {
   details: string[];
   destructive: boolean;
   expiresAt: string;
+  offeredGrant: McpApprovalGrant | null;
 }
+
+export type McpApprovalGrant = { kind: "local_runs"; profileId: string; profileName: string };
 
 export interface McpApprovalResolvedEvent {
   id: string;

@@ -950,6 +950,9 @@ pub struct GlobalSettings {
 pub struct McpSettings {
     #[serde(default)]
     pub enabled: bool,
+    /// Profiles whose local builds MCP clients may start without asking each time.
+    #[serde(default)]
+    pub trusted_run_profile_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1178,6 +1181,7 @@ pub enum BuildTriggerKind {
     Queue,
     Schedule,
     GitCommit,
+    Mcp,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -1200,6 +1204,14 @@ impl BuildTrigger {
     pub fn queue() -> Self {
         Self {
             kind: BuildTriggerKind::Queue,
+            ..Self::default()
+        }
+    }
+
+    pub fn mcp(client: &str) -> Self {
+        Self {
+            kind: BuildTriggerKind::Mcp,
+            label: client.to_string(),
             ..Self::default()
         }
     }

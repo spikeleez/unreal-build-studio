@@ -45,13 +45,23 @@ pub(super) fn register(registry: &mut ToolRegistry) {
     );
 }
 
-struct ResolvedSource {
-    project_name: String,
-    branch: String,
-    short_commit: String,
+pub(super) struct ResolvedSource {
+    pub(super) project_name: String,
+    pub(super) branch: String,
+    pub(super) short_commit: String,
 }
 
-fn resolve_source(
+impl ResolvedSource {
+    pub(super) fn context(&self) -> SourceContext<'_> {
+        SourceContext {
+            project_name: &self.project_name,
+            branch: &self.branch,
+            short_commit: &self.short_commit,
+        }
+    }
+}
+
+pub(super) fn resolve_source(
     profile: &BuildProfile,
     branch: Option<String>,
     short_commit: Option<String>,
@@ -92,12 +102,7 @@ async fn preview_layout(ctx: &ToolContext, args: ToolArgs) -> Result<Value, Stri
     let short_commit = args.optional_str("shortCommit");
     run_blocking(move || {
         let source = resolve_source(&profile, branch, short_commit);
-        let context = SourceContext {
-            project_name: &source.project_name,
-            branch: &source.branch,
-            short_commit: &source.short_commit,
-        };
-        let layout = previews::output_layout_preview(&profile, context);
+        let layout = previews::output_layout_preview(&profile, source.context());
         Ok(json!({
             "layout": to_value(&layout)?,
             "source": {

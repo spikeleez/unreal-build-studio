@@ -46,7 +46,7 @@ export const AppGlobalModals: React.FC = () => {
       <McpApprovalModal
         request={mcpApprovals.current}
         pendingCount={mcpApprovals.pendingCount}
-        onRespond={(approved) => void mcpApprovals.respond(approved)}
+        onRespond={(approved, remember) => void mcpApprovals.respond(approved, remember)}
       />
 
       <CancelConfirmModal

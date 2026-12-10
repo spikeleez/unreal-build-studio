@@ -11,6 +11,7 @@ pub(crate) struct RunRequest {
     pub(crate) mode: PipelineActionMode,
     pub(crate) existing_output_override: Option<String>,
     pub(crate) trigger: BuildTrigger,
+    pub(crate) persist_profile: bool,
 }
 
 pub(crate) async fn start(app: AppHandle, request: RunRequest) -> Result<String, String> {
@@ -22,7 +23,7 @@ pub(crate) async fn start(app: AppHandle, request: RunRequest) -> Result<String,
                 mode: request.mode,
                 existing_output_override: request.existing_output_override,
                 trigger: request.trigger,
-                persist_profile: true,
+                persist_profile: request.persist_profile,
                 run_id: None,
             },
         )

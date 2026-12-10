@@ -1,5 +1,6 @@
 use super::super::args::ToolArgs;
 use super::super::json_patch::{diff, merge_patch, touched_protected_keys};
+use super::super::policy::SETTINGS_CHANGED_EVENT;
 use super::super::registry::{
     empty_schema, object_schema, ApprovalDraft, ToolContext, ToolRegistry, ToolRisk, ToolSpec,
 };
@@ -12,7 +13,6 @@ use tauri::Emitter;
 
 /// The MCP switch itself and onboarding state stay under the user's direct control.
 const PROTECTED_SETTINGS_FIELDS: &[&str] = &["mcp", "hasCompletedWelcome", "lastSeenAppVersion"];
-const SETTINGS_CHANGED_EVENT: &str = "mcp-settings-changed";
 
 pub(super) fn register(registry: &mut ToolRegistry) {
     registry.register(
@@ -86,6 +86,7 @@ async fn describe_patch(ctx: &ToolContext, args: ToolArgs) -> Result<ApprovalDra
         title: "Alterar configurações globais".to_string(),
         summary: format!("{} configuração(ões) serão alteradas.", edit.changes.len()),
         details: describe_changes(&edit.changes),
+        grant: None,
     })
 }
 

@@ -1,6 +1,6 @@
 import type { BuildConfiguration, PipelineActionMode } from "./models";
 
-export type BuildTriggerKind = "manual" | "queue" | "schedule" | "git_commit";
+export type BuildTriggerKind = "manual" | "queue" | "schedule" | "git_commit" | "mcp";
 
 export interface BuildTrigger {
   kind: BuildTriggerKind;

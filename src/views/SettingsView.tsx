@@ -82,6 +82,7 @@ function normalizeText(raw: string): string {
 export const SettingsView: React.FC<{
   settings: GlobalSettings;
   profile: BuildProfile;
+  profiles: BuildProfile[];
   engines: EngineInstallation[];
   ides: IdeInstallation[];
   globalSecretsStatus: GlobalSecretsStatus;
@@ -102,6 +103,7 @@ export const SettingsView: React.FC<{
 }> = ({
   settings,
   profile,
+  profiles,
   engines,
   ides,
   globalSecretsStatus,
@@ -1420,6 +1422,18 @@ export const SettingsView: React.FC<{
             <McpSettingsSection
               enabled={settings.mcp?.enabled ?? false}
               onToggle={(enabled) => patchAndPersist({ mcp: { ...settings.mcp, enabled } })}
+              trustedRunProfiles={(settings.mcp?.trustedRunProfileIds ?? []).map((id) => ({
+                id,
+                name: profiles.find((p) => p.id === id)?.name ?? null,
+              }))}
+              onRevokeRunTrust={(id) =>
+                patchAndPersist({
+                  mcp: {
+                    enabled: settings.mcp?.enabled ?? false,
+                    trustedRunProfileIds: (settings.mcp?.trustedRunProfileIds ?? []).filter((x) => x !== id),
+                  },
+                })
+              }
               showServerCard={cardMatches.mcpServer}
               showClientsCard={cardMatches.mcpClients}
             />

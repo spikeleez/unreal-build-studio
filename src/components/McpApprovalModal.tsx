@@ -1,19 +1,37 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { ShieldAlert, ShieldQuestion } from "lucide-react";
-import { ForgeButton, ForgeModal, ForgeStatusBadge } from "./ForgeUI";
+import { ForgeButton, ForgeCheckbox, ForgeModal, ForgeStatusBadge } from "./ForgeUI";
 import { useI18n } from "../i18n";
-import type { McpApprovalRequest } from "../types/mcp";
+import type { McpApprovalGrant, McpApprovalRequest } from "../types/mcp";
+
+type Translate = (pt: string, en: string) => string;
+
+function grantLabel(grant: McpApprovalGrant, t: Translate): string {
+  switch (grant.kind) {
+    case "local_runs":
+      return t(
+        `Sempre permitir builds locais do perfil "${grant.profileName}"`,
+        `Always allow local builds of "${grant.profileName}"`
+      );
+  }
+}
 
 export const McpApprovalModal: React.FC<{
   request: McpApprovalRequest | null;
   pendingCount: number;
-  onRespond: (approved: boolean) => void;
+  onRespond: (approved: boolean, remember: boolean) => void;
 }> = ({ request, pendingCount, onRespond }) => {
   const { t } = useI18n();
+  const [remember, setRemember] = useState(false);
   const Icon = request?.destructive ? ShieldAlert : ShieldQuestion;
+  const requestId = request?.id;
+
+  useEffect(() => {
+    setRemember(false);
+  }, [requestId]);
 
   return (
-    <ForgeModal open={request !== null} onClose={() => onRespond(false)} maxWidth="max-w-[600px]">
+    <ForgeModal open={request !== null} onClose={() => onRespond(false, false)} maxWidth="max-w-[600px]">
       {request && (
         <>
           <div className="flex items-start gap-[14px]">
@@ -62,11 +80,30 @@ export const McpApprovalModal: React.FC<{
             )}
           </p>
 
+          {request.offeredGrant && (
+            <div className="flex flex-col gap-[2px]">
+              <ForgeCheckbox
+                checked={remember}
+                onChange={setRemember}
+                label={grantLabel(request.offeredGrant, t)}
+              />
+              <span className="text-[11px] leading-[14px] text-[var(--label-secondary)] pl-[28px]">
+                {t(
+                  "Vale só para builds locais. Uploads para a Steam continuam pedindo aprovação. Revogue em Configurações > MCP.",
+                  "Local builds only. Steam uploads still ask. Revoke it in Settings > MCP."
+                )}
+              </span>
+            </div>
+          )}
+
           <div className="flex justify-end gap-[10px]">
-            <ForgeButton variant="secondary" onClick={() => onRespond(false)}>
+            <ForgeButton variant="secondary" onClick={() => onRespond(false, false)}>
               {t("Negar", "Deny")}
             </ForgeButton>
-            <ForgeButton variant={request.destructive ? "danger" : "primary"} onClick={() => onRespond(true)}>
+            <ForgeButton
+              variant={request.destructive ? "danger" : "primary"}
+              onClick={() => onRespond(true, remember && request.offeredGrant !== null)}
+            >
               {t("Aprovar", "Approve")}
             </ForgeButton>
           </div>

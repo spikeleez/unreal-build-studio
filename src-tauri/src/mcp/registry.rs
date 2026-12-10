@@ -1,6 +1,8 @@
 use super::args::ToolArgs;
+use super::policy::ApprovalGrant;
 use crate::AppState;
-use rmcp::model::{JsonObject, Tool, ToolAnnotations};
+use rmcp::model::{JsonObject, ProgressNotificationParam, ProgressToken, Tool, ToolAnnotations};
+use rmcp::{Peer, RoleServer};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -13,6 +15,7 @@ pub(crate) type ApprovalFuture =
     Pin<Box<dyn Future<Output = Result<ApprovalDraft, String>> + Send>>;
 type ToolHandler = Arc<dyn Fn(ToolContext, ToolArgs) -> ToolFuture + Send + Sync>;
 type ApprovalDescriber = Arc<dyn Fn(ToolContext, ToolArgs) -> ApprovalFuture + Send + Sync>;
+pub(crate) type ApprovalCheck = Box<dyn Fn() -> ApprovalFuture + Send + Sync>;
 
 /// How much a tool can change. Drives the MCP annotations and whether the user must
 /// approve the call in the app before it runs.
@@ -42,11 +45,13 @@ impl ToolRisk {
 }
 
 /// What the approval dialog shows before a sensitive or destructive tool runs.
-#[derive(Debug, Clone, Default)]
+/// `grant` offers a standing permission; when the user already gave it the call runs without asking.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct ApprovalDraft {
     pub(crate) title: String,
     pub(crate) summary: String,
     pub(crate) details: Vec<String>,
+    pub(crate) grant: Option<ApprovalGrant>,
 }
 
 pub(crate) struct ToolSpec {
@@ -66,16 +71,50 @@ impl ToolSpec {
     }
 }
 
+/// Sends MCP progress notifications for the request that asked for them.
+#[derive(Clone)]
+pub(crate) struct ProgressReporter {
+    peer: Peer<RoleServer>,
+    token: ProgressToken,
+}
+
+impl ProgressReporter {
+    pub(crate) fn new(peer: Peer<RoleServer>, token: ProgressToken) -> Self {
+        Self { peer, token }
+    }
+
+    pub(crate) async fn report(&self, progress: f64, total: Option<f64>, message: &str) {
+        let mut param = ProgressNotificationParam::new(self.token.clone(), progress)
+            .with_message(message);
+        param.total = total;
+        let _ = self.peer.notify_progress(param).await;
+    }
+}
+
 /// Everything a tool handler may reach. Cheap to clone; handlers own their copy.
 #[derive(Clone)]
 pub(crate) struct ToolContext {
     app: AppHandle,
     client: String,
+    progress: Option<ProgressReporter>,
 }
 
 impl ToolContext {
     pub(crate) fn new(app: AppHandle, client: String) -> Self {
-        Self { app, client }
+        Self {
+            app,
+            client,
+            progress: None,
+        }
+    }
+
+    pub(crate) fn with_progress(mut self, progress: Option<ProgressReporter>) -> Self {
+        self.progress = progress;
+        self
+    }
+
+    pub(crate) fn progress(&self) -> Option<&ProgressReporter> {
+        self.progress.as_ref()
     }
 
     pub(crate) fn app(&self) -> &AppHandle {
@@ -98,9 +137,10 @@ struct RegisteredTool {
 }
 
 /// A prepared call. When `approval` is present the caller must get the user's consent
-/// for the described action before invoking `run`.
+/// for the described action before invoking `run`. The description can be rebuilt to
+/// confirm nothing changed while the user was deciding.
 pub(crate) struct ToolInvocation {
-    pub(crate) approval: Option<ApprovalFuture>,
+    pub(crate) approval: Option<ApprovalCheck>,
     pub(crate) destructive: bool,
     pub(crate) run: Box<dyn FnOnce() -> ToolFuture + Send>,
 }
@@ -172,13 +212,17 @@ impl ToolRegistry {
         args: ToolArgs,
     ) -> Option<ToolInvocation> {
         let tool = self.tools.get(name)?;
-        let approval: Option<ApprovalFuture> = if tool.spec.risk.requires_approval() {
-            Some(match tool.describe_approval.as_ref() {
-                Some(describe) => describe(ctx.clone(), args.clone()),
-                None => Box::pin(async {
-                    Err("Ferramenta sem descrição de aprovação.".to_string())
-                }),
-            })
+        let approval: Option<ApprovalCheck> = if tool.spec.risk.requires_approval() {
+            let describe = tool.describe_approval.clone();
+            let (describe_ctx, describe_args) = (ctx.clone(), args.clone());
+            Some(Box::new(move || -> ApprovalFuture {
+                match describe.as_ref() {
+                    Some(describe) => describe(describe_ctx.clone(), describe_args.clone()),
+                    None => Box::pin(async {
+                        Err("Ferramenta sem descrição de aprovação.".to_string())
+                    }),
+                }
+            }))
         } else {
             None
         };
