@@ -145,6 +145,7 @@ pub fn default_global_settings() -> GlobalSettings {
         appearance: crate::models::AppearanceSettings::default(),
         mcp: crate::models::McpSettings::default(),
         output_channels: crate::models::default_output_channels(),
+        storage_targets: Vec::new(),
     }
 }
 
@@ -309,6 +310,7 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             date_format: OutputDateFormat::DdMmYyyy,
             platform_format: OutputPlatformFormat::Unreal,
             channel: String::new(),
+            storage_target_ids: Vec::new(),
         },
         steam_config: SteamConfig {
             enabled_in_pipeline: true,
@@ -740,6 +742,7 @@ mod history_tests {
             maps_used: Vec::new(),
             trigger: crate::models::BuildTrigger::default(),
             config_variant: None,
+            copies: Vec::new(),
         }
     }
 

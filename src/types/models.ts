@@ -414,6 +414,33 @@ export interface OutputConfig {
   dateFormat?: OutputDateFormat;
   platformFormat?: OutputPlatformFormat;
   channel?: string;
+  storageTargetIds?: string[];
+}
+
+export type StorageTargetKind = "local_disk" | "synced_folder";
+export type SyncProvider = "dropbox" | "google_drive" | "one_drive";
+
+export interface StorageTarget {
+  id: string;
+  label: string;
+  kind: StorageTargetKind;
+  provider: SyncProvider | null;
+  rootPath: string;
+  enabled: boolean;
+  keepLastCount: number;
+  channels: string[];
+  zipOnly: boolean;
+}
+
+export interface DetectedSyncFolder {
+  provider: SyncProvider;
+  label: string;
+  rootPath: string;
+}
+
+export interface StoredBuildCopy {
+  targetId: string;
+  path: string;
 }
 
 export interface OutputPreset {
@@ -662,6 +689,7 @@ export interface GlobalSettings {
   appearance?: AppearanceSettings;
   mcp?: McpSettings;
   outputChannels?: string[];
+  storageTargets?: StorageTarget[];
 }
 
 export interface McpSettings {
@@ -731,6 +759,7 @@ export interface BuildHistoryEntry {
   mapsUsed?: string[];
   trigger?: BuildTrigger;
   configVariant?: string | null;
+  copies?: StoredBuildCopy[];
 }
 
 export interface StoredBuildFolderInfo {

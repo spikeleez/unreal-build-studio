@@ -7,6 +7,7 @@ import type {
   BuildHistoryEntry,
   BuildProfile,
   DiskVolumeInfo,
+  GlobalSettings,
   OutputRetentionPolicy,
 } from "../types/models";
 import {
@@ -204,6 +205,7 @@ export const CleanupConfirmModal: React.FC<{
 
 export const OutputDiskView: React.FC<{
   profile: BuildProfile;
+  settings: GlobalSettings;
   previewRootDir: string;
   previewGroupDir: string | null;
   previewOutDir: string;
@@ -219,6 +221,7 @@ export const OutputDiskView: React.FC<{
   onNavigate: (s: ScreenId) => void;
 }> = ({
   profile,
+  settings,
   previewRootDir,
   previewGroupDir,
   previewOutDir,
@@ -316,6 +319,7 @@ export const OutputDiskView: React.FC<{
 
             <OutputStructureConfigurator
               profile={profile}
+              settings={settings}
               previewRootDir={previewRootDir}
               previewGroupDir={previewGroupDir}
               previewOutDir={previewOutDir}

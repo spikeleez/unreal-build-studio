@@ -49,6 +49,7 @@ import { useI18n } from "../i18n";
 import { AppearanceSettingsSection, type AppearanceControls } from "./settings/AppearanceSettingsSection";
 import { McpSettingsSection } from "./settings/McpSettingsSection";
 import { OutputChannelsField } from "./settings/OutputChannelsField";
+import { StorageTargetsSection } from "./settings/StorageTargetsSection";
 import { api, type AppUpdateStatus } from "../api/tauri";
 import { playNotificationSound } from "../utils/sound";
 
@@ -361,7 +362,7 @@ export const SettingsView: React.FC<{
         "ide editor codigo rider visual studio vscode executavel personalizado atalhos custom"
       ),
       integPaths: check(
-        "integracoes caminhos padrao steamworks sdk diretorio builds worktrees git pastas paths canais channels saida output"
+        "integracoes caminhos padrao steamworks sdk diretorio builds worktrees git pastas paths canais channels saida output destinos storage dropbox google drive onedrive nuvem cloud ssd hdd"
       ),
       integSecurity: check(
         "seguranca github personal access token pat dpapi criptografia cofre senhas credenciais security vault"
@@ -1336,6 +1337,13 @@ export const SettingsView: React.FC<{
                     />
                   </ForgeFieldLabel>
                 </ForgeCard>
+              )}
+
+              {cardMatches.integPaths && (
+                <StorageTargetsSection
+                  targets={settings.storageTargets ?? []}
+                  onChange={(storageTargets) => patchSettings({ storageTargets })}
+                />
               )}
 
               {cardMatches.integSecurity && (

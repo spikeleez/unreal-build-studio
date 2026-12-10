@@ -25,6 +25,7 @@ mod runner;
 mod single_instance;
 mod steam;
 mod storage;
+mod storage_targets;
 mod tray_manager;
 mod unreal;
 mod vault;
@@ -786,6 +787,7 @@ pub fn run() {
             mcp::list_mcp_audit,
             mcp::resolve_mcp_approval,
             output_presets::list_output_presets,
+            storage_targets::detect_storage_targets,
             get_app_update_status,
             queue_dispatcher::get_build_queue,
             queue_dispatcher::enqueue_profile_builds,
@@ -1290,6 +1292,7 @@ mod tests {
                 commit: None,
             },
             config_variant: None,
+            copies: Vec::new(),
         }
     }
 

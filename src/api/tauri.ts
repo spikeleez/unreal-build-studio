@@ -20,6 +20,7 @@ import type {
   IdeInstallation,
   OutputLayoutPreview,
   OutputPreset,
+  DetectedSyncFolder,
   PipelineActionMode,
   PreflightReport,
   ProfileSecretsInput,
@@ -140,6 +141,8 @@ export const api = {
     }),
 
   listOutputPresets: () => invoke<OutputPreset[]>("list_output_presets"),
+
+  detectStorageTargets: () => invoke<DetectedSyncFolder[]>("detect_storage_targets"),
 
   previewOutputLayout: (
     profile: BuildProfile,

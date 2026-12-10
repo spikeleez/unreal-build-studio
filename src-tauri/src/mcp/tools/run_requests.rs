@@ -2,9 +2,13 @@ use super::super::args::ToolArgs;
 use super::super::policy::ApprovalGrant;
 use super::super::registry::{ApprovalDraft, ToolContext};
 use super::load_profile;
-use crate::models::{BuildProfile, PipelineActionMode, ScheduleBuildOverrides};
+use crate::models::{
+    BuildProfile, PipelineActionMode, ScheduleBuildOverrides, StorageTarget, StorageTargetKind,
+};
 use crate::plan::PipelinePlan;
 use crate::queue_dispatcher::apply_schedule_overrides;
+use crate::services::run_blocking;
+use crate::storage_targets::selected_targets;
 use serde_json::{json, Value};
 
 pub(super) const MODE_VALUES: &[&str] = &[
@@ -57,6 +61,7 @@ pub(super) struct PlannedRun {
     pub(super) mode: PipelineActionMode,
     pub(super) overrides: ScheduleBuildOverrides,
     pub(super) plan: PipelinePlan,
+    pub(super) copy_targets: Vec<StorageTarget>,
 }
 
 impl PlannedRun {
@@ -72,7 +77,35 @@ impl PlannedRun {
             mode,
             overrides,
             plan,
+            copy_targets: Vec::new(),
         }
+    }
+
+    /// Resolves the destinations the copy stage would use, so syncing to a cloud folder is
+    /// treated as publishing.
+    pub(super) fn with_storage_targets(mut self, targets: &[StorageTarget]) -> Self {
+        if self.plan.run_copy {
+            self.copy_targets = selected_targets(
+                targets,
+                &self.profile.output_config.storage_target_ids,
+                &self.profile.output_config.channel,
+            )
+            .into_iter()
+            .cloned()
+            .collect();
+        }
+        self
+    }
+
+    fn syncs_to_cloud(&self) -> bool {
+        self.copy_targets
+            .iter()
+            .any(|t| t.kind == StorageTargetKind::SyncedFolder)
+    }
+
+    /// Whether the run hands the build to someone outside this machine (Steam or a synced folder).
+    pub(super) fn publishes(&self) -> bool {
+        self.publishes_to_steam() || self.syncs_to_cloud()
     }
 
     pub(super) fn publishes_to_steam(&self) -> bool {
@@ -84,6 +117,7 @@ impl PlannedRun {
             (self.plan.run_git, "git"),
             (self.plan.run_unreal, "unreal"),
             (self.plan.run_zip, "zip"),
+            (self.plan.run_copy, "copy"),
             (self.plan.run_steam, "steam"),
         ]
         .into_iter()
@@ -114,11 +148,20 @@ impl PlannedRun {
         if self.plan.run_steam {
             details.push(steam_line(self));
         }
-        let (summary, grant) = if self.publishes_to_steam() {
-            (
-                "Esta execução envia a build para a Steam.".to_string(),
-                None,
-            )
+        for target in &self.copy_targets {
+            let kind = match target.kind {
+                StorageTargetKind::SyncedFolder => "pasta sincronizada",
+                StorageTargetKind::LocalDisk => "disco local",
+            };
+            details.push(format!("Cópia ({kind}): {} · {}", target.label, target.root_path));
+        }
+        let (summary, grant) = if self.publishes() {
+            let summary = match (self.publishes_to_steam(), self.syncs_to_cloud()) {
+                (true, true) => "Esta execução envia a build para a Steam e para a nuvem.",
+                (true, false) => "Esta execução envia a build para a Steam.",
+                _ => "Esta execução copia a build para uma pasta sincronizada na nuvem.",
+            };
+            (summary.to_string(), None)
         } else {
             (
                 "Execução local, sem publicar nada.".to_string(),
@@ -143,6 +186,7 @@ impl PlannedRun {
             "mode": self.mode,
             "stages": self.stages(),
             "publishesToSteam": self.publishes_to_steam(),
+            "copyTargets": self.copy_targets.iter().map(|t| t.label.as_str()).collect::<Vec<_>>(),
         })
     }
 }
@@ -185,7 +229,13 @@ pub(super) async fn plan_from_args(
         .optional_as("mode")?
         .unwrap_or(PipelineActionMode::FullPipeline);
     let overrides: ScheduleBuildOverrides = args.optional_as("overrides")?.unwrap_or_default();
-    Ok(PlannedRun::new(profile, mode, overrides))
+    let targets = storage_targets(ctx).await?;
+    Ok(PlannedRun::new(profile, mode, overrides).with_storage_targets(&targets))
+}
+
+pub(super) async fn storage_targets(ctx: &ToolContext) -> Result<Vec<StorageTarget>, String> {
+    let service = ctx.state().settings();
+    Ok(run_blocking(move || service.load()).await?.storage_targets)
 }
 
 #[cfg(test)]

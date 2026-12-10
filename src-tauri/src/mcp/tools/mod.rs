@@ -8,6 +8,7 @@ mod queue;
 mod run_requests;
 mod schedules;
 mod settings;
+mod storage_targets;
 mod variants;
 
 pub(super) use history::find_entry as find_history_entry;
@@ -32,6 +33,7 @@ pub(crate) fn build_registry() -> ToolRegistry {
     pipeline::register(&mut registry);
     queue::register(&mut registry);
     schedules::register(&mut registry);
+    storage_targets::register(&mut registry);
     variants::register(&mut registry);
     registry
 }
@@ -74,6 +76,7 @@ mod tests {
             "settings_",
             "queue_",
             "schedules_",
+            "storage_targets_",
         ];
         for tool in &tools {
             let name = tool.name.as_ref();
