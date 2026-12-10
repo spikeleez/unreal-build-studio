@@ -1,5 +1,4 @@
 import React from "react";
-import { BrandIconSteamMono } from "./BrandIcons";
 
 export interface ForgeIconProps {
   className?: string;
@@ -70,48 +69,6 @@ export const ForgeIconCode: React.FC<ForgeIconProps> = ({
   </svg>
 );
 
-export const ForgeIconGit: React.FC<ForgeIconProps> = ({
-  className = "w-[20px] h-[20px]",
-}) => (
-  <svg
-    width="20"
-    height="20"
-    viewBox="0 0 20 20"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    className={className}
-  >
-    <path
-      d="M6.66634 4.16667C6.66634 5.08714 5.92015 5.83333 4.99967 5.83333C4.0792 5.83333 3.33301 5.08714 3.33301 4.16667C3.33301 3.24619 4.0792 2.5 4.99967 2.5C5.92015 2.5 6.66634 3.24619 6.66634 4.16667Z"
-      stroke="currentColor"
-      strokeWidth="1.45833"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M16.6663 4.99998C16.6663 5.92045 15.9201 6.66665 14.9997 6.66665C14.0792 6.66665 13.333 5.92045 13.333 4.99998C13.333 4.07951 14.0792 3.33331 14.9997 3.33331C15.9201 3.33331 16.6663 4.07951 16.6663 4.99998Z"
-      stroke="currentColor"
-      strokeWidth="1.45833"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M6.66634 15.8334C6.66634 16.7538 5.92015 17.5 4.99967 17.5C4.0792 17.5 3.33301 16.7538 3.33301 15.8334C3.33301 14.9129 4.0792 14.1667 4.99967 14.1667C5.92015 14.1667 6.66634 14.9129 6.66634 15.8334Z"
-      stroke="currentColor"
-      strokeWidth="1.45833"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M5 5.83331V14.1666M15 6.66665V8.33331C15 9.6594 14.4732 10.9312 13.5355 11.8688C12.5979 12.8065 11.3261 13.3333 10 13.3333H5"
-      stroke="currentColor"
-      strokeWidth="1.45833"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
 export const ForgeIconEngine: React.FC<ForgeIconProps> = ({
   className = "w-[20px] h-[20px]",
 }) => (
@@ -132,31 +89,6 @@ export const ForgeIconEngine: React.FC<ForgeIconProps> = ({
     />
   </svg>
 );
-
-export const ForgeIconFolder: React.FC<ForgeIconProps> = ({
-  className = "w-[20px] h-[20px]",
-}) => (
-  <svg
-    width="20"
-    height="20"
-    viewBox="0 0 20 20"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    className={className}
-  >
-    <path
-      d="M2.5 5.83333V4.16667C2.5 3.72464 2.67559 3.30072 2.98816 2.98816C3.30072 2.67559 3.72464 2.5 4.16667 2.5H8.33333L10 5H15.8333C16.2754 5 16.6993 5.17559 17.0118 5.48816C17.3244 5.80072 17.5 6.22464 17.5 6.66667V15.8333C17.5 16.2754 17.3244 16.6993 17.0118 17.0118C16.6993 17.3244 16.2754 17.5 15.8333 17.5H4.16667C3.72464 17.5 3.30072 17.3244 2.98816 17.0118C2.67559 16.6993 2.5 16.2754 2.5 15.8333V5.83333Z"
-      stroke="currentColor"
-      strokeWidth="1.45833"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
-export const ForgeIconSteam: React.FC<ForgeIconProps> = ({
-  className = "w-[20px] h-[20px]",
-}) => <BrandIconSteamMono className={className} />;
 
 export const ForgeIconBell: React.FC<ForgeIconProps> = ({
   className = "w-[20px] h-[20px]",
@@ -242,27 +174,6 @@ export const ForgeIconAutomation: React.FC<ForgeIconProps> = ({
   </svg>
 );
 
-export const ForgeIconProfiles: React.FC<ForgeIconProps> = ({
-  className = "w-[20px] h-[20px]",
-}) => (
-  <svg
-    width="20"
-    height="20"
-    viewBox="0 0 20 20"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    className={className}
-  >
-    <path
-      d="M2.50033 10L10.0003 14.1667L17.5003 10M2.50033 14.1667L10.0003 18.3333L17.5003 14.1667M10.0003 2.5L18.3337 6.66667L10.0003 10.8333L1.66699 6.66667L10.0003 2.5Z"
-      stroke="currentColor"
-      strokeWidth="1.45833"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-  </svg>
-);
-
 export const ForgeIconSettings: React.FC<ForgeIconProps> = ({
   className = "w-[20px] h-[20px]",
 }) => (
@@ -326,34 +237,6 @@ export const ForgeIconCollapse: React.FC<
         strokeLinejoin="round"
       />
     )}
-  </svg>
-);
-
-export const ForgeIconUser: React.FC<ForgeIconProps> = ({
-  className = "w-[20px] h-[20px]",
-}) => (
-  <svg
-    width="20"
-    height="20"
-    viewBox="0 0 20 20"
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    className={className}
-  >
-    <path
-      d="M13.3333 6.25C13.3333 8.09095 11.841 9.58333 10 9.58333C8.15905 9.58333 6.66667 8.09095 6.66667 6.25C6.66667 4.40905 8.15905 2.91667 10 2.91667C11.841 2.91667 13.3333 4.40905 13.3333 6.25Z"
-      stroke="currentColor"
-      strokeWidth="1.45833"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
-    <path
-      d="M3.75 16.6667C4.29431 14.085 6.88565 12.5 10 12.5C13.1144 12.5 15.7057 14.085 16.25 16.6667"
-      stroke="currentColor"
-      strokeWidth="1.45833"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    />
   </svg>
 );
 
