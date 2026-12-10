@@ -4,6 +4,7 @@ import { ForgeTitleBar } from "./components/ForgeUI";
 import { AmbientAuraCanvas } from "./components/AmbientAuraCanvas";
 import { StartupSplash } from "./components/StartupSplash";
 import { MotionPreferenceProvider, useMotionTokens } from "./components/motion/MotionPreference";
+import { PROJECT_SCOPED_SCREENS } from "./components/ProjectConfigHeader";
 import { normalizeThemeMode } from "./utils/format";
 import { I18nProvider } from "./i18n";
 import { AppControllerProvider } from "./app/AppControllerContext";
@@ -19,10 +20,13 @@ const AnimatedScreen: React.FC<{
   direction: number;
 }> = ({ screen, direction }) => {
   const { screen: screenMotion } = useMotionTokens();
+  // Project tabs share one screen slot so the project header stays put; the tab body
+  // transitions inside AppScreenRouter instead.
+  const screenSlotKey = PROJECT_SCOPED_SCREENS.has(screen) ? "project" : screen;
   return (
     <AnimatePresence mode="wait" custom={direction}>
       <motion.div
-        key={screen}
+        key={screenSlotKey}
         custom={direction}
         variants={screenMotion.variants}
         initial="enter"
