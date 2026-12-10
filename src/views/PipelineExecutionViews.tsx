@@ -117,28 +117,6 @@ export const ReviewView: React.FC<{
     hasSteamReady &&
     !preflightBlocked;
 
-  const heroTitle =
-    scope === "build"
-      ? t("Gere a build. Pare por aqui.", "Generate the build. Stop there.")
-      : scope === "upload"
-      ? t("Suba o artefato pronto para a Steam.", "Upload the ready artifact to Steam.")
-      : t("Uma última conferência.", "One final check.");
-  const heroSubtitle =
-    scope === "build"
-      ? t(
-          "Esta execução não acessa o SDK Steam e não altera nenhuma branch de distribuição.",
-          "This execution will not touch the Steam SDK or alter any distribution branch."
-        )
-      : scope === "upload"
-      ? t(
-          "Envia a pasta selecionada sem recompilar a Unreal Engine.",
-          "Uploads the selected folder without recompiling Unreal Engine."
-        )
-      : t(
-          "Revise o escopo antes de reservar a versão e iniciar a execução.",
-          "Review the execution scope before reserving the build number and starting."
-        );
-
   return (
     <div className="flex flex-col h-full min-h-0">
       <ForgePageHeader
@@ -162,8 +140,6 @@ export const ReviewView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={heroTitle}
-        subtitle={heroSubtitle}
       />
 
       <ElasticScrollArea
@@ -591,11 +567,6 @@ export const ExecutionLogsView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={t("Sua entrega, em movimento.", "Your release in motion.")}
-        subtitle={t(
-          "Logs contínuos do Git, Unreal Automation Tool e SteamPipe em tempo real.",
-          "Live streaming output from Git, Unreal Automation Tool, and SteamPipe."
-        )}
       />
 
       <div className="flex-1 min-h-0 overflow-hidden px-[40px] pb-[20px] flex flex-col gap-[14px]">
@@ -800,11 +771,6 @@ export const CancelledView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={t("Execução encerrada com segurança.", "Execution safely stopped.")}
-        subtitle={t(
-          "As etapas concluídas e os artefatos locais já gravados foram preservados.",
-          "Completed steps and local artifacts already written to disk were preserved."
-        )}
       />
 
       <ElasticScrollArea
@@ -936,11 +902,6 @@ export const FailureResumeView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={t("Um problema. Não um recomeço.", "A setback, not a reset.")}
-        subtitle={t(
-          "Revise a causa registrada e retome ou ajuste apenas a etapa que falhou.",
-          "Inspect the logged failure and resume or tweak only the failing step."
-        )}
       />
 
       <ElasticScrollArea

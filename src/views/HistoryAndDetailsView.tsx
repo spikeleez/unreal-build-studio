@@ -115,14 +115,6 @@ export const HistoryView: React.FC<{
           "Alterações salvas localmente",
           "Changes saved locally"
         )}`}
-        title={t(
-          "Cada entrega conta uma história.",
-          "Every delivery tells a story."
-        )}
-        subtitle={t(
-          "Filtre, compare e encontre a versão exata, o commit e os logs que precisa.",
-          "Filter, compare, and locate the exact version, commit, and logs you need."
-        )}
       />
 
       <ElasticScrollArea
@@ -373,35 +365,6 @@ export const BuildDetailsView: React.FC<{
           "Registro imutável",
           "Immutable record"
         )}`}
-        title={
-          entry.status === "success"
-            ? isLocalOnlySuccess
-              ? t(
-                  `Build #${entry.buildNumber} pronta para distribuir.`,
-                  `Build #${entry.buildNumber} ready to distribute.`
-                )
-              : t(
-                  `Build #${entry.buildNumber} concluída.`,
-                  `Build #${entry.buildNumber} completed.`
-                )
-            : entry.status === "failed"
-            ? t(`Build #${entry.buildNumber} falhou.`, `Build #${entry.buildNumber} failed.`)
-            : t(
-                `Build #${entry.buildNumber} cancelada.`,
-                `Build #${entry.buildNumber} cancelled.`
-              )
-        }
-        subtitle={
-          isLocalOnlySuccess
-            ? t(
-                "Pacote disponível localmente. Nenhuma ação foi executada na Steam.",
-                "Package ready locally. No Steam action was run."
-              )
-            : t(
-                "Artefatos, origem e distribuição reunidos em um registro permanente.",
-                "Artifacts, source, and distribution gathered in a permanent record."
-              )
-        }
       />
 
       <ElasticScrollArea

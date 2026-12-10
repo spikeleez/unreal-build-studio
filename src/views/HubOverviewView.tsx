@@ -599,44 +599,36 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
 
   return (
     <div className="h-full flex flex-col min-w-0 overflow-hidden">
-      {/* Header row with top-right + Adicionar Engine & Detectar no PC */}
-      <div className="flex items-end justify-between gap-[16px] pr-[40px]">
-        <div className="flex-1 min-w-0">
-          <ForgePageHeader
-            breadcrumb={t("HUB  /  VISÃO GERAL", "HUB  /  OVERVIEW")}
-            rightMeta=""
-            title={t("Hub de Builds Unreal", "Unreal Build Hub")}
-            subtitle={t(
-              "Adicione suas Unreal Engines, vincule projetos (.uproject) e dispare builds ou personalize cada projeto pelo menu (···).",
-              "Add your Unreal Engines, bind .uproject games, launch builds, or customize any project via its (···) menu."
-            )}
-          />
-        </div>
-        <div className="flex items-center gap-[8px] pb-[22px] shrink-0">
-          <span className="hidden lg:inline-flex items-center px-[10px] py-[6px] rounded-full bg-[var(--fill-tertiary)] border border-[var(--divider)] text-[11px] font-medium text-[var(--label-secondary)] mr-[4px]">
-            {t(
-              `${visibleEngines.length} engines · ${configuredProfiles.length} jogos`,
-              `${visibleEngines.length} engines · ${configuredProfiles.length} games`
-            )}
-          </span>
-          <ForgeButton
-            variant="secondary"
-            onClick={() => void handleDetectOnPc()}
-            disabled={rescanning}
-          >
-            <RefreshCw
-              className={`w-[14px] h-[14px] ${rescanning ? "animate-spin" : ""}`}
-            />
-            {rescanning
-              ? t("Detectando…", "Scanning…")
-              : t("Detectar no PC", "Detect on PC")}
-          </ForgeButton>
-          <ForgeButton variant="primary" onClick={() => setAddEngineOpen(true)}>
-            <Plus className="w-[15px] h-[15px]" />
-            {t("Adicionar Engine", "Add Engine")}
-          </ForgeButton>
-        </div>
-      </div>
+      <ForgePageHeader
+        breadcrumb={t("HUB  /  VISÃO GERAL", "HUB  /  OVERVIEW")}
+        rightMeta=""
+        actions={
+          <>
+            <span className="hidden lg:inline-flex items-center px-[10px] py-[6px] rounded-full bg-[var(--fill-tertiary)] border border-[var(--divider)] text-[11px] font-medium text-[var(--label-secondary)] mr-[4px]">
+              {t(
+                `${visibleEngines.length} engines · ${configuredProfiles.length} jogos`,
+                `${visibleEngines.length} engines · ${configuredProfiles.length} games`
+              )}
+            </span>
+            <ForgeButton
+              variant="secondary"
+              onClick={() => void handleDetectOnPc()}
+              disabled={rescanning}
+            >
+              <RefreshCw
+                className={`w-[14px] h-[14px] ${rescanning ? "animate-spin" : ""}`}
+              />
+              {rescanning
+                ? t("Detectando…", "Scanning…")
+                : t("Detectar no PC", "Detect on PC")}
+            </ForgeButton>
+            <ForgeButton variant="primary" onClick={() => setAddEngineOpen(true)}>
+              <Plus className="w-[15px] h-[15px]" />
+              {t("Adicionar Engine", "Add Engine")}
+            </ForgeButton>
+          </>
+        }
+      />
 
       {/* Scrollable Hub Body */}
       <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">

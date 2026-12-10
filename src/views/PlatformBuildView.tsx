@@ -25,7 +25,6 @@ import {
   ForgeButton,
   ForgeCard,
   ForgeFooterBar,
-  ForgePageHeader,
   ForgeStatusBadge,
   ForgeSwitch,
   type ScreenId,
@@ -351,7 +350,7 @@ export const PlatformBuildView: React.FC<{
   return (
     <div className="h-full flex flex-col min-w-0 overflow-hidden">
       {/* Top Back Row + Platform Switcher */}
-      <div className="px-[40px] pt-[18px] flex items-center justify-between gap-[16px] shrink-0">
+      <div className="px-[40px] pt-[18px] pb-[20px] flex items-center justify-between gap-[16px] shrink-0">
         <div className="flex items-center gap-[12px] min-w-0">
           <button
             type="button"
@@ -390,22 +389,6 @@ export const PlatformBuildView: React.FC<{
             );
           })}
         </div>
-      </div>
-
-      {/* Header Title & Subtitle */}
-      <div className="[&>div]:pt-[14px] [&>div]:pb-[16px]">
-        <ForgePageHeader
-          breadcrumb=""
-          rightMeta=""
-          title={t(
-            `Opções de Build — ${projectDisplayName} (${platformMeta.label})`,
-            `Build Options — ${projectDisplayName} (${platformMeta.label})`
-          )}
-          subtitle={t(
-            "Escolha o workflow, ajuste o essencial e inicie.",
-            "Pick a workflow, adjust the essentials and launch."
-          )}
-        />
       </div>
 
       {/* Scrollable Main Content */}
