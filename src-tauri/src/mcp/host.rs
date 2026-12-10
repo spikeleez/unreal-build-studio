@@ -64,9 +64,7 @@ impl McpHost {
     }
 
     pub(crate) fn session_closed(&self) {
-        let _ = self
-            .active_sessions
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
+        self.active_sessions.fetch_sub(1, Ordering::SeqCst);
     }
 
     pub(crate) fn registry(&self) -> Arc<ToolRegistry> {
