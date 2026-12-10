@@ -1,5 +1,5 @@
 use crate::models::{
-    ArtifactCleanupResult, BuildHistoryEntry, DiskVolumeInfo, OutputConfig, OutputDateFormat,
+    ArtifactCleanupResult, BuildHistoryEntry, BuildProfile, DiskVolumeInfo, OutputConfig, OutputDateFormat,
     OutputPlatformFormat, OutputRetentionPolicy, StoredBuildFolderInfo,
 };
 use chrono::{DateTime, Local};
@@ -12,6 +12,8 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 const DEFAULT_VARIANT_TOKEN_VALUE: &str = "Default";
+const DEFAULT_CHANNEL_TOKEN_VALUE: &str = "internal";
+const DEFAULT_STEAM_BRANCH_TOKEN_VALUE: &str = "default";
 
 pub struct OutputRenderContext<'a> {
     pub project_name: &'a str,
@@ -22,6 +24,39 @@ pub struct OutputRenderContext<'a> {
     pub branch: &'a str,
     pub short_commit: &'a str,
     pub config_variant: Option<&'a str>,
+    pub channel: &'a str,
+    pub steam_branch: &'a str,
+    pub target: &'a str,
+}
+
+impl<'a> OutputRenderContext<'a> {
+    /// Context for a profile's build once the source (project, version, git state) is known.
+    pub fn for_profile(
+        profile: &'a BuildProfile,
+        project_name: &'a str,
+        version: &'a str,
+        branch: &'a str,
+        short_commit: &'a str,
+    ) -> Self {
+        Self {
+            project_name,
+            config_name: profile.unreal_config.configuration.as_str(),
+            platform: &profile.unreal_config.platform,
+            version,
+            build_number: profile.version_config.build_number,
+            branch,
+            short_commit,
+            config_variant: profile.unreal_config.selected_config_variant(),
+            channel: &profile.output_config.channel,
+            steam_branch: &profile.steam_config.set_live_branch,
+            target: &profile.unreal_config.target_name,
+        }
+    }
+}
+
+fn token_value(value: &str, fallback: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() { fallback } else { trimmed }.replace(['/', '\\'], "-")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -202,6 +237,11 @@ fn render_output_template(
         "branch" => Some(safe_branch.clone()),
         "shortcommit" | "short_commit" => Some(safe_commit.to_string()),
         "variant" | "configvariant" => Some(variant_str.clone()),
+        "channel" => Some(token_value(ctx.channel, DEFAULT_CHANNEL_TOKEN_VALUE)),
+        "steambranch" | "steam_branch" => {
+            Some(token_value(ctx.steam_branch, DEFAULT_STEAM_BRANCH_TOKEN_VALUE))
+        }
+        "target" => Some(token_value(ctx.target, ctx.project_name)),
         "date" => Some(date_str.clone()),
         "day" => Some(day_str.clone()),
         "month" => Some(month_str.clone()),
@@ -797,6 +837,7 @@ mod tests {
             organization_pattern: "{Date}-{Platform}-v{Version}".to_string(),
             date_format: OutputDateFormat::DdMmYyyy,
             platform_format: OutputPlatformFormat::Friendly,
+            channel: String::new(),
         }
     }
 
@@ -810,6 +851,9 @@ mod tests {
             branch: "feature/ui",
             short_commit: "abc1234",
             config_variant: None,
+            channel: "",
+            steam_branch: "",
+            target: "",
         }
     }
 

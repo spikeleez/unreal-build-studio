@@ -22,7 +22,7 @@ const DISABLED_MESSAGE: &str = "O servidor MCP do Unreal Build Studio está desa
 const STALE_APPROVAL_MESSAGE: &str = "O alvo da ação mudou enquanto a aprovação estava aberta. Nada foi executado; leia o estado de novo e peça outra vez.";
 const INSTRUCTIONS: &str = "Unreal Build Studio builds, packages and ships Unreal Engine games (including Steam uploads) from build profiles. \
 Start with profiles_list and env_get_overview. Use profiles_get for the full profile JSON, history_list/history_get_log to diagnose builds, \
-outputs_preview_layout to see where builds land, variants_list/variants_preview for project Config Variants and pipeline_preflight before suggesting a run. \
+outputs_preview_layout to see where builds land (outputs_list_presets/outputs_apply_preset for ready-made layouts, outputs_cleanup_plan before freeing disk), variants_list/variants_preview for project Config Variants and pipeline_preflight before suggesting a run. \
 profiles_patch edits a profile with a JSON Merge Patch (send expectedUpdatedAt from profiles_get); every change can be rolled back with profiles_undo_last_change. \
 pipeline_start returns a runId right away; follow it with pipeline_wait (sends progress notifications when you pass a progressToken) or pipeline_status. \
 queue_* manages the build queue and schedules_* the automatic schedules. \

@@ -710,16 +710,13 @@ fn execute_inner(
     } else {
         short_commit.as_str()
     };
-    let out_ctx = OutputRenderContext {
-        project_name: &inspection.project_name,
-        config_name: profile.unreal_config.configuration.as_str(),
-        platform: &profile.unreal_config.platform,
-        version: &version_str,
-        build_number: profile.version_config.build_number,
-        branch: &branch_label,
-        short_commit: effective_commit,
-        config_variant: profile.unreal_config.selected_config_variant(),
-    };
+    let out_ctx = OutputRenderContext::for_profile(
+        profile,
+        &inspection.project_name,
+        &version_str,
+        &branch_label,
+        effective_commit,
+    );
     let resolved_layout = resolve_output_layout(&profile.output_config, &out_ctx);
     let (output_dir, group_dir_opt) = match existing_output_override
         .map(str::trim)

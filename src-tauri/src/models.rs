@@ -660,6 +660,12 @@ pub fn default_organization_pattern() -> String {
     "{Date}-{Platform}-v{Version}".to_string()
 }
 
+pub const DEFAULT_OUTPUT_CHANNELS: [&str; 4] = ["steam", "internal", "qa", "release"];
+
+pub fn default_output_channels() -> Vec<String> {
+    DEFAULT_OUTPUT_CHANNELS.iter().map(|c| c.to_string()).collect()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OutputConfig {
@@ -678,6 +684,9 @@ pub struct OutputConfig {
     pub date_format: OutputDateFormat,
     #[serde(default)]
     pub platform_format: OutputPlatformFormat,
+    /// Audience of the build (one of `GlobalSettings::output_channels`), used by the `{Channel}` token.
+    #[serde(default)]
+    pub channel: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -943,6 +952,8 @@ pub struct GlobalSettings {
     pub appearance: AppearanceSettings,
     #[serde(default)]
     pub mcp: McpSettings,
+    #[serde(default = "default_output_channels")]
+    pub output_channels: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]

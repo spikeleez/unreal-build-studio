@@ -17,16 +17,13 @@ pub(crate) fn output_layout(
     source: SourceContext<'_>,
 ) -> output_mgr::ResolvedOutputLayout {
     let version = versioning::format_version(&profile.version_config);
-    let ctx = output_mgr::OutputRenderContext {
-        project_name: source.project_name,
-        config_name: profile.unreal_config.configuration.as_str(),
-        platform: &profile.unreal_config.platform,
-        version: &version,
-        build_number: profile.version_config.build_number,
-        branch: source.branch,
-        short_commit: source.short_commit,
-        config_variant: profile.unreal_config.selected_config_variant(),
-    };
+    let ctx = output_mgr::OutputRenderContext::for_profile(
+        profile,
+        source.project_name,
+        &version,
+        source.branch,
+        source.short_commit,
+    );
     output_mgr::resolve_output_layout(&profile.output_config, &ctx)
 }
 
