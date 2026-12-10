@@ -4,6 +4,8 @@ use rmcp::ServiceExt;
 use tauri::{AppHandle, Manager};
 
 const PIPE_PREFIX: &str = "UnrealBuildStudio-mcp";
+#[cfg(windows)]
+const ACCEPT_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// Per-user pipe name so that two Windows accounts on one machine never share an endpoint.
 pub(crate) fn pipe_name() -> String {
@@ -45,7 +47,15 @@ async fn run_listener(app: &AppHandle, pipe_name: &str) -> std::io::Result<()> {
     app.state::<McpHost>().set_listening(true);
 
     loop {
-        server.connect().await?;
+        // A client that connects and leaves before the accept completes only spoils this
+        // instance; replace it and keep listening.
+        if server.connect().await.is_err() {
+            tokio::time::sleep(ACCEPT_RETRY_DELAY).await;
+            server = ServerOptions::new()
+                .reject_remote_clients(true)
+                .create(pipe_name)?;
+            continue;
+        }
         let connected = server;
         server = ServerOptions::new()
             .reject_remote_clients(true)
