@@ -8,6 +8,7 @@ use crate::models::{
     SteamConfig, SteamDepotConfig, SteamFileMapping, ThemeMode, UnrealBuildConfig, UpdateChannel,
     VersionConfig,
 };
+use crate::window_state::WindowGeometryMap;
 use chrono::Utc;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -625,6 +626,26 @@ pub fn save_queue(data_dir: &Path, snapshot: &BuildQueueSnapshot) -> Result<(), 
         .map_err(|e| format!("Erro serializando fila de builds: {e}"))?;
     write_atomic(&data_dir.join(QUEUE_FILE), json.as_bytes())
         .map_err(|e| format!("Erro salvando fila de builds: {e}"))
+}
+
+const WINDOW_STATE_FILE: &str = "window_state.json";
+
+pub fn load_window_states(data_dir: &Path) -> Result<WindowGeometryMap, String> {
+    let path = data_dir.join(WINDOW_STATE_FILE);
+    if !path.exists() {
+        return Ok(WindowGeometryMap::new());
+    }
+    let raw = fs::read_to_string(&path).map_err(|e| format!("Erro lendo estado da janela: {e}"))?;
+    serde_json::from_str::<WindowGeometryMap>(&raw)
+        .map_err(|e| format!("Erro parseando estado da janela: {e}"))
+}
+
+pub fn save_window_states(data_dir: &Path, states: &WindowGeometryMap) -> Result<(), String> {
+    fs::create_dir_all(data_dir).map_err(|e| format!("Erro criando pasta AppData: {e}"))?;
+    let json = serde_json::to_string_pretty(states)
+        .map_err(|e| format!("Erro serializando estado da janela: {e}"))?;
+    write_atomic(&data_dir.join(WINDOW_STATE_FILE), json.as_bytes())
+        .map_err(|e| format!("Erro salvando estado da janela: {e}"))
 }
 
 #[cfg(test)]
