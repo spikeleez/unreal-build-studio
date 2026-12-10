@@ -1,10 +1,14 @@
+mod approval;
 mod args;
 mod audit;
 mod bridge;
 mod host;
+mod json_patch;
+mod profile_editor;
 mod registry;
 mod resources;
 mod server;
+mod snapshots;
 mod tools;
 mod transport_pipe;
 
@@ -25,4 +29,13 @@ pub(crate) async fn list_mcp_audit(
 ) -> Result<Vec<audit::AuditEntry>, String> {
     let log = host.audit_log();
     crate::services::run_blocking(move || log.recent(limit)).await
+}
+
+#[tauri::command]
+pub(crate) fn resolve_mcp_approval(
+    host: tauri::State<'_, McpHost>,
+    id: String,
+    approved: bool,
+) -> bool {
+    host.approvals().resolve(&id, approved)
 }

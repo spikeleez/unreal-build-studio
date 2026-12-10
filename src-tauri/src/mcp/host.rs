@@ -1,3 +1,4 @@
+use super::approval::ApprovalBroker;
 use super::audit::AuditLog;
 use super::registry::ToolRegistry;
 use super::{tools, transport_pipe, BRIDGE_FLAG};
@@ -28,6 +29,7 @@ pub(crate) struct McpHost {
     active_sessions: AtomicUsize,
     registry: Arc<ToolRegistry>,
     audit: AuditLog,
+    approvals: ApprovalBroker,
     pipe_name: String,
 }
 
@@ -39,6 +41,7 @@ impl McpHost {
             active_sessions: AtomicUsize::new(0),
             registry: Arc::new(tools::build_registry()),
             audit: AuditLog::new(data_dir),
+            approvals: ApprovalBroker::default(),
             pipe_name: transport_pipe::pipe_name(),
         }
     }
@@ -69,6 +72,10 @@ impl McpHost {
 
     pub(crate) fn registry(&self) -> Arc<ToolRegistry> {
         Arc::clone(&self.registry)
+    }
+
+    pub(crate) fn approvals(&self) -> &ApprovalBroker {
+        &self.approvals
     }
 
     pub(crate) fn audit_log(&self) -> AuditLog {

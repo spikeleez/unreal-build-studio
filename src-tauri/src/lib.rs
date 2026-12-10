@@ -782,6 +782,7 @@ pub fn run() {
             config_variants::commands::preview_config_variant,
             mcp::get_mcp_status,
             mcp::list_mcp_audit,
+            mcp::resolve_mcp_approval,
             get_app_update_status,
             queue_dispatcher::get_build_queue,
             queue_dispatcher::enqueue_profile_builds,

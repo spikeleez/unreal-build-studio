@@ -9,24 +9,44 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager, State};
 
 pub(crate) type ToolFuture = Pin<Box<dyn Future<Output = Result<Value, String>> + Send>>;
+pub(crate) type ApprovalFuture =
+    Pin<Box<dyn Future<Output = Result<ApprovalDraft, String>> + Send>>;
 type ToolHandler = Arc<dyn Fn(ToolContext, ToolArgs) -> ToolFuture + Send + Sync>;
+type ApprovalDescriber = Arc<dyn Fn(ToolContext, ToolArgs) -> ApprovalFuture + Send + Sync>;
 
-/// How much a tool can change. Drives the MCP annotations advertised to clients.
+/// How much a tool can change. Drives the MCP annotations and whether the user must
+/// approve the call in the app before it runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ToolRisk {
     Read,
+    Write,
+    Sensitive,
+    Destructive,
 }
 
 impl ToolRisk {
+    pub(crate) fn requires_approval(self) -> bool {
+        matches!(self, ToolRisk::Sensitive | ToolRisk::Destructive)
+    }
+
     fn annotations(self, title: &str) -> ToolAnnotations {
+        let base = ToolAnnotations::with_title(title).open_world(false);
         match self {
-            ToolRisk::Read => ToolAnnotations::with_title(title)
-                .read_only(true)
-                .destructive(false)
-                .idempotent(true)
-                .open_world(false),
+            ToolRisk::Read => base.read_only(true).destructive(false).idempotent(true),
+            ToolRisk::Write | ToolRisk::Sensitive => {
+                base.read_only(false).destructive(false).idempotent(false)
+            }
+            ToolRisk::Destructive => base.read_only(false).destructive(true).idempotent(false),
         }
     }
+}
+
+/// What the approval dialog shows before a sensitive or destructive tool runs.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ApprovalDraft {
+    pub(crate) title: String,
+    pub(crate) summary: String,
+    pub(crate) details: Vec<String>,
 }
 
 pub(crate) struct ToolSpec {
@@ -50,15 +70,20 @@ impl ToolSpec {
 #[derive(Clone)]
 pub(crate) struct ToolContext {
     app: AppHandle,
+    client: String,
 }
 
 impl ToolContext {
-    pub(crate) fn new(app: AppHandle) -> Self {
-        Self { app }
+    pub(crate) fn new(app: AppHandle, client: String) -> Self {
+        Self { app, client }
     }
 
     pub(crate) fn app(&self) -> &AppHandle {
         &self.app
+    }
+
+    pub(crate) fn client(&self) -> &str {
+        &self.client
     }
 
     pub(crate) fn state(&self) -> State<'_, AppState> {
@@ -69,6 +94,15 @@ impl ToolContext {
 struct RegisteredTool {
     spec: ToolSpec,
     handler: ToolHandler,
+    describe_approval: Option<ApprovalDescriber>,
+}
+
+/// A prepared call. When `approval` is present the caller must get the user's consent
+/// for the described action before invoking `run`.
+pub(crate) struct ToolInvocation {
+    pub(crate) approval: Option<ApprovalFuture>,
+    pub(crate) destructive: bool,
+    pub(crate) run: Box<dyn FnOnce() -> ToolFuture + Send>,
 }
 
 #[derive(Default)]
@@ -82,9 +116,48 @@ impl ToolRegistry {
         F: Fn(ToolContext, ToolArgs) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<Value, String>> + Send + 'static,
     {
+        debug_assert!(
+            !spec.risk.requires_approval(),
+            "{} needs register_with_approval",
+            spec.name
+        );
+        self.insert(spec, handler, None);
+    }
+
+    pub(crate) fn register_with_approval<D, DFut, F, Fut>(
+        &mut self,
+        spec: ToolSpec,
+        describe: D,
+        handler: F,
+    ) where
+        D: Fn(ToolContext, ToolArgs) -> DFut + Send + Sync + 'static,
+        DFut: Future<Output = Result<ApprovalDraft, String>> + Send + 'static,
+        F: Fn(ToolContext, ToolArgs) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Value, String>> + Send + 'static,
+    {
+        let describe: ApprovalDescriber = Arc::new(move |ctx, args| Box::pin(describe(ctx, args)));
+        self.insert(spec, handler, Some(describe));
+    }
+
+    fn insert<F, Fut>(
+        &mut self,
+        spec: ToolSpec,
+        handler: F,
+        describe_approval: Option<ApprovalDescriber>,
+    ) where
+        F: Fn(ToolContext, ToolArgs) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<Value, String>> + Send + 'static,
+    {
         let name = spec.name;
         let handler: ToolHandler = Arc::new(move |ctx, args| Box::pin(handler(ctx, args)));
-        let previous = self.tools.insert(name, RegisteredTool { spec, handler });
+        let previous = self.tools.insert(
+            name,
+            RegisteredTool {
+                spec,
+                handler,
+                describe_approval,
+            },
+        );
         debug_assert!(previous.is_none(), "duplicate MCP tool: {name}");
     }
 
@@ -92,13 +165,29 @@ impl ToolRegistry {
         self.tools.values().map(|t| t.spec.to_tool()).collect()
     }
 
-    pub(crate) fn invoke(
+    pub(crate) fn prepare(
         &self,
         name: &str,
         ctx: ToolContext,
         args: ToolArgs,
-    ) -> Option<ToolFuture> {
-        self.tools.get(name).map(|t| (t.handler)(ctx, args))
+    ) -> Option<ToolInvocation> {
+        let tool = self.tools.get(name)?;
+        let approval: Option<ApprovalFuture> = if tool.spec.risk.requires_approval() {
+            Some(match tool.describe_approval.as_ref() {
+                Some(describe) => describe(ctx.clone(), args.clone()),
+                None => Box::pin(async {
+                    Err("Ferramenta sem descrição de aprovação.".to_string())
+                }),
+            })
+        } else {
+            None
+        };
+        let handler = Arc::clone(&tool.handler);
+        Some(ToolInvocation {
+            approval,
+            destructive: tool.spec.risk == ToolRisk::Destructive,
+            run: Box::new(move || handler(ctx, args)),
+        })
     }
 }
 

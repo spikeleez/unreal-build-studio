@@ -18,3 +18,27 @@ export interface McpAuditEntry {
   durationMs: number;
   error?: string | null;
 }
+
+export interface McpApprovalRequest {
+  id: string;
+  client: string;
+  tool: string;
+  title: string;
+  summary: string;
+  details: string[];
+  destructive: boolean;
+  expiresAt: string;
+}
+
+export interface McpApprovalResolvedEvent {
+  id: string;
+  approved: boolean;
+}
+
+export type McpProfileChangeAction = "created" | "updated" | "deleted" | "restored";
+
+export interface McpProfilesChangedEvent {
+  profileId: string;
+  action: McpProfileChangeAction;
+  client: string;
+}

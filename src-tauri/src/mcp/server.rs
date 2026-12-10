@@ -1,7 +1,8 @@
+use super::approval::{ApprovalRequest, APPROVAL_TIMEOUT};
 use super::args::ToolArgs;
 use super::audit::{AuditEntry, AuditLog};
 use super::host::McpHost;
-use super::registry::{ToolContext, ToolRegistry};
+use super::registry::{ToolContext, ToolInvocation, ToolRegistry};
 use super::resources;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
@@ -10,6 +11,7 @@ use rmcp::model::{
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData as McpError, RoleServer, ServerHandler};
+use serde_json::Value;
 use std::sync::Arc;
 use std::time::Instant;
 use tauri::{AppHandle, Manager};
@@ -19,7 +21,8 @@ const DISABLED_MESSAGE: &str = "O servidor MCP do Unreal Build Studio está desa
 const INSTRUCTIONS: &str = "Unreal Build Studio builds, packages and ships Unreal Engine games (including Steam uploads) from build profiles. \
 Start with profiles_list and env_get_overview. Use profiles_get for the full profile JSON, history_list/history_get_log to diagnose builds, \
 outputs_preview_layout to see where builds land, variants_list/variants_preview for project Config Variants and pipeline_preflight before suggesting a run. \
-This server is read-only for now: it never changes files, profiles or settings. Secrets (Steam password, GitHub PAT, webhook URLs) are never exposed.";
+profiles_patch edits a profile with a JSON Merge Patch (send expectedUpdatedAt from profiles_get); every change can be rolled back with profiles_undo_last_change. \
+Deleting profiles and changing global settings wait for the user to approve in the app window; if they deny or do not answer, report it and do not retry in a loop. Secrets (Steam password, GitHub PAT, webhook URLs) are never exposed.";
 
 #[derive(Clone)]
 pub(crate) struct StudioMcpServer {
@@ -35,6 +38,36 @@ impl StudioMcpServer {
             registry,
             audit,
         }
+    }
+
+    async fn run_invocation(
+        &self,
+        tool: &str,
+        client: &str,
+        invocation: ToolInvocation,
+    ) -> Result<Value, String> {
+        if let Some(describe) = invocation.approval {
+            let draft = describe.await?;
+            let request = ApprovalRequest {
+                id: uuid::Uuid::new_v4().to_string(),
+                client: client.to_string(),
+                tool: tool.to_string(),
+                title: draft.title,
+                summary: draft.summary,
+                details: draft.details,
+                destructive: invocation.destructive,
+                expires_at: (chrono::Utc::now()
+                    + chrono::Duration::from_std(APPROVAL_TIMEOUT).unwrap_or_default())
+                .to_rfc3339(),
+            };
+            self.app
+                .state::<McpHost>()
+                .approvals()
+                .request(&self.app, request)
+                .await
+                .into_result()?;
+        }
+        (invocation.run)().await
     }
 
     fn ensure_enabled(&self) -> Result<(), McpError> {
@@ -86,19 +119,22 @@ impl ServerHandler for StudioMcpServer {
         self.ensure_enabled()?;
         let args = ToolArgs::new(request.arguments);
         let arguments = args.as_value();
-        let ctx = ToolContext::new(self.app.clone());
-        let future = self
+        let client = client_name(&context);
+        let ctx = ToolContext::new(self.app.clone(), client.clone());
+        let invocation = self
             .registry
-            .invoke(&request.name, ctx, args)
+            .prepare(&request.name, ctx, args)
             .ok_or_else(|| {
                 McpError::invalid_params(format!("Ferramenta desconhecida: {}", request.name), None)
             })?;
 
         let started = Instant::now();
-        let outcome = future.await;
+        let outcome = self
+            .run_invocation(&request.name, &client, invocation)
+            .await;
         let _ = self.audit.append(&AuditEntry {
             at: chrono::Utc::now().to_rfc3339(),
-            client: client_name(&context),
+            client,
             tool: request.name.to_string(),
             arguments,
             ok: outcome.is_ok(),
@@ -119,7 +155,7 @@ impl ServerHandler for StudioMcpServer {
         _context: RequestContext<RoleServer>,
     ) -> Result<ListResourcesResult, McpError> {
         self.ensure_enabled()?;
-        let ctx = ToolContext::new(self.app.clone());
+        let ctx = ToolContext::new(self.app.clone(), client_name(&_context));
         resources::list(&ctx)
             .await
             .map(ListResourcesResult::with_all_items)
@@ -140,10 +176,10 @@ impl ServerHandler for StudioMcpServer {
     async fn read_resource(
         &self,
         request: ReadResourceRequestParams,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, McpError> {
         self.ensure_enabled()?;
-        let ctx = ToolContext::new(self.app.clone());
+        let ctx = ToolContext::new(self.app.clone(), client_name(&context));
         resources::read(&ctx, &request.uri)
             .await
             .map(Into::into)

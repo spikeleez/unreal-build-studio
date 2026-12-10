@@ -1,5 +1,6 @@
 import React from "react";
 import { api } from "../../api/tauri";
+import { McpApprovalModal } from "../../components/McpApprovalModal";
 import { ActiveTaskExitModal, CloseAppModal } from "../../components/TrayUI";
 import type { ArtifactCleanupResult } from "../../types/models";
 import { formatBytes } from "../../utils/format";
@@ -7,9 +8,11 @@ import { CleanupConfirmModal } from "../../views/OutputDiskView";
 import { CancelConfirmModal } from "../../views/PipelineExecutionViews";
 import { PatchNotesModal } from "../../views/WelcomeAndPatchNotesView";
 import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
+import { useMcpApprovals } from "../hooks/useMcpApprovals";
 
 export const AppGlobalModals: React.FC = () => {
   const { modals, closeFlow, traySnapshot, actions } = useAppControllerContext();
+  const mcpApprovals = useMcpApprovals();
   const {
     currentAppVersion,
     diskInfo,
@@ -40,6 +43,12 @@ export const AppGlobalModals: React.FC = () => {
 
   return (
     <>
+      <McpApprovalModal
+        request={mcpApprovals.current}
+        pendingCount={mcpApprovals.pendingCount}
+        onRespond={(approved) => void mcpApprovals.respond(approved)}
+      />
+
       <CancelConfirmModal
         open={modals.cancelModalOpen}
         onClose={() => modals.setCancelModalOpen(false)}
