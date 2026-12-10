@@ -26,6 +26,7 @@ mod tray_manager;
 mod unreal;
 mod vault;
 mod versioning;
+mod window_state;
 
 use models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, DiskVolumeInfo,
@@ -1025,7 +1026,8 @@ pub fn run() {
                 &|_, _| {},
             );
             app.manage(queue_dispatcher::BuildQueueState::load(data_dir.clone()));
-            app.manage(build_scheduler::BuildSchedulerState::load(data_dir));
+            app.manage(build_scheduler::BuildSchedulerState::load(data_dir.clone()));
+            app.manage(window_state::WindowStateStore::load(data_dir));
             build_scheduler::start_scheduler(app.handle().clone());
             tray_manager::setup_tray_and_windows(app)?;
             app.state::<AppState>().start_single_instance_ipc(app.handle());

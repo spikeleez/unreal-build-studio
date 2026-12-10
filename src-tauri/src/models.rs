@@ -184,6 +184,8 @@ fn default_notification_volume() -> u8 {
 }
 
 pub const DEFAULT_UI_SCALE_PERCENT: u16 = 100;
+pub const MIN_UI_SCALE_PERCENT: u16 = 75;
+pub const MAX_UI_SCALE_PERCENT: u16 = 150;
 
 fn default_ui_scale_percent() -> u16 {
     DEFAULT_UI_SCALE_PERCENT
@@ -228,6 +230,15 @@ impl Default for AppearanceSettings {
             text_size: TextSize::default(),
             motion_level: MotionLevel::default(),
         }
+    }
+}
+
+impl AppearanceSettings {
+    pub fn webview_zoom_factor(&self) -> f64 {
+        f64::from(
+            self.ui_scale_percent
+                .clamp(MIN_UI_SCALE_PERCENT, MAX_UI_SCALE_PERCENT),
+        ) / 100.0
     }
 }
 
