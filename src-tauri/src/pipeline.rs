@@ -34,7 +34,7 @@ use crate::unreal::{
 };
 use crate::vault::{get_github_pat, get_profile_secrets};
 use crate::versioning::{
-    format_steam_description, format_version, update_default_game_ini_version,
+    format_steam_description, format_version, update_default_game_ini_version, VersionParts,
 };
 use chrono::Utc;
 use std::path::{Path, PathBuf};
@@ -697,7 +697,8 @@ fn execute_inner(
     }
 
     // Versioning
-    let version_str = format_version(&profile.version_config);
+    let version_parts = VersionParts::from_config(&profile.version_config);
+    let version_str = version_parts.full();
     let steam_desc = format_steam_description(
         &profile.version_config,
         &inspection.project_name,
@@ -715,7 +716,7 @@ fn execute_inner(
     let out_ctx = OutputRenderContext::for_profile(
         profile,
         &inspection.project_name,
-        &version_str,
+        &version_parts,
         &branch_label,
         effective_commit,
     );

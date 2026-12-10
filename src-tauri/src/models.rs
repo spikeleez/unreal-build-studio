@@ -477,8 +477,6 @@ pub struct GitProfileConfig {
     pub dirty_policy: GitDirtyPolicy,
     pub restore_branch_after_build: bool,
     #[serde(default)]
-    pub update_submodules: bool,
-    #[serde(default)]
     pub lfs_pull: bool,
     #[serde(default)]
     pub tag_on_success: bool,
@@ -656,8 +654,10 @@ impl UnrealBuildConfig {
     }
 }
 
+pub const DEFAULT_ORGANIZATION_PATTERN: &str = "{Date}-{Platform}-v{Version}-{Stage}";
+
 pub fn default_organization_pattern() -> String {
-    "{Date}-{Platform}-v{Version}".to_string()
+    DEFAULT_ORGANIZATION_PATTERN.to_string()
 }
 
 pub const DEFAULT_OUTPUT_CHANNELS: [&str; 4] = ["steam", "internal", "qa", "release"];

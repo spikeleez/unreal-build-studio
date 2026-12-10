@@ -4,12 +4,13 @@ use crate::models::{
     BuildProfile, ExportedProfileEnvelope, GitProfileConfig, OutputConfig, ProjectRepoConfig,
     ProjectRepoConfigStatus, ProjectRepoPreset, SteamConfig, UnrealBuildConfig,
 };
-use crate::storage;
+use crate::{output_mgr, storage};
 use chrono::Utc;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+const REPO_CONFIG_SCHEMA_VERSION: u32 = 2;
 pub const CANONICAL_REPO_CONFIG_FILE: &str = "unreal-build.config.json";
 const FALLBACK_REPO_CONFIG_FILES: &[&str] = &[
     "unreal-build.config.json",
@@ -87,20 +88,30 @@ fn sanitize_steam_for_repo(mut cfg: SteamConfig) -> SteamConfig {
     cfg
 }
 
+fn migrate_repo_config(cfg: &mut ProjectRepoConfig) {
+    if cfg.schema_version < 2 {
+        output_mgr::split_stage_from_version_tokens(&mut cfg.output_config);
+        cfg.schema_version = REPO_CONFIG_SCHEMA_VERSION;
+    }
+}
+
 fn parse_repo_config_file(path: &Path) -> Result<ProjectRepoConfig, String> {
     let raw = fs::read_to_string(path)
         .map_err(|e| format!("Falha ao ler {}: {e}", path.display()))?;
 
-    if let Ok(cfg) = serde_json::from_str::<ProjectRepoConfig>(&raw) {
+    if let Ok(mut cfg) = serde_json::from_str::<ProjectRepoConfig>(&raw) {
+        migrate_repo_config(&mut cfg);
         return Ok(cfg);
     }
 
     if let Ok(env) = serde_json::from_str::<ExportedProfileEnvelope>(&raw) {
-        let p = env.profile;
+        let mut p = env.profile;
+        storage::migrate_profile(&mut p);
         return Ok(repo_config_from_profile(&p, &p.name, "", HashMap::new()));
     }
 
-    if let Ok(p) = serde_json::from_str::<BuildProfile>(&raw) {
+    if let Ok(mut p) = serde_json::from_str::<BuildProfile>(&raw) {
+        storage::migrate_profile(&mut p);
         return Ok(repo_config_from_profile(&p, &p.name, "", HashMap::new()));
     }
 
@@ -117,7 +128,7 @@ fn repo_config_from_profile(
     presets: HashMap<String, ProjectRepoPreset>,
 ) -> ProjectRepoConfig {
     ProjectRepoConfig {
-        schema_version: 1,
+        schema_version: REPO_CONFIG_SCHEMA_VERSION,
         project_name: project_name.to_string(),
         engine_association: engine_assoc.to_string(),
         updated_at: Utc::now().to_rfc3339(),
@@ -397,5 +408,20 @@ mod tests {
         assert_eq!(reset.steam_config.steam_sdk_path_override, "E:\\LocalSDK");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn old_repo_config_keeps_the_stage_in_version_tokens() {
+        let profile = storage::create_blank_profile("Arena", "C:\\Builds");
+        let mut cfg = repo_config_from_profile(&profile, "Arena", "5.8", HashMap::new());
+        cfg.schema_version = 1;
+        cfg.output_config.folder_name_pattern = "{ProjectName}_v{Version}".to_string();
+        migrate_repo_config(&mut cfg);
+        assert_eq!(cfg.schema_version, REPO_CONFIG_SCHEMA_VERSION);
+        assert_eq!(cfg.output_config.folder_name_pattern, "{ProjectName}_v{Version}-{Stage}");
+
+        cfg.output_config.folder_name_pattern = "{ProjectName}_v{Version}".to_string();
+        migrate_repo_config(&mut cfg);
+        assert_eq!(cfg.output_config.folder_name_pattern, "{ProjectName}_v{Version}");
     }
 }

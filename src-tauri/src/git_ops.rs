@@ -19,6 +19,8 @@ use std::os::windows::process::CommandExt;
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 const AUTO_STASH_MESSAGE: &str = "UnrealSteamStudio-AutoStash";
+/// Submodules are realigned by the post-sync step, so their pointers never count as local changes.
+const IGNORE_SUBMODULES_ARG: &str = "--ignore-submodules=all";
 
 fn git_cmd(repo_dir: &Path) -> Command {
     let mut cmd = Command::new("git");
@@ -312,7 +314,7 @@ pub fn inspect_git_quick(project_or_repo_dir: &Path) -> Option<(String, bool, Op
                 .unwrap_or_default()
         });
         let h_dirty = s.spawn(move || {
-            run_git_readonly_capture(r2, &["status", "--porcelain", "--untracked-files=no"])
+            run_git_readonly_capture(r2, &["status", "--porcelain", "--untracked-files=no", IGNORE_SUBMODULES_ARG])
                 .map(|out| out.lines().any(|l| !l.trim().is_empty()))
                 .unwrap_or(false)
         });
@@ -399,7 +401,7 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
                 .filter(|v| !v.is_empty())
         });
         let h_status = s.spawn(move || {
-            run_git_readonly_capture(r, &["status", "--porcelain"]).unwrap_or_default()
+            run_git_readonly_capture(r, &["status", "--porcelain", IGNORE_SUBMODULES_ARG]).unwrap_or_default()
         });
         let h_ab = s.spawn(move || {
             run_git_readonly_capture(r, &["rev-list", "--left-right", "--count", "HEAD...@{upstream}"])
@@ -1388,20 +1390,33 @@ pub fn run_post_sync_steps<F>(
 where
     F: FnMut(&str, &str),
 {
-    if !config.update_submodules && !config.lfs_pull {
+    let repo_dir = get_git_repo_root(checkout_dir).unwrap_or_else(|| checkout_dir.to_path_buf());
+    let has_submodules = repo_dir.join(".gitmodules").is_file();
+    if !has_submodules && !config.lfs_pull {
         return Ok(());
     }
-    let repo_dir = get_git_repo_root(checkout_dir).unwrap_or_else(|| checkout_dir.to_path_buf());
     let remote = get_primary_remote(&repo_dir).unwrap_or_else(|| "origin".to_string());
     let remote_url = run_git_readonly_capture(&repo_dir, &["remote", "get-url", &remote]).ok();
 
-    if config.update_submodules {
+    if has_submodules {
         log("info", "Atualizando submódulos (git submodule update --init --recursive)...");
-        run_git_cmd_capture(
+        let updated = run_git_cmd_capture(
             git_cmd_with_pat(&repo_dir, pat, remote_url.as_deref()),
-            &["submodule", "update", "--init", "--recursive"],
+            &["submodule", "sync", "--recursive"],
         )
-        .map_err(|e| format!("Falha atualizando submódulos: {e}"))?;
+        .and_then(|_| {
+            run_git_cmd_capture(
+                git_cmd_with_pat(&repo_dir, pat, remote_url.as_deref()),
+                &["submodule", "update", "--init", "--recursive"],
+            )
+        });
+        match updated {
+            Ok(_) => log("success", "Submódulos atualizados."),
+            Err(e) => log(
+                "warn",
+                &format!("Falha atualizando submódulos, a build segue com o conteúdo atual deles: {e}"),
+            ),
+        }
     }
     if config.lfs_pull {
         log("info", "Baixando arquivos Git LFS (git lfs pull)...");

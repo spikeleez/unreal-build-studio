@@ -70,11 +70,11 @@ export const OutputStructureConfigurator: React.FC<OutputStructureConfiguratorPr
 
   const organizeBuilds = Boolean(oc.organizeBuilds);
   const organizationPattern =
-    oc.organizationPattern ?? "{Date}-{Platform}-v{Version}";
+    oc.organizationPattern ?? "{Date}-{Platform}-v{Version}-{Stage}";
   const folderNamePattern = oc.folderNamePattern ?? "{ProjectName}";
   const zipNamePattern =
     oc.zipNamePattern ??
-    "{ProjectName}_{Platform}_{Config}_v{Version}_b{Build}";
+    "{ProjectName}_{Platform}_{Config}_v{Version}-{Stage}_b{Build}";
   const dateFormat: OutputDateFormat = oc.dateFormat ?? "dd_mm_yyyy";
   const platformFormat: OutputPlatformFormat = oc.platformFormat ?? "unreal";
 
@@ -242,19 +242,19 @@ export const OutputStructureConfigurator: React.FC<OutputStructureConfiguratorPr
     () => [
       {
         label: t("Data / Plataforma-Versão", "Date / Platform-Version"),
-        pattern: "{Date}/{Platform}-v{Version}",
+        pattern: "{Date}/{Platform}-v{Version}-{Stage}",
       },
       {
         label: t("Plataforma / Config / vVersão", "Platform / Config / vVersion"),
-        pattern: "{Platform}/{Config}/v{Version}",
+        pattern: "{Platform}/{Config}/v{Version}-{Stage}",
       },
       {
         label: t("Data-Plataforma-Versão", "Date-Platform-Version"),
-        pattern: "{Date}-{Platform}-v{Version}",
+        pattern: "{Date}-{Platform}-v{Version}-{Stage}",
       },
       {
         label: t("Branch / Build #", "Branch / Build #"),
-        pattern: "{Branch}/b{Build}-v{Version}",
+        pattern: "{Branch}/b{Build}-v{Version}-{Stage}",
       },
     ],
     [t]
@@ -437,7 +437,7 @@ export const OutputStructureConfigurator: React.FC<OutputStructureConfiguratorPr
                     organizeBuilds: true,
                     organizationPattern: oc.organizationPattern?.trim()
                       ? oc.organizationPattern
-                      : "{Date}-{Platform}-v{Version}",
+                      : "{Date}-{Platform}-v{Version}-{Stage}",
                   });
                 } else {
                   setActiveField("folderNamePattern");

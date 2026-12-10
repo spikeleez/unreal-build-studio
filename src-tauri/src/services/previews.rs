@@ -16,7 +16,7 @@ pub(crate) fn output_layout(
     profile: &BuildProfile,
     source: SourceContext<'_>,
 ) -> output_mgr::ResolvedOutputLayout {
-    let version = versioning::format_version(&profile.version_config);
+    let version = versioning::VersionParts::from_config(&profile.version_config);
     let ctx = output_mgr::OutputRenderContext::for_profile(
         profile,
         source.project_name,

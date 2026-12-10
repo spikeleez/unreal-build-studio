@@ -41,7 +41,7 @@ pub(super) fn register(registry: &mut ToolRegistry) {
             name: "outputs_list_presets",
             title: "Presets de organização",
             description: "Ready-made output layouts (folder, group and zip patterns) plus the {Channel} list from settings. \
-Tokens: {ProjectName} {Config} {Platform} {Version} {Build} {Branch} {ShortCommit} {Variant} {Channel} {SteamBranch} {Target} {Date} {Day} {Month} {Year} {Time}; zip also {FolderName} {GroupName}.",
+Tokens: {ProjectName} {Config} {Platform} {Version} {Stage} {Build} {Branch} {ShortCommit} {Variant} {Channel} {SteamBranch} {Target} {Date} {Day} {Month} {Year} {Time}; zip also {FolderName} {GroupName}.",
             input_schema: empty_schema(),
             risk: ToolRisk::Read,
         },

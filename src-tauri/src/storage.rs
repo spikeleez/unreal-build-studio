@@ -183,20 +183,25 @@ pub fn save_settings(data_dir: &Path, settings: &GlobalSettings) -> Result<(), S
     write_atomic(&path, json.as_bytes()).map_err(|e| format!("Erro salvando configurações: {e}"))
 }
 
-pub const CURRENT_PROFILE_REVISION: u32 = 1;
+pub const CURRENT_PROFILE_REVISION: u32 = 2;
 
-fn migrate_legacy_profile_defaults(profile: &mut BuildProfile) -> bool {
+pub(crate) fn migrate_profile(profile: &mut BuildProfile) -> bool {
     if profile.profile_revision >= CURRENT_PROFILE_REVISION {
         return false;
     }
-    // Legacy v0 profiles had skip_cooking_editor_content=true and make_binary_config=true
-    // enabled by default, which causes Unreal NeverCook failures on /Engine/Editor* refs.
-    profile.unreal_config.skip_cooking_editor_content = false;
-    profile.unreal_config.make_binary_config = false;
-    if profile.git_config.target_mode == GitTargetMode::DefaultBranch
-        && profile.git_config.target_branch.trim() == "main"
-    {
-        profile.git_config.target_branch.clear();
+    if profile.profile_revision < 1 {
+        // Legacy v0 profiles had skip_cooking_editor_content=true and make_binary_config=true
+        // enabled by default, which causes Unreal NeverCook failures on /Engine/Editor* refs.
+        profile.unreal_config.skip_cooking_editor_content = false;
+        profile.unreal_config.make_binary_config = false;
+        if profile.git_config.target_mode == GitTargetMode::DefaultBranch
+            && profile.git_config.target_branch.trim() == "main"
+        {
+            profile.git_config.target_branch.clear();
+        }
+    }
+    if profile.profile_revision < 2 {
+        crate::output_mgr::split_stage_from_version_tokens(&mut profile.output_config);
     }
     profile.profile_revision = CURRENT_PROFILE_REVISION;
     true
@@ -228,7 +233,6 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             auto_pull: true,
             dirty_policy: GitDirtyPolicy::Abort,
             restore_branch_after_build: false,
-            update_submodules: false,
             lfs_pull: false,
             tag_on_success: false,
             tag_pattern: crate::models::default_tag_pattern(),
@@ -299,7 +303,7 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
         },
         output_config: OutputConfig {
             output_root_dir: builds_root.to_string(),
-            folder_name_pattern: "{ProjectName}_{Config}_v{Version}".to_string(),
+            folder_name_pattern: "{ProjectName}_{Config}_v{Version}-{Stage}".to_string(),
             retention_policy: OutputRetentionPolicy::KeepLastN,
             keep_last_count: 3,
             create_zip: false,
@@ -355,7 +359,7 @@ pub fn list_profiles(data_dir: &Path) -> Result<Vec<BuildProfile>, String> {
         if path.extension().and_then(|s| s.to_str()) == Some("json") {
             if let Ok(raw) = fs::read_to_string(&path) {
                 if let Ok(mut p) = serde_json::from_str::<BuildProfile>(&raw) {
-                    if migrate_legacy_profile_defaults(&mut p) {
+                    if migrate_profile(&mut p) {
                         if let Ok(updated_json) = serde_json::to_string_pretty(&p) {
                             let _ = write_atomic(&path, updated_json.as_bytes());
                         }
@@ -375,8 +379,10 @@ pub fn save_profile(data_dir: &Path, mut profile: BuildProfile) -> Result<BuildP
     if profile.id.trim().is_empty() {
         profile.id = Uuid::new_v4().to_string();
     }
-    if profile.profile_revision < CURRENT_PROFILE_REVISION {
+    if profile.profile_revision == 0 {
         profile.profile_revision = CURRENT_PROFILE_REVISION;
+    } else {
+        migrate_profile(&mut profile);
     }
     profile.updated_at = Utc::now().to_rfc3339();
     if profile.created_at.trim().is_empty() {
@@ -394,7 +400,7 @@ pub fn get_profile(data_dir: &Path, profile_id: &str) -> Result<BuildProfile, St
     let raw = fs::read_to_string(&path).map_err(|_| "Perfil não encontrado".to_string())?;
     let mut profile =
         serde_json::from_str::<BuildProfile>(&raw).map_err(|e| format!("Perfil inválido: {e}"))?;
-    if migrate_legacy_profile_defaults(&mut profile) {
+    if migrate_profile(&mut profile) {
         if let Ok(updated_json) = serde_json::to_string_pretty(&profile) {
             let _ = write_atomic(&path, updated_json.as_bytes());
         }
@@ -467,7 +473,7 @@ pub fn parse_imported_profile(raw_json: &str) -> Result<BuildProfile, String> {
             .map_err(|e| format!("JSON de perfil inválido: {e}"))?
     };
 
-    migrate_legacy_profile_defaults(&mut profile);
+    migrate_profile(&mut profile);
 
     let now = Utc::now().to_rfc3339();
     profile.id = Uuid::new_v4().to_string();
@@ -657,6 +663,27 @@ pub fn save_window_states(data_dir: &Path, states: &WindowGeometryMap) -> Result
 #[cfg(test)]
 mod signing_tests {
     use super::*;
+
+    #[test]
+    fn revision_one_profiles_keep_the_stage_in_output_names() {
+        let mut profile = create_blank_profile("Orbit", "C:\\Builds");
+        profile.profile_revision = 1;
+        profile.unreal_config.skip_cooking_editor_content = true;
+        profile.output_config.folder_name_pattern = "{ProjectName}_{Config}_v{Version}".to_string();
+        profile.output_config.zip_name_pattern = "{FolderName}.zip".to_string();
+        profile.output_config.organization_pattern = "{Date}-v{Version}".to_string();
+
+        assert!(migrate_profile(&mut profile));
+        assert_eq!(profile.profile_revision, CURRENT_PROFILE_REVISION);
+        assert!(profile.unreal_config.skip_cooking_editor_content);
+        assert_eq!(
+            profile.output_config.folder_name_pattern,
+            "{ProjectName}_{Config}_v{Version}-{Stage}"
+        );
+        assert_eq!(profile.output_config.zip_name_pattern, "{FolderName}.zip");
+        assert_eq!(profile.output_config.organization_pattern, "{Date}-v{Version}-{Stage}");
+        assert!(!migrate_profile(&mut profile));
+    }
 
     #[test]
     fn signed_export_embeds_author_when_enabled() {

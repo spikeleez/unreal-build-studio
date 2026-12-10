@@ -1,4 +1,4 @@
-use crate::models::OutputConfig;
+use crate::models::{OutputConfig, DEFAULT_ORGANIZATION_PATTERN};
 use serde::Serialize;
 
 /// A named output layout. Applying one only touches the folder/zip patterns,
@@ -44,8 +44,8 @@ const PRESETS: &[OutputPreset] = &[
         description_en: "Game / channel / platform / variant / month. Sorts by version and works well on Dropbox and Google Drive.",
         organize_builds: true,
         organization_pattern: "{ProjectName}/{Channel}/{Platform}/{Variant}/{Year}-{Month}",
-        folder_name_pattern: "v{Version}+b{Build}_{Config}_{ShortCommit}",
-        zip_name_pattern: "{ProjectName}_{Channel}_{Platform}_{Variant}_v{Version}+b{Build}_{Config}.zip",
+        folder_name_pattern: "v{Version}-{Stage}+b{Build}_{Config}_{ShortCommit}",
+        zip_name_pattern: "{ProjectName}_{Channel}_{Platform}_{Variant}_v{Version}-{Stage}+b{Build}_{Config}.zip",
     },
     OutputPreset {
         id: "steam_branches",
@@ -55,8 +55,8 @@ const PRESETS: &[OutputPreset] = &[
         description_en: "Groups by Steam setlive branch, to track what is on each branch.",
         organize_builds: true,
         organization_pattern: "{ProjectName}/{SteamBranch}/{Platform}",
-        folder_name_pattern: "v{Version}+b{Build}_{ShortCommit}",
-        zip_name_pattern: "{ProjectName}_{SteamBranch}_{Platform}_v{Version}+b{Build}.zip",
+        folder_name_pattern: "v{Version}-{Stage}+b{Build}_{ShortCommit}",
+        zip_name_pattern: "{ProjectName}_{SteamBranch}_{Platform}_v{Version}-{Stage}+b{Build}.zip",
     },
     OutputPreset {
         id: "by_date",
@@ -65,7 +65,7 @@ const PRESETS: &[OutputPreset] = &[
         description_pt: "Uma pasta por dia, plataforma e versão. É o layout organizado clássico do app.",
         description_en: "One folder per day, platform and version. The app's classic organized layout.",
         organize_builds: true,
-        organization_pattern: "{Date}-{Platform}-v{Version}",
+        organization_pattern: DEFAULT_ORGANIZATION_PATTERN,
         folder_name_pattern: "{ProjectName}",
         zip_name_pattern: "{FolderName}.zip",
     },
@@ -77,7 +77,7 @@ const PRESETS: &[OutputPreset] = &[
         description_en: "Every build side by side in the root folder.",
         organize_builds: false,
         organization_pattern: "",
-        folder_name_pattern: "{ProjectName}_{Config}_v{Version}",
+        folder_name_pattern: "{ProjectName}_{Config}_v{Version}-{Stage}",
         zip_name_pattern: "{FolderName}.zip",
     },
 ];
@@ -100,6 +100,7 @@ mod tests {
     use super::*;
     use crate::output_mgr::{resolve_output_layout_with_now, OutputRenderContext};
     use crate::storage;
+    use crate::versioning::VersionParts;
     use chrono::{Local, TimeZone};
     use std::collections::HashSet;
 
@@ -144,8 +145,13 @@ mod tests {
         find("organized")
             .expect("preset")
             .apply_to(&mut profile.output_config);
+        profile.version_config.major = 1;
+        profile.version_config.minor = 2;
+        profile.version_config.patch = 0;
+        profile.version_config.pre_release = "beta".to_string();
+        let version = VersionParts::from_config(&profile.version_config);
         let ctx =
-            OutputRenderContext::for_profile(&profile, "EggSmash", "1.2.0", "main", "abc1234");
+            OutputRenderContext::for_profile(&profile, "EggSmash", &version, "main", "abc1234");
         let now = Local
             .with_ymd_and_hms(2026, 12, 9, 18, 0, 0)
             .single()
@@ -155,7 +161,7 @@ mod tests {
         let platform = profile.unreal_config.platform.clone();
         assert!(
             out.ends_with(&format!(
-                "EggSmash/qa/{platform}/NoSteam/2026-12/v1.2.0+b7_{}_abc1234",
+                "EggSmash/qa/{platform}/NoSteam/2026-12/v1.2.0-beta+b7_{}_abc1234",
                 profile.unreal_config.configuration.as_str()
             )),
             "{out}"
@@ -167,7 +173,7 @@ mod tests {
         assert_eq!(
             zip,
             Some(format!(
-                "EggSmash_qa_{platform}_NoSteam_v1.2.0+b7_{}.zip",
+                "EggSmash_qa_{platform}_NoSteam_v1.2.0-beta+b7_{}.zip",
                 profile.unreal_config.configuration.as_str()
             ))
         );
