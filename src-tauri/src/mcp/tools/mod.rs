@@ -2,7 +2,9 @@ mod environment;
 mod history;
 mod outputs;
 mod pipeline;
+mod profile_writes;
 mod profiles;
+mod settings;
 mod variants;
 
 pub(super) use history::find_entry as find_history_entry;
@@ -11,12 +13,17 @@ use super::registry::{ToolContext, ToolRegistry};
 use crate::models::BuildProfile;
 use crate::services::run_blocking;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
+use tauri::Emitter;
+
+const PROFILES_CHANGED_EVENT: &str = "mcp-profiles-changed";
 
 pub(crate) fn build_registry() -> ToolRegistry {
     let mut registry = ToolRegistry::default();
     environment::register(&mut registry);
     profiles::register(&mut registry);
+    profile_writes::register(&mut registry);
+    settings::register(&mut registry);
     history::register(&mut registry);
     outputs::register(&mut registry);
     pipeline::register(&mut registry);
@@ -36,6 +43,13 @@ pub(super) async fn load_profile(
     run_blocking(move || profiles.get(&profile_id)).await
 }
 
+pub(super) fn notify_profiles_changed(ctx: &ToolContext, profile_id: &str, action: &str) {
+    let _ = ctx.app().emit(
+        PROFILES_CHANGED_EVENT,
+        json!({ "profileId": profile_id, "action": action, "client": ctx.client() }),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -52,6 +66,7 @@ mod tests {
             "outputs_",
             "pipeline_",
             "variants_",
+            "settings_",
         ];
         for tool in &tools {
             let name = tool.name.as_ref();
@@ -63,12 +78,7 @@ mod tests {
                 prefixes.iter().any(|p| name.starts_with(p)),
                 "{name} needs a domain prefix"
             );
-            let annotations = tool.annotations.as_ref().expect("annotations");
-            assert_eq!(
-                annotations.read_only_hint,
-                Some(true),
-                "{name} must be read-only"
-            );
+            assert!(tool.annotations.is_some(), "{name} needs annotations");
             assert_eq!(
                 tool.input_schema.get("type").and_then(Value::as_str),
                 Some("object")

@@ -98,8 +98,8 @@ export const McpSettingsSection: React.FC<{
                 </div>
                 <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0">
                   {t(
-                    "Permite que Claude, Codex, Cursor, Gemini e outros clientes MCP consultem perfis, histórico, logs e saídas deste app.",
-                    "Lets Claude, Codex, Cursor, Gemini and other MCP clients read this app's profiles, history, logs and outputs."
+                    "Permite que Claude, Codex, Cursor, Gemini e outros clientes MCP consultem e configurem perfis, histórico, logs e saídas deste app.",
+                    "Lets Claude, Codex, Cursor, Gemini and other MCP clients inspect and configure this app's profiles, history, logs and outputs."
                   )}
                 </p>
               </div>
@@ -120,8 +120,8 @@ export const McpSettingsSection: React.FC<{
 
             <ForgeCallout tone="accent">
               {t(
-                "Nesta versão o acesso é somente leitura: nada é alterado e senhas, tokens e URLs de webhook nunca são enviados ao modelo.",
-                "In this version access is read-only: nothing is changed and passwords, tokens and webhook URLs are never sent to the model."
+                "O modelo pode ler tudo e editar perfis (cada edição pode ser desfeita). Apagar perfis e mudar configurações globais pedem sua aprovação aqui no app. Senhas, tokens e URLs de webhook nunca são enviados.",
+                "The model can read everything and edit profiles (every edit can be undone). Deleting profiles and changing global settings ask for your approval here in the app. Passwords, tokens and webhook URLs are never sent."
               )}
             </ForgeCallout>
           </ForgeCard>

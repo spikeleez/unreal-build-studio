@@ -33,6 +33,8 @@ import { useScreenNavigation } from "./hooks/useScreenNavigation";
 import { useSettingsState } from "./hooks/useSettingsState";
 import { useTraySnapshotSync } from "./hooks/useTraySnapshotSync";
 import { formatHistoryAsCsv, formatLogsAsText } from "./services/exporters";
+import { describeMcpProfileChange } from "./services/mcpNotifications";
+import type { McpProfilesChangedEvent } from "../types/mcp";
 import {
   describePipelineSuccess,
   notifyPipelineFailed,
@@ -1025,6 +1027,16 @@ export function useAppController() {
   useTauriEvent<PipelineStageCompletedEvent>("pipeline-stage-completed", () =>
     notifyStageCompleted(settings)
   );
+  useTauriEvent<McpProfilesChangedEvent>("mcp-profiles-changed", async (event) => {
+    const refreshed = await api.listProfiles().catch(() => null);
+    if (refreshed) setProfiles(refreshed);
+    const name = refreshed?.find((p) => p.id === event.profileId)?.name ?? event.profileId;
+    showToast(describeMcpProfileChange(event, name, t));
+  });
+  useTauriEvent<GlobalSettings>("mcp-settings-changed", (next) => {
+    setSettings(next);
+    showToast(t("Configurações alteradas via MCP.", "Settings changed through MCP."));
+  });
   useTauriEvent<string>("tray-navigate", handleTrayNavigate);
   useTauriEvent<TrayCommandEvent>("tray-command", handleTrayCommand);
 
