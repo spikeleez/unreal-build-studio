@@ -47,20 +47,20 @@ export function withConfigVariant(profile: BuildProfile, name: string): BuildPro
   };
 }
 
-export const ConfigVariantSelect: React.FC<{
+export function resolveConfigVariantSelectValue(variants: ConfigVariant[], value: string): string {
+  if (!value) return "";
+  return findConfigVariant(variants, value)?.name ?? value;
+}
+
+/** Option list shared by every variant picker, so all of them stay in sync with the profile field. */
+export const ConfigVariantOptions: React.FC<{
   variants: ConfigVariant[];
   value: string;
-  onChange: (name: string) => void;
-  disabled?: boolean;
-}> = ({ variants, value, onChange, disabled }) => {
+}> = ({ variants, value }) => {
   const { t } = useI18n();
   const missing = Boolean(value) && !findConfigVariant(variants, value);
   return (
-    <ForgeSelect
-      value={missing ? value : findConfigVariant(variants, value)?.name ?? ""}
-      onChange={(e) => onChange(e.target.value)}
-      disabled={disabled}
-    >
+    <>
       <option value="">{t("Padrão do projeto (sem Variant)", "Project default (no Variant)")}</option>
       {variants.map((variant) => (
         <option key={variant.name} value={variant.name}>
@@ -74,9 +74,24 @@ export const ConfigVariantSelect: React.FC<{
           {t(`${value} (não encontrada)`, `${value} (not found)`)}
         </option>
       )}
-    </ForgeSelect>
+    </>
   );
 };
+
+export const ConfigVariantSelect: React.FC<{
+  variants: ConfigVariant[];
+  value: string;
+  onChange: (name: string) => void;
+  disabled?: boolean;
+}> = ({ variants, value, onChange, disabled }) => (
+  <ForgeSelect
+    value={resolveConfigVariantSelectValue(variants, value)}
+    onChange={(e) => onChange(e.target.value)}
+    disabled={disabled}
+  >
+    <ConfigVariantOptions variants={variants} value={value} />
+  </ForgeSelect>
+);
 
 const ConfigVariantPreviewModal: React.FC<{
   open: boolean;
