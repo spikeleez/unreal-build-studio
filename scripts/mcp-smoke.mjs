@@ -1,0 +1,106 @@
+#!/usr/bin/env node
+// Smoke test of the MCP bridge: node scripts/mcp-smoke.mjs <path-to-unreal-build-studio.exe>
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+
+const exe = process.argv[2];
+if (!exe) {
+  console.error("Uso: node scripts/mcp-smoke.mjs <caminho do unreal-build-studio.exe>");
+  process.exit(2);
+}
+
+const REQUEST_TIMEOUT_MS = 60_000;
+const child = spawn(exe, ["--mcp"], { stdio: ["pipe", "pipe", "inherit"] });
+const pending = new Map();
+let nextId = 1;
+
+createInterface({ input: child.stdout }).on("line", (line) => {
+  if (!line.trim()) return;
+  const message = JSON.parse(line);
+  const waiter = pending.get(message.id);
+  if (waiter) {
+    pending.delete(message.id);
+    waiter(message);
+  }
+});
+
+function send(method, params) {
+  const id = nextId++;
+  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`timeout em ${method}`)), REQUEST_TIMEOUT_MS);
+    pending.set(id, (message) => {
+      clearTimeout(timer);
+      resolve(message);
+    });
+  });
+}
+
+function notify(method, params) {
+  child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`);
+}
+
+function summarize(message) {
+  if (message.error) return `ERRO ${message.error.code}: ${message.error.message}`;
+  const result = message.result ?? {};
+  if (result.isError) return `ERRO da ferramenta: ${result.content?.[0]?.text}`;
+  return JSON.stringify(result.structuredContent ?? result).slice(0, 400);
+}
+
+let failures = 0;
+async function step(label, promise) {
+  const message = await promise;
+  const failed = Boolean(message.error || message.result?.isError);
+  if (failed) failures++;
+  console.log(`${failed ? "FAIL" : "ok  "} ${label}: ${summarize(message)}`);
+  return message;
+}
+
+try {
+  await step(
+    "initialize",
+    send("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "mcp-smoke", version: "1.0.0" },
+    })
+  );
+  notify("notifications/initialized", {});
+
+  const tools = await step("tools/list", send("tools/list", {}));
+  console.log(`     ${tools.result?.tools?.length ?? 0} ferramentas: ${(tools.result?.tools ?? []).map((t) => t.name).join(", ")}`);
+
+  const profiles = await step("profiles_list", send("tools/call", { name: "profiles_list", arguments: {} }));
+  const firstProfileId = profiles.result?.structuredContent?.profiles?.[0]?.id;
+
+  await step("env_get_overview", send("tools/call", { name: "env_get_overview", arguments: {} }));
+  await step("history_list", send("tools/call", { name: "history_list", arguments: { limit: 3 } }));
+  await step("pipeline_status", send("tools/call", { name: "pipeline_status", arguments: {} }));
+  await step("resources/list", send("resources/list", {}));
+
+  if (firstProfileId) {
+    await step("profiles_get", send("tools/call", { name: "profiles_get", arguments: { profileId: firstProfileId } }));
+    await step(
+      "outputs_preview_layout",
+      send("tools/call", { name: "outputs_preview_layout", arguments: { profileId: firstProfileId } })
+    );
+    await step(
+      "pipeline_preflight",
+      send("tools/call", { name: "pipeline_preflight", arguments: { profileId: firstProfileId } })
+    );
+    await step("variants_list", send("tools/call", { name: "variants_list", arguments: { profileId: firstProfileId } }));
+  }
+
+  const unknown = await send("tools/call", { name: "does_not_exist", arguments: {} });
+  console.log(`${unknown.error ? "ok  " : "FAIL"} ferramenta desconhecida é rejeitada`);
+  if (!unknown.error) failures++;
+} catch (error) {
+  failures++;
+  console.error(`FAIL ${error.message}`);
+} finally {
+  child.stdin.end();
+  child.kill();
+}
+
+console.log(failures === 0 ? "\nMCP smoke: tudo certo." : `\nMCP smoke: ${failures} falha(s).`);
+process.exit(failures === 0 ? 0 : 1);
