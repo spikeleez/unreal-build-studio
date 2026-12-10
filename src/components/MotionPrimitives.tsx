@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useMotionTokens } from "./motion/MotionPreference";
 
 export { PREMIUM_EASE } from "./motion/motionTokens";
@@ -290,6 +290,30 @@ export const AnimatedTabContent: React.FC<{
     </motion.div>
   );
 };
+
+/**
+ * Overlapping horizontal crossfade between keyed contents: the outgoing and incoming views
+ * share the same box, so the area never goes blank mid-transition. The container must
+ * provide a positioned, sized box.
+ */
+export const SlideCrossfade: React.FC<{
+  contentKey: string;
+  direction: number;
+  children: React.ReactNode;
+  className?: string;
+}> = ({ contentKey, direction, children, className = "" }) => (
+  <AnimatePresence initial={false} custom={direction}>
+    <AnimatedTabContent
+      key={contentKey}
+      tabKey={contentKey}
+      direction={direction}
+      axis="x"
+      className={`absolute inset-0 ${className}`}
+    >
+      {children}
+    </AnimatedTabContent>
+  </AnimatePresence>
+);
 
 /**
  * Shared-layout highlight used by segmented controls and tab strips. Follows the
