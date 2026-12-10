@@ -31,6 +31,8 @@ import {
   ForgeSwitch,
   type ScreenId,
 } from "../components/ForgeUI";
+import { motion } from "motion/react";
+import { useMotionTokens } from "../components/motion/MotionPreference";
 import { useI18n } from "../i18n";
 import type {
   BuildConfiguration,
@@ -159,6 +161,8 @@ export const PlatformBuildView: React.FC<{
     ? "full_pipeline"
     : "unreal_only";
   const [workflow, setWorkflow] = useState<PlatformWorkflowMode>(initialWorkflow);
+  const showSteamPanel = workflow !== "unreal_only";
+  const motionTokens = useMotionTokens();
 
   const uc = profile.unrealConfig;
   const oc = profile.outputConfig;
@@ -294,6 +298,26 @@ export const PlatformBuildView: React.FC<{
     const baseName = inspection?.projectName || "Game";
     return [{ name: baseName, targetType: "Game" }];
   }, [inspection?.targets, inspection?.projectName]);
+
+  const advancedSettingsHatch = (
+    <div className="mt-auto rounded-[10px] border border-[var(--divider)] bg-[var(--fill-tertiary)] px-[12px] py-[9px] flex items-center justify-between gap-[10px]">
+      <div className="flex items-center gap-[8px] text-[12px] text-[var(--label-secondary)] min-w-0">
+        <SlidersHorizontal className="w-[14px] h-[14px] shrink-0" />
+        <span className="truncate">
+          {t(
+            "Ajustes opcionais: Mapas, Flags UAT e Hooks",
+            "Optional fine-tuning: Maps, UAT Flags & Hooks"
+          )}
+        </span>
+      </div>
+      <ForgeButton
+        variant="secondary"
+        onClick={() => onNavigate("unreal")}
+      >
+        {t("Avançado →", "Advanced →")}
+      </ForgeButton>
+    </div>
+  );
 
   const workflowCards: {
     id: PlatformWorkflowMode;
@@ -609,7 +633,14 @@ export const PlatformBuildView: React.FC<{
         )}
 
         {/* 02 & 03 · Two-Column Configuration Cards */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-[14px]">
+        {/* --steam-share scales the Steam column and gap so Build Options grows into the freed space. */}
+        <motion.div
+          initial={false}
+          animate={{ "--steam-share": showSteamPanel ? 1 : 0 }}
+          transition={motionTokens.screen.transition}
+          style={{ "--steam-share": showSteamPanel ? 1 : 0 } as React.CSSProperties}
+          className="@container grid grid-cols-1 gap-[14px] lg:grid-cols-[minmax(0,1fr)_calc(var(--steam-share)*(50%_-_7px))] lg:gap-x-[calc(var(--steam-share)*14px)]"
+        >
           {/* 02 · Opções da Build */}
           <ForgeCard className="p-[18px] flex flex-col gap-[14px]">
             <div className="flex items-center justify-between gap-[8px]">
@@ -742,10 +773,22 @@ export const PlatformBuildView: React.FC<{
                 )}
               </div>
             </div>
+
+            {!showSteamPanel && advancedSettingsHatch}
           </ForgeCard>
 
           {/* 03 · Distribuição Steam */}
-          <ForgeCard className="p-[18px] flex flex-col gap-[14px]">
+          <motion.div
+            initial={false}
+            animate={{ opacity: showSteamPanel ? 1 : 0 }}
+            transition={motionTokens.screen.transition}
+            inert={!showSteamPanel}
+            aria-hidden={!showSteamPanel}
+            className={`min-w-0 overflow-hidden ${
+              showSteamPanel ? "" : "max-lg:hidden lg:h-0 lg:min-h-full"
+            }`}
+          >
+          <ForgeCard className="h-full lg:w-[calc(50cqw-7px)] p-[18px] flex flex-col gap-[14px]">
             <div className="flex items-center justify-between gap-[8px]">
               <div className="flex items-center gap-[8px]">
                 <BrandIconSteamMono className="w-[17px] h-[17px] text-[var(--label-primary)] shrink-0" />
@@ -771,15 +814,6 @@ export const PlatformBuildView: React.FC<{
                 </button>
               )}
             </div>
-
-            {workflow === "unreal_only" && (
-              <div className="rounded-[9px] border border-[var(--divider)] bg-[var(--fill-tertiary)] px-[11px] py-[8px] text-[11.5px] text-[var(--label-secondary)]">
-                {t(
-                  "No modo Somente Gerar Build, a publicação na Steam está desativada para esta execução.",
-                  "In Build-only mode, Steam upload is skipped for this run."
-                )}
-              </div>
-            )}
 
             <div className="grid grid-cols-2 gap-[10px]">
               <div className="flex flex-col gap-[5px]">
@@ -846,26 +880,10 @@ export const PlatformBuildView: React.FC<{
               />
             </div>
 
-            {/* Optional Advanced Escape Hatch */}
-            <div className="mt-auto rounded-[10px] border border-[var(--divider)] bg-[var(--fill-tertiary)] px-[12px] py-[9px] flex items-center justify-between gap-[10px]">
-              <div className="flex items-center gap-[8px] text-[12px] text-[var(--label-secondary)] min-w-0">
-                <SlidersHorizontal className="w-[14px] h-[14px] shrink-0" />
-                <span className="truncate">
-                  {t(
-                    "Ajustes opcionais: Mapas, Flags UAT e Hooks",
-                    "Optional fine-tuning: Maps, UAT Flags & Hooks"
-                  )}
-                </span>
-              </div>
-              <ForgeButton
-                variant="secondary"
-                onClick={() => onNavigate("unreal")}
-              >
-                {t("Avançado →", "Advanced →")}
-              </ForgeButton>
-            </div>
+            {advancedSettingsHatch}
           </ForgeCard>
-        </div>
+          </motion.div>
+        </motion.div>
 
         {/* 04 · Resumo da Execução */}
         <ForgeCard className="p-[16px] flex flex-col gap-[10px]">
