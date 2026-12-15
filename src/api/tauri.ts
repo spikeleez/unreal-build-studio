@@ -35,6 +35,7 @@ import type {
   WebhookSecretStatus,
   WebhookTestResult,
 } from "../types/models";
+import type { ScheduleBuildOverrides } from "../types/automation";
 
 export interface AppUpdateStatus {
   currentVersion: string;
@@ -199,12 +200,14 @@ export const api = {
   startPipeline: (
     profile: BuildProfile,
     mode: PipelineActionMode,
-    existingOutputOverride: string | null = null
+    existingOutputOverride: string | null = null,
+    overrides: ScheduleBuildOverrides | null = null
   ) =>
     invoke<string>("start_pipeline", {
       profile,
       mode,
       existingOutputOverride,
+      overrides,
     }),
   cancelPipeline: () => invoke<void>("cancel_pipeline"),
   sendSteamGuardInput: (code: string) => invoke<void>("send_steam_guard_input", { code }),

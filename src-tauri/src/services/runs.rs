@@ -1,5 +1,7 @@
 use super::run_blocking;
-use crate::models::{BuildProfile, BuildTrigger, PipelineActionMode, PreflightReport};
+use crate::models::{
+    BuildProfile, BuildTrigger, PipelineActionMode, PreflightReport, ScheduleBuildOverrides,
+};
 use crate::runner::ActiveRunControl;
 use crate::{preflight, run_launcher, storage, vault, AppState};
 use std::path::PathBuf;
@@ -12,6 +14,7 @@ pub(crate) struct RunRequest {
     pub(crate) existing_output_override: Option<String>,
     pub(crate) trigger: BuildTrigger,
     pub(crate) persist_profile: bool,
+    pub(crate) overrides: ScheduleBuildOverrides,
 }
 
 pub(crate) async fn start(app: AppHandle, request: RunRequest) -> Result<String, String> {
@@ -24,6 +27,7 @@ pub(crate) async fn start(app: AppHandle, request: RunRequest) -> Result<String,
                 existing_output_override: request.existing_output_override,
                 trigger: request.trigger,
                 persist_profile: request.persist_profile,
+                overrides: request.overrides,
                 run_id: None,
             },
         )

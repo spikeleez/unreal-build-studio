@@ -1305,6 +1305,8 @@ pub struct ScheduleBuildOverrides {
     #[serde(default)]
     pub steam_preview_only: Option<bool>,
     #[serde(default)]
+    pub git_pull: Option<bool>,
+    #[serde(default)]
     pub only_if_new_commits: bool,
 }
 

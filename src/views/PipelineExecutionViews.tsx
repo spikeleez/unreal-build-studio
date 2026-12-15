@@ -13,6 +13,7 @@ import type {
   ProjectInspection,
   SteamSdkInfo,
 } from "../types/models";
+import type { ScheduleBuildOverrides } from "../types/automation";
 import {
   ForgeButton,
   ForgeCallout,
@@ -62,7 +63,7 @@ export const ReviewView: React.FC<{
   existingUploadDir: string | null;
   history: BuildHistoryEntry[];
   onPickExistingUploadDir: () => void;
-  onStartExecution: () => void;
+  onStartExecution: (overrides: ScheduleBuildOverrides) => void;
   onChangeProfile: (p: BuildProfile) => void;
   onNavigate: (s: ScreenId) => void;
 }> = ({
@@ -87,6 +88,11 @@ export const ReviewView: React.FC<{
   const { t, lang } = useI18n();
   const [confirmUpload, setConfirmUpload] = useState(true);
   const [preflightBlocked, setPreflightBlocked] = useState(false);
+  const [pullBeforeBuild, setPullBeforeBuild] = useState(profile.gitConfig.autoPull);
+  const canChoosePull =
+    scope !== "upload" &&
+    profile.gitConfig.enabledInPipeline &&
+    profile.gitConfig.targetMode !== "commit";
   const activeEngine = resolveEngineForProfile(
     profile,
     engines,
@@ -244,6 +250,16 @@ export const ReviewView: React.FC<{
                 label={t("Referência", "Reference")}
                 value={`${branch} @ ${shortSha}`}
               />
+              {canChoosePull && (
+                <ForgeCheckbox
+                  checked={pullBeforeBuild}
+                  onChange={setPullBeforeBuild}
+                  label={t(
+                    "Atualizar a branch com o remoto (pull) antes da build",
+                    "Update the branch from the remote (pull) before building"
+                  )}
+                />
+              )}
               <ForgeKeyValue
                 label={t("Versão ao iniciar", "Version on start")}
                 value={`${versionStr} · #${profile.versionConfig.buildNumber}`}
@@ -407,7 +423,9 @@ export const ReviewView: React.FC<{
         <ForgeButton
           variant="primary"
           disabled={!canStart}
-          onClick={onStartExecution}
+          onClick={() =>
+            onStartExecution(canChoosePull ? { gitPull: pullBeforeBuild } : {})
+          }
         >
           {scope === "build"
             ? t("Iniciar build local", "Start local build")

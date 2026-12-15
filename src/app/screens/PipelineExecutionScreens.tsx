@@ -29,6 +29,7 @@ export const ReviewScreen: React.FC = () => {
 
   return (
     <ReviewView
+      key={profile.id}
       scope={reviewScope}
       onChangeScope={setReviewScope}
       profile={profile}
@@ -52,7 +53,7 @@ export const ReviewScreen: React.FC = () => {
         );
         if (dir) setExistingUploadDir(dir);
       }}
-      onStartExecution={() => {
+      onStartExecution={(runOverrides) => {
         const mode: PipelineActionMode =
           reviewScope === "build"
             ? "unreal_only"
@@ -63,7 +64,7 @@ export const ReviewScreen: React.FC = () => {
           reviewScope === "upload"
             ? resolveUploadSourceDir(existingUploadDir, history, profile.id, previewOutDir)
             : null;
-        void startPipeline(mode, override);
+        void startPipeline(mode, override, undefined, runOverrides);
       }}
       onChangeProfile={changeProfile}
       onNavigate={setScreen}

@@ -1,4 +1,6 @@
-use crate::models::{BuildProfile, BuildTrigger, GlobalSettings, PipelineActionMode};
+use crate::models::{
+    BuildProfile, BuildTrigger, GlobalSettings, PipelineActionMode, ScheduleBuildOverrides,
+};
 use crate::runner::ActiveRunControl;
 use crate::{app_updater, pipeline, queue_dispatcher, storage, AppState};
 use serde::Serialize;
@@ -13,6 +15,8 @@ pub struct PipelineLaunchRequest {
     pub existing_output_override: Option<String>,
     pub trigger: BuildTrigger,
     pub persist_profile: bool,
+    /// Applied after the profile is persisted, so they affect this run only.
+    pub overrides: ScheduleBuildOverrides,
     pub run_id: Option<String>,
 }
 
@@ -78,11 +82,12 @@ fn prepare_run(
     state: &AppState,
     request: &PipelineLaunchRequest,
 ) -> Result<(BuildProfile, GlobalSettings), String> {
-    let profile = if request.persist_profile {
+    let mut profile = if request.persist_profile {
         storage::save_profile(&state.data_dir, request.profile.clone())?
     } else {
         request.profile.clone()
     };
+    queue_dispatcher::apply_schedule_overrides(&mut profile, &request.overrides);
     let settings = storage::load_settings(&state.data_dir)?;
     Ok((profile, settings))
 }

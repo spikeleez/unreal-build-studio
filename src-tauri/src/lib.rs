@@ -569,6 +569,7 @@ async fn start_pipeline(
     profile: BuildProfile,
     mode: PipelineActionMode,
     existing_output_override: Option<String>,
+    overrides: Option<models::ScheduleBuildOverrides>,
 ) -> Result<String, String> {
     services::runs::start(
         app,
@@ -578,6 +579,7 @@ async fn start_pipeline(
             existing_output_override,
             trigger: models::BuildTrigger::manual(),
             persist_profile: true,
+            overrides: overrides.unwrap_or_default(),
         },
     )
     .await

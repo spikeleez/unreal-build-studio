@@ -1057,8 +1057,25 @@ where
                     .map_err(|e| format!("Falha no git pull: {e}"))?;
                 if !out.status.success() {
                     let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    if is_diverged_pull_error(&err) {
+                        log("warn", &err);
+                        return Err(format!(
+                            "A branch local '{local_branch}' divergiu de {primary_remote}/{local_branch} e não pode ser atualizada por fast-forward. Para buildar a branch como está na sua máquina, desmarque 'Atualizar a branch com o remoto (pull)' na revisão da build ou 'Pull fast-forward antes da build' no perfil."
+                        ));
+                    }
                     return Err(format!("Falha no pull fast-forward: {err}"));
                 }
+            } else if has_remote {
+                log(
+                    "info",
+                    &format!("Pull desativado: usando a branch local '{local_branch}' como está."),
+                );
+                log_local_drift(
+                    repo_root,
+                    local_branch,
+                    &format!("{primary_remote}/{local_branch}"),
+                    log,
+                );
             }
         } else if has_remote {
             log(
@@ -1083,6 +1100,41 @@ where
         }
     }
     Ok(())
+}
+
+fn is_diverged_pull_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("not possible to fast-forward") || lower.contains("diverging branches")
+}
+
+/// Parses `git rev-list --left-right --count local...remote` into (ahead, behind).
+fn parse_ahead_behind(output: &str) -> Option<(u32, u32)> {
+    let mut parts = output.split_whitespace();
+    let ahead = parts.next()?.parse().ok()?;
+    let behind = parts.next()?.parse().ok()?;
+    Some((ahead, behind))
+}
+
+fn log_local_drift<F>(repo_root: &Path, local_branch: &str, remote_ref: &str, log: &mut F)
+where
+    F: FnMut(&str, &str),
+{
+    let range = format!("{local_branch}...{remote_ref}");
+    let Some((ahead, behind)) =
+        run_git_readonly_capture(repo_root, &["rev-list", "--left-right", "--count", &range])
+            .ok()
+            .and_then(|out| parse_ahead_behind(&out))
+    else {
+        return;
+    };
+    if behind > 0 || ahead > 0 {
+        log(
+            "warn",
+            &format!(
+                "Branch local '{local_branch}' está {behind} commit(s) atrás e {ahead} à frente de {remote_ref}. A build usará o estado local."
+            ),
+        );
+    }
 }
 
 fn find_auto_stash_ref(repo_root: &Path) -> Option<String> {
@@ -1293,9 +1345,20 @@ where
                     .or_else(|| target_ref.strip_prefix("origin/"))
                     .unwrap_or(target_ref.as_str());
                 let remote_ref = format!("{primary_remote}/{b}");
-                if run_git_readonly_capture(&repo_root, &["rev-parse", "--verify", &remote_ref])
-                    .is_ok()
-                {
+                let has_local = ref_exists(&repo_root, &format!("refs/heads/{b}"));
+                let has_remote =
+                    run_git_readonly_capture(&repo_root, &["rev-parse", "--verify", &remote_ref])
+                        .is_ok();
+                if !config.auto_pull && has_local {
+                    log(
+                        "info",
+                        &format!("Pull desativado: usando a branch local '{b}' como está."),
+                    );
+                    if has_remote {
+                        log_local_drift(&repo_root, b, &remote_ref, &mut log);
+                    }
+                    b.to_string()
+                } else if has_remote {
                     remote_ref
                 } else {
                     b.to_string()
@@ -1605,5 +1668,22 @@ mod tests {
         assert!(checkout_branch(&tmp, "").is_err());
         assert!(checkout_branch(&tmp, "   ").is_err());
         assert!(checkout_branch(&tmp, "--detach").is_err());
+    }
+
+    #[test]
+    fn diverged_pull_errors_are_detected() {
+        assert!(is_diverged_pull_error(
+            "hint: Diverging branches can't be fast-forwarded, you need to either:"
+        ));
+        assert!(is_diverged_pull_error("fatal: Not possible to fast-forward, aborting."));
+        assert!(!is_diverged_pull_error("fatal: could not read Username"));
+    }
+
+    #[test]
+    fn ahead_behind_counts_are_parsed() {
+        assert_eq!(parse_ahead_behind("3\t12\n"), Some((3, 12)));
+        assert_eq!(parse_ahead_behind("0 0"), Some((0, 0)));
+        assert_eq!(parse_ahead_behind(""), None);
+        assert_eq!(parse_ahead_behind("x\t1"), None);
     }
 }
