@@ -36,7 +36,8 @@ pub(super) fn overrides_schema() -> Value {
             "cleanBuild": { "type": "boolean" },
             "createZip": { "type": "boolean" },
             "steamLiveBranch": { "type": "string" },
-            "steamPreviewOnly": { "type": "boolean" }
+            "steamPreviewOnly": { "type": "boolean" },
+            "gitPull": { "type": "boolean", "description": "false builds the branch as it is locally, without pulling from the remote." }
         },
         "additionalProperties": false
     })

@@ -35,6 +35,7 @@ import { useTraySnapshotSync } from "./hooks/useTraySnapshotSync";
 import { formatHistoryAsCsv, formatLogsAsText } from "./services/exporters";
 import { describeMcpProfileChange } from "./services/mcpNotifications";
 import type { McpProfilesChangedEvent } from "../types/mcp";
+import type { ScheduleBuildOverrides } from "../types/automation";
 import {
   describePipelineSuccess,
   notifyPipelineFailed,
@@ -680,7 +681,8 @@ export function useAppController() {
   const startPipeline = async (
     mode: PipelineActionMode,
     overrideDir: string | null = null,
-    profileOverride?: BuildProfile
+    profileOverride?: BuildProfile,
+    runOverrides?: ScheduleBuildOverrides
   ) => {
     const target = profileOverride ?? activeProfile;
     if (!target) return;
@@ -690,7 +692,7 @@ export function useAppController() {
       setDirtyDraft(false);
       pipeline.beginRun(mode, t);
       setScreen("run");
-      await api.startPipeline(saved, mode, overrideDir);
+      await api.startPipeline(saved, mode, overrideDir, runOverrides ?? null);
     } catch (e) {
       setIsRunning(false);
       showToast(t(`Não foi possível iniciar: ${String(e)}`, `Unable to start: ${String(e)}`));

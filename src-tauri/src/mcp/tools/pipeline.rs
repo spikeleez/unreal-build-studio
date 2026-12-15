@@ -8,7 +8,7 @@ use super::outputs::resolve_source;
 use super::run_requests::{mode_label, mode_schema, overrides_schema, plan_from_args};
 use super::{load_profile, to_value};
 use crate::discovery;
-use crate::models::{BuildTrigger, PipelineActionMode};
+use crate::models::{BuildTrigger, PipelineActionMode, ScheduleBuildOverrides};
 use crate::services::{previews, run_blocking, runs};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -202,6 +202,7 @@ async fn start(ctx: &ToolContext, args: ToolArgs) -> Result<Value, String> {
             existing_output_override: None,
             trigger: BuildTrigger::mcp(ctx.client()),
             persist_profile: false,
+            overrides: ScheduleBuildOverrides::default(),
         },
     )
     .await

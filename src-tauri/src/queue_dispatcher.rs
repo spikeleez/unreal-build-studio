@@ -127,6 +127,9 @@ pub fn apply_schedule_overrides(profile: &mut BuildProfile, overrides: &Schedule
     if let Some(preview_only) = overrides.steam_preview_only {
         profile.steam_config.preview_only = preview_only;
     }
+    if let Some(git_pull) = overrides.git_pull {
+        profile.git_config.auto_pull = git_pull;
+    }
 }
 
 /// Starts the next queued build when no pipeline is running. Blocking: call from a worker thread.
@@ -144,8 +147,7 @@ pub fn dispatch_next(app: &AppHandle) {
         let data_dir = app.state::<BuildQueueState>().data_dir.clone();
         let launch = storage::get_profile(&data_dir, &item.profile_id)
             .map_err(LaunchError::Failed)
-            .and_then(|mut profile| {
-                apply_schedule_overrides(&mut profile, &item.overrides);
+            .and_then(|profile| {
                 launch_pipeline(
                     app,
                     PipelineLaunchRequest {
@@ -154,6 +156,7 @@ pub fn dispatch_next(app: &AppHandle) {
                         existing_output_override: None,
                         trigger: item.trigger.clone(),
                         persist_profile: false,
+                        overrides: item.overrides.clone(),
                         run_id: Some(run_id),
                     },
                 )
@@ -279,6 +282,7 @@ mod tests {
             create_zip: Some(true),
             steam_live_branch: Some("nightly".to_string()),
             steam_preview_only: Some(true),
+            git_pull: Some(false),
             only_if_new_commits: true,
         };
 
@@ -293,6 +297,7 @@ mod tests {
         assert!(profile.output_config.create_zip);
         assert_eq!(profile.steam_config.set_live_branch, "nightly");
         assert!(profile.steam_config.preview_only);
+        assert!(!profile.git_config.auto_pull);
 
         let mut queue = BuildQueue::default();
         queue.enqueue_with_overrides(

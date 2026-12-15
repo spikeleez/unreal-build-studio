@@ -18,6 +18,7 @@ export interface ScheduleBuildOverrides {
   createZip?: boolean | null;
   steamLiveBranch?: string | null;
   steamPreviewOnly?: boolean | null;
+  gitPull?: boolean | null;
   onlyIfNewCommits?: boolean;
 }
 
