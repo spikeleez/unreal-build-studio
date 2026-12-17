@@ -6,6 +6,7 @@ import type {
   BuildHistoryEntry,
   BuildLogSummary,
   BuildProfile,
+  CloudLinkInfo,
   ConfigVariant,
   ConfigVariantFilePreview,
   DiskVolumeInfo,
@@ -32,7 +33,10 @@ import type {
   TraySnapshot,
   SteamSdkInfo,
   VdfPreview,
+  WebhookMessagePreview,
+  WebhookPreviewEvent,
   WebhookSecretStatus,
+  WebhookTarget,
   WebhookTestResult,
 } from "../types/models";
 import type { ScheduleBuildOverrides } from "../types/automation";
@@ -65,8 +69,31 @@ export const api = {
     invoke<WebhookSecretStatus[]>("get_webhook_secrets_status", { profileId, targetIds }),
   setWebhookUrl: (profileId: string, targetId: string, url: string) =>
     invoke<WebhookSecretStatus>("set_webhook_url", { profileId, targetId, url }),
-  testWebhook: (profile: BuildProfile, targetId: string) =>
-    invoke<WebhookTestResult>("test_webhook", { profile, targetId }),
+  inspectCloudLink: (profile: BuildProfile, customOverride?: string | null) =>
+    invoke<CloudLinkInfo | null>("inspect_cloud_link", {
+      profile,
+      customOverride: customOverride ?? null,
+    }),
+  previewWebhookMessage: (
+    profile: BuildProfile,
+    target: WebhookTarget,
+    event: WebhookPreviewEvent
+  ) =>
+    invoke<WebhookMessagePreview>("preview_webhook_message", {
+      profile,
+      target,
+      event,
+    }),
+  testWebhook: (
+    profile: BuildProfile,
+    targetId: string,
+    previewEvent?: WebhookPreviewEvent
+  ) =>
+    invoke<WebhookTestResult>("test_webhook", {
+      profile,
+      targetId,
+      previewEvent: previewEvent ?? null,
+    }),
 
   discoverEngines: () => invoke<EngineInstallation[]>("discover_engines"),
   discoverIdes: () => invoke<IdeInstallation[]>("discover_ides"),

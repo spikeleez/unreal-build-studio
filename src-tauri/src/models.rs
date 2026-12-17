@@ -803,6 +803,82 @@ pub enum WebhookProvider {
     GenericJson,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudProviderKind {
+    #[default]
+    GoogleDrive,
+    Dropbox,
+    OneDrive,
+    Custom,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudLinkMatchScope {
+    #[default]
+    Exact,
+    ParentFolder,
+    CustomUrl,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudLinkInfo {
+    pub provider: CloudProviderKind,
+    pub provider_name: String,
+    pub url: String,
+    pub display_label: String,
+    #[serde(default)]
+    pub relative_path: Option<String>,
+    #[serde(default)]
+    pub match_scope: CloudLinkMatchScope,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WebhookMessageMode {
+    #[default]
+    Standard,
+    Custom,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookMessageTemplate {
+    #[serde(default)]
+    pub mode: WebhookMessageMode,
+    #[serde(default = "default_true")]
+    pub include_cloud_link: bool,
+    #[serde(default)]
+    pub cloud_link_override: String,
+    #[serde(default)]
+    pub title_template: String,
+    #[serde(default)]
+    pub body_template: String,
+    #[serde(default = "default_true")]
+    pub show_summary_fields: bool,
+    #[serde(default)]
+    pub enabled_fields: Vec<String>,
+    #[serde(default)]
+    pub footer_template: String,
+}
+
+impl Default for WebhookMessageTemplate {
+    fn default() -> Self {
+        Self {
+            mode: WebhookMessageMode::Standard,
+            include_cloud_link: true,
+            cloud_link_override: String::new(),
+            title_template: String::new(),
+            body_template: String::new(),
+            show_summary_fields: true,
+            enabled_fields: Vec::new(),
+            footer_template: String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WebhookTarget {
@@ -822,6 +898,8 @@ pub struct WebhookTarget {
     pub notify_on_cancel: bool,
     #[serde(default)]
     pub mention: String,
+    #[serde(default)]
+    pub template: WebhookMessageTemplate,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -848,6 +926,34 @@ pub struct WebhookTestResult {
     pub ok: bool,
     pub status_code: Option<u16>,
     pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookPreviewField {
+    pub key: String,
+    pub name: String,
+    pub value: String,
+    pub inline: bool,
+    #[serde(default)]
+    pub link_url: Option<String>,
+    #[serde(default)]
+    pub link_label: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WebhookMessagePreview {
+    pub event_key: String,
+    pub accent_rgb: u32,
+    pub mention: Option<String>,
+    pub title: String,
+    pub body: Option<String>,
+    pub fields: Vec<WebhookPreviewField>,
+    pub footer: String,
+    pub timestamp: String,
+    pub cloud_link: Option<CloudLinkInfo>,
+    pub raw_payload: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

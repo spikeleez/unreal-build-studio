@@ -1,11 +1,23 @@
-import React, { useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronUp, Cloud, Send, SlidersHorizontal } from "lucide-react";
 import { useI18n } from "../i18n";
 import type {
+  BuildProfile,
+  WebhookMessagePreview as WebhookMessagePreviewData,
+  WebhookMessageTemplate,
+  WebhookPreviewEvent,
   WebhookProvider,
   WebhookSecretStatus,
   WebhookTarget,
   WebhookTestResult,
 } from "../types/models";
+import { api } from "../api/tauri";
+import {
+  normalizeWebhookTemplate,
+  WEBHOOK_PREVIEW_EVENTS,
+} from "../utils/webhookTemplates";
+import { WebhookMessagePreview } from "./WebhookMessagePreview";
+import { WebhookTemplateEditor } from "./WebhookTemplateEditor";
 import {
   ForgeButton,
   ForgeCallout,
@@ -64,24 +76,78 @@ export function getWebhookProviderMeta(provider: WebhookProvider): WebhookProvid
 }
 
 export const WebhookTargetCard: React.FC<{
+  profile: BuildProfile;
   target: WebhookTarget;
   secretStatus: WebhookSecretStatus | undefined;
   disabled: boolean;
+  defaultCustomizeOpen?: boolean;
   onChange: (next: WebhookTarget) => void;
   onRemove: () => void;
   onSaveUrl: (url: string) => Promise<void>;
-  onTest: () => Promise<WebhookTestResult>;
-}> = ({ target, secretStatus, disabled, onChange, onRemove, onSaveUrl, onTest }) => {
+  onTest: (previewEvent: WebhookPreviewEvent) => Promise<WebhookTestResult>;
+}> = ({
+  profile,
+  target,
+  secretStatus,
+  disabled,
+  defaultCustomizeOpen = false,
+  onChange,
+  onRemove,
+  onSaveUrl,
+  onTest,
+}) => {
   const { t, isEn } = useI18n();
   const [urlInput, setUrlInput] = useState("");
   const [busy, setBusy] = useState<"save" | "clear" | "test" | null>(null);
   const [feedback, setFeedback] = useState<{ tone: "green" | "red"; text: string } | null>(
     null
   );
+  const [customizeOpen, setCustomizeOpen] = useState(defaultCustomizeOpen);
+  const [previewEvent, setPreviewEvent] = useState<WebhookPreviewEvent>("succeeded");
+  const [preview, setPreview] = useState<WebhookMessagePreviewData | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+
   const meta = getWebhookProviderMeta(target.provider);
   const hasUrl = secretStatus?.hasUrl ?? false;
+  const template = useMemo(() => normalizeWebhookTemplate(target.template), [target.template]);
+
+  const normalizedTarget = useMemo<WebhookTarget>(
+    () => ({ ...target, template }),
+    [target, template]
+  );
+
+  // Live backend preview synced with the exact formatter, template engine, and cloud link detector.
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      setPreviewLoading(true);
+      api
+        .previewWebhookMessage(profile, normalizedTarget, previewEvent)
+        .then((res) => {
+          if (!cancelled) {
+            setPreview(res);
+          }
+        })
+        .catch(() => {
+          // keep previous preview on transient error
+        })
+        .finally(() => {
+          if (!cancelled) {
+            setPreviewLoading(false);
+          }
+        });
+    }, 120);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [profile, normalizedTarget, previewEvent]);
 
   const patch = (partial: Partial<WebhookTarget>) => onChange({ ...target, ...partial });
+
+  const handleTemplateChange = (nextTpl: WebhookMessageTemplate) => {
+    patch({ template: nextTpl });
+  };
 
   const runAction = async (kind: "save" | "clear" | "test", action: () => Promise<void>) => {
     setBusy(kind);
@@ -113,7 +179,7 @@ export const WebhookTargetCard: React.FC<{
 
   const handleTest = () =>
     runAction("test", async () => {
-      const res = await onTest();
+      const res = await onTest(previewEvent);
       setFeedback({ tone: res.ok ? "green" : "red", text: res.message });
     });
 
@@ -124,16 +190,32 @@ export const WebhookTargetCard: React.FC<{
     { key: "notifyOnCancel", pt: "Cancelamento", en: "Cancellation" },
   ];
 
+  const activePreviewEventMeta =
+    WEBHOOK_PREVIEW_EVENTS.find((e) => e.id === previewEvent) ?? WEBHOOK_PREVIEW_EVENTS[0];
+
   return (
     <ForgeCard className="flex flex-col gap-[14px]">
-      <div className="flex items-center justify-between gap-[12px]">
-        <div className="flex items-center gap-[10px] min-w-0">
+      <div className="flex items-center justify-between gap-[12px] flex-wrap">
+        <div className="flex items-center gap-[8px] min-w-0 flex-wrap">
           <h2 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] truncate">
             {target.label.trim() || t(meta.label.pt, meta.label.en)}
           </h2>
           <ForgeStatusBadge tone={hasUrl ? "green" : "yellow"}>
             {hasUrl ? t("URL salva", "URL saved") : t("Sem URL", "No URL")}
           </ForgeStatusBadge>
+          {template.mode === "custom" && (
+            <ForgeStatusBadge tone="accent">
+              {t("Personalizado", "Custom")}
+            </ForgeStatusBadge>
+          )}
+          {preview?.cloudLink && (
+            <ForgeStatusBadge tone="cyan">
+              <span className="inline-flex items-center gap-[4px]">
+                <Cloud className="w-[11px] h-[11px]" />
+                {preview.cloudLink.providerName}
+              </span>
+            </ForgeStatusBadge>
+          )}
         </div>
         <ForgeSwitch checked={target.enabled} onChange={(v) => patch({ enabled: v })} />
       </div>
@@ -223,9 +305,66 @@ export const WebhookTargetCard: React.FC<{
         </div>
       </ForgeFieldLabel>
 
+      {/* Collapsible Message Customizer & Real-Time Preview */}
+      <div className="border-t border-[var(--divider)] pt-[12px] flex flex-col gap-[12px]">
+        <button
+          type="button"
+          onClick={() => setCustomizeOpen((prev) => !prev)}
+          className="flex items-center justify-between gap-[12px] w-full px-[12px] py-[9px] rounded-[11px] border border-[var(--divider)] bg-[var(--fill-primary)] hover:border-[var(--profile-border)] transition-colors cursor-pointer text-left"
+        >
+          <div className="flex items-center gap-[8px] min-w-0">
+            <SlidersHorizontal className="w-[14px] h-[14px] text-[var(--profile-ink)] shrink-0" />
+            <div className="flex flex-col min-w-0">
+              <span className="text-[12.5px] font-semibold text-[var(--label-primary)]">
+                {t(
+                  "Personalizar mensagem, link da nuvem e preview em tempo real",
+                  "Customize message, cloud link & live preview"
+                )}
+              </span>
+              <span className="text-[11px] text-[var(--label-secondary)] truncate">
+                {template.mode === "custom"
+                  ? t(
+                      "Template personalizado com {chaves} ativo",
+                      "Custom {keys} template active"
+                    )
+                  : t(
+                      "Card padrão ativo · clique para ajustar chaves, campos ou visualizar como sai no canal",
+                      "Default card active · click to edit keys, fields, or preview the final message"
+                    )}
+              </span>
+            </div>
+          </div>
+          {customizeOpen ? (
+            <ChevronUp className="w-[16px] h-[16px] text-[var(--label-secondary)] shrink-0" />
+          ) : (
+            <ChevronDown className="w-[16px] h-[16px] text-[var(--label-secondary)] shrink-0" />
+          )}
+        </button>
+
+        {customizeOpen && (
+          <div className="grid grid-cols-1 2xl:grid-cols-2 gap-[16px] items-start pt-[2px]">
+            <WebhookTemplateEditor template={template} onChange={handleTemplateChange} />
+
+            <div className="flex flex-col gap-[8px] min-w-0">
+              <span className="text-[11.5px] leading-[15px] font-semibold text-[var(--label-secondary)] uppercase tracking-wider">
+                {t("Preview em tempo real", "Live preview")}
+              </span>
+              <WebhookMessagePreview
+                provider={target.provider}
+                preview={preview}
+                loading={previewLoading}
+                selectedEvent={previewEvent}
+                includeCloudLink={template.includeCloudLink}
+                onSelectEvent={setPreviewEvent}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
       {feedback && <ForgeCallout tone={feedback.tone}>{feedback.text}</ForgeCallout>}
 
-      <div className="flex items-center justify-end gap-[10px]">
+      <div className="flex items-center justify-end gap-[10px] flex-wrap">
         <ForgeButton variant="ghost" size="sm" disabled={disabled} onClick={onRemove}>
           {t("Remover", "Remove")}
         </ForgeButton>
@@ -234,7 +373,13 @@ export const WebhookTargetCard: React.FC<{
           disabled={!hasUrl || busy !== null}
           onClick={() => void handleTest()}
         >
-          {busy === "test" ? t("Enviando…", "Sending…") : t("Enviar teste", "Send test")}
+          <Send className="w-[12px] h-[12px]" />
+          {busy === "test"
+            ? t("Enviando…", "Sending…")
+            : t(
+                `Enviar teste (${activePreviewEventMeta.pt})`,
+                `Send test (${activePreviewEventMeta.en})`
+              )}
         </ForgeButton>
       </div>
     </ForgeCard>

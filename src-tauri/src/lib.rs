@@ -3,6 +3,7 @@ mod build_compare;
 mod build_queue;
 mod build_scheduler;
 mod changelog;
+mod cloud_links;
 mod config_variants;
 mod discovery;
 mod git_ops;
@@ -34,12 +35,12 @@ mod versioning;
 mod window_state;
 
 use models::{
-    ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, DiskVolumeInfo,
-    EngineInstallation, GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary, GitRepoStatus, GlobalSecretsStatus,
-    GlobalSettings, HubProjectQuickInfo, IdeInstallation, OutputLayoutPreview,
-    PipelineActionMode, PreflightReport, ProjectRepoConfigStatus,
-    ProfileSecretsInput, ProfileSecretsStatus, ProjectInspection, SteamSdkInfo, VdfPreview,
-    WebhookSecretStatus, WebhookTestResult,
+    ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, CloudLinkInfo,
+    DiskVolumeInfo, EngineInstallation, GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary,
+    GitRepoStatus, GlobalSecretsStatus, GlobalSettings, HubProjectQuickInfo, IdeInstallation,
+    OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileSecretsInput,
+    ProfileSecretsStatus, ProjectInspection, ProjectRepoConfigStatus, SteamSdkInfo, VdfPreview,
+    WebhookMessagePreview, WebhookSecretStatus, WebhookTarget, WebhookTestResult,
 };
 use runner::ActiveRunControl;
 use services::{
@@ -216,18 +217,77 @@ async fn set_webhook_url(
 }
 
 #[tauri::command]
+async fn inspect_cloud_link(
+    state: State<'_, AppState>,
+    profile: BuildProfile,
+    custom_override: Option<String>,
+) -> Result<Option<CloudLinkInfo>, String> {
+    let settings_service = state.settings();
+    run_blocking(move || {
+        let targets = settings_service
+            .load()
+            .map(|s| s.storage_targets)
+            .unwrap_or_default();
+        Ok(cloud_links::detect_profile_cloud_link(
+            &profile,
+            &targets,
+            custom_override.as_deref(),
+        ))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn preview_webhook_message(
+    state: State<'_, AppState>,
+    profile: BuildProfile,
+    target: WebhookTarget,
+    event: String,
+) -> Result<WebhookMessagePreview, String> {
+    let settings_service = state.settings();
+    run_blocking(move || {
+        let settings = settings_service.load()?;
+        let cloud_link =
+            cloud_links::detect_profile_cloud_link(&profile, &settings.storage_targets, None);
+        let ev = notifications::BuildNotificationEvent::from_preview_key(&event);
+        let notification = notifications::BuildNotification::preview_sample(
+            &profile,
+            ev,
+            &settings.author_display_name,
+            settings.language,
+            cloud_link,
+        );
+        Ok(notifications::build_preview(&notification, &target))
+    })
+    .await
+}
+
+#[tauri::command]
 async fn test_webhook(
     state: State<'_, AppState>,
     profile: BuildProfile,
     target_id: String,
+    preview_event: Option<String>,
 ) -> Result<WebhookTestResult, String> {
     let data_dir = state.data_dir.clone();
     let settings_service = state.settings();
-    let settings = run_blocking(move || settings_service.load()).await?;
-    let notification = notifications::BuildNotification::test(
+    let prof = profile.clone();
+    let (settings, cloud_link) = run_blocking(move || {
+        let s = settings_service.load()?;
+        let cloud = cloud_links::detect_profile_cloud_link(&prof, &s.storage_targets, None);
+        Ok((s, cloud))
+    })
+    .await?;
+    let ev = preview_event
+        .as_deref()
+        .map(notifications::BuildNotificationEvent::from_preview_key)
+        .unwrap_or(notifications::BuildNotificationEvent::Test);
+    let notification = notifications::BuildNotification::preview_sample(
         &profile,
+        ev,
         &settings.author_display_name,
         settings.language.clone(),
+        cloud_link,
     );
     Ok(notifications::send_test_notification(&data_dir, &profile, &target_id, &notification).await)
 }
@@ -736,6 +796,8 @@ pub fn run() {
             update_profile_secrets,
             get_webhook_secrets_status,
             set_webhook_url,
+            inspect_cloud_link,
+            preview_webhook_message,
             test_webhook,
             discover_engines,
             discover_ides,
@@ -1299,14 +1361,33 @@ mod tests {
         }
     }
 
+    fn sample_webhook_target(
+        provider: models::WebhookProvider,
+        mention: &str,
+    ) -> models::WebhookTarget {
+        models::WebhookTarget {
+            id: "t1".to_string(),
+            label: "Test".to_string(),
+            provider,
+            enabled: true,
+            notify_on_start: false,
+            notify_on_success: true,
+            notify_on_failure: true,
+            notify_on_cancel: false,
+            mention: mention.to_string(),
+            template: models::WebhookMessageTemplate::default(),
+        }
+    }
+
     #[test]
     fn webhook_formatters_include_version_and_steam_build_id() {
         let entry = sample_history_entry(models::BuildStatus::Success);
         let notification =
             notifications::BuildNotification::finished(&entry, models::AppLanguage::PtBr);
 
+        let discord_target = sample_webhook_target(models::WebhookProvider::Discord, "<@&123>");
         let discord = notifications::formatter_for(&models::WebhookProvider::Discord)
-            .format(&notification, "<@&123>");
+            .format(&notification, &discord_target);
         assert_eq!(discord["content"], "<@&123>");
         let embed = &discord["embeds"][0];
         assert_eq!(embed["color"], 0x22C55E);
@@ -1317,13 +1398,15 @@ mod tests {
         assert!(discord_text.contains("42m 05s"));
         assert!(discord_text.contains("Agendamento · Nightly"));
 
+        let slack_target = sample_webhook_target(models::WebhookProvider::Slack, "");
         let slack = notifications::formatter_for(&models::WebhookProvider::Slack)
-            .format(&notification, "");
+            .format(&notification, &slack_target);
         assert!(slack["text"].as_str().unwrap().contains("Build concluída"));
         assert!(slack["blocks"].to_string().contains("Steam BuildID"));
 
+        let generic_target = sample_webhook_target(models::WebhookProvider::GenericJson, "");
         let generic = notifications::formatter_for(&models::WebhookProvider::GenericJson)
-            .format(&notification, "");
+            .format(&notification, &generic_target);
         assert_eq!(generic["event"], "build.succeeded");
         assert_eq!(generic["build"]["steamBuildId"], "17654321");
         assert_eq!(generic["build"]["buildNumber"], 57);
@@ -1338,8 +1421,9 @@ mod tests {
         let notification =
             notifications::BuildNotification::finished(&entry, models::AppLanguage::En);
 
+        let discord_target = sample_webhook_target(models::WebhookProvider::Discord, "");
         let discord = notifications::formatter_for(&models::WebhookProvider::Discord)
-            .format(&notification, "");
+            .format(&notification, &discord_target);
         assert!(discord.get("content").is_none());
         assert_eq!(discord["embeds"][0]["color"], 0xEF4444);
         assert!(discord["embeds"][0]["description"]
@@ -1348,8 +1432,9 @@ mod tests {
             .contains("código 25"));
         assert!(discord["embeds"][0]["title"].as_str().unwrap().contains("Build failed"));
 
+        let generic_target = sample_webhook_target(models::WebhookProvider::GenericJson, "");
         let generic = notifications::formatter_for(&models::WebhookProvider::GenericJson)
-            .format(&notification, "");
+            .format(&notification, &generic_target);
         assert_eq!(generic["event"], "build.failed");
         assert!(generic["build"]["steamBuildId"].is_null());
 

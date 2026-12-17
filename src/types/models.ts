@@ -503,6 +503,34 @@ export interface SteamConfig {
 
 export type WebhookProvider = "discord" | "slack" | "generic_json";
 
+export type CloudProviderKind = "google_drive" | "dropbox" | "one_drive" | "custom";
+
+export type CloudLinkMatchScope = "exact" | "parent_folder" | "custom_url";
+
+export interface CloudLinkInfo {
+  provider: CloudProviderKind;
+  providerName: string;
+  url: string;
+  displayLabel: string;
+  relativePath?: string | null;
+  matchScope: CloudLinkMatchScope;
+}
+
+export type WebhookMessageMode = "standard" | "custom";
+
+export type WebhookPreviewEvent = "started" | "succeeded" | "failed" | "cancelled" | "test";
+
+export interface WebhookMessageTemplate {
+  mode: WebhookMessageMode;
+  includeCloudLink: boolean;
+  cloudLinkOverride: string;
+  titleTemplate: string;
+  bodyTemplate: string;
+  showSummaryFields: boolean;
+  enabledFields: string[];
+  footerTemplate: string;
+}
+
 export interface WebhookTarget {
   id: string;
   label: string;
@@ -513,6 +541,7 @@ export interface WebhookTarget {
   notifyOnFailure: boolean;
   notifyOnCancel: boolean;
   mention: string;
+  template?: WebhookMessageTemplate;
 }
 
 export interface NotificationConfig {
@@ -531,6 +560,28 @@ export interface WebhookTestResult {
   ok: boolean;
   statusCode: number | null;
   message: string;
+}
+
+export interface WebhookPreviewField {
+  key: string;
+  name: string;
+  value: string;
+  inline: boolean;
+  linkUrl?: string | null;
+  linkLabel?: string | null;
+}
+
+export interface WebhookMessagePreview {
+  eventKey: string;
+  accentRgb: number;
+  mention: string | null;
+  title: string;
+  body: string | null;
+  fields: WebhookPreviewField[];
+  footer: string;
+  timestamp: string;
+  cloudLink: CloudLinkInfo | null;
+  rawPayload: Record<string, unknown>;
 }
 
 export interface BuildProfile {

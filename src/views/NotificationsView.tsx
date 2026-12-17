@@ -29,6 +29,7 @@ import {
   WebhookTargetCard,
 } from "../components/WebhookTargetCard";
 import { api } from "../api/tauri";
+import { DEFAULT_WEBHOOK_TEMPLATE } from "../utils/webhookTemplates";
 import { playNotificationSound } from "../utils/sound";
 
 const EMPTY_NOTIFICATION_CONFIG: NotificationConfig = {
@@ -47,6 +48,7 @@ function createWebhookTarget(provider: WebhookProvider, label: string): WebhookT
     notifyOnFailure: true,
     notifyOnCancel: false,
     mention: "",
+    template: { ...DEFAULT_WEBHOOK_TEMPLATE },
   };
 }
 
@@ -286,19 +288,21 @@ export const NotificationsView: React.FC<{
           </ForgeCallout>
         )}
 
-        {nc.targets.map((target) => (
+        {nc.targets.map((target, index) => (
           <WebhookTargetCard
             key={target.id}
+            profile={profile}
             target={target}
             secretStatus={secrets[target.id]}
             disabled={isRunning}
+            defaultCustomizeOpen={index === 0 && nc.targets.length === 1}
             onChange={updateTarget}
             onRemove={() => removeTarget(target.id)}
             onSaveUrl={async (url) => {
               const st = await api.setWebhookUrl(profile.id, target.id, url);
               setSecrets((prev) => ({ ...prev, [target.id]: st }));
             }}
-            onTest={() => api.testWebhook(profile, target.id)}
+            onTest={(previewEvent) => api.testWebhook(profile, target.id, previewEvent)}
           />
         ))}
 

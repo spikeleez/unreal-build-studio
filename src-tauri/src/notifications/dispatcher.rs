@@ -24,7 +24,7 @@ async fn deliver(
     url: &str,
     notification: &BuildNotification,
 ) -> WebhookTestResult {
-    let body = formatter_for(&target.provider).format(notification, &target.mention);
+    let body = formatter_for(&target.provider).format(notification, target);
     match post_json(url, &body).await {
         Ok(resp) if resp.is_success() => WebhookTestResult {
             target_id: target.id.clone(),
