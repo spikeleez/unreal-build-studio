@@ -36,7 +36,8 @@ mod window_state;
 
 use models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, CloudLinkInfo,
-    DiskVolumeInfo, EngineInstallation, GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary,
+    DiskVolumeInfo, EngineInstallation, GitBranchPullResult, GitBranchesSnapshot, GitCommitInfo,
+    GitHubRepoSummary,
     GitRepoStatus, GlobalSecretsStatus, GlobalSettings, HubProjectQuickInfo, IdeInstallation,
     OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileSecretsInput,
     ProfileSecretsStatus, ProjectInspection, ProjectRepoConfigStatus, SteamSdkInfo, VdfPreview,
@@ -463,6 +464,27 @@ async fn git_checkout_branch(repo_dir: String, branch: String) -> Result<GitRepo
 }
 
 #[tauri::command]
+async fn git_pull_branch(
+    state: State<'_, AppState>,
+    repo_dir: String,
+    branch: String,
+    checkout: Option<bool>,
+) -> Result<GitBranchPullResult, String> {
+    let data_dir = state.data_dir.clone();
+    let should_checkout = checkout.unwrap_or(false);
+    run_blocking(move || {
+        let pat = vault::get_github_pat(&data_dir).unwrap_or_default();
+        git_ops::pull_branch(
+            Path::new(&repo_dir),
+            &branch,
+            should_checkout,
+            optional_pat(&pat),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
 async fn git_list_commits(
     repo_dir: String,
     branch_or_ref: String,
@@ -822,6 +844,7 @@ pub fn run() {
             git_sync_remote_head,
             git_fetch,
             git_checkout_branch,
+            git_pull_branch,
             git_list_commits,
             github_fetch_summary,
             preview_output_paths,

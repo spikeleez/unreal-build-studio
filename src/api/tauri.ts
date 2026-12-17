@@ -11,6 +11,7 @@ import type {
   ConfigVariantFilePreview,
   DiskVolumeInfo,
   EngineInstallation,
+  GitBranchPullResult,
   GitBranchesSnapshot,
   GitCommitInfo,
   GitHubRepoSummary,
@@ -150,6 +151,8 @@ export const api = {
   gitFetch: (repoDir: string) => invoke<string>("git_fetch", { repoDir }),
   gitCheckoutBranch: (repoDir: string, branch: string) =>
     invoke<GitRepoStatus>("git_checkout_branch", { repoDir, branch }),
+  gitPullBranch: (repoDir: string, branch: string, checkout = false) =>
+    invoke<GitBranchPullResult>("git_pull_branch", { repoDir, branch, checkout }),
   gitListCommits: (repoDir: string, branchOrRef: string, limit = 50) =>
     invoke<GitCommitInfo[]>("git_list_commits", { repoDir, branchOrRef, limit }),
   githubFetchSummary: (ownerRepo: string) =>

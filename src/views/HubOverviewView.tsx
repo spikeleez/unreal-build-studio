@@ -19,7 +19,6 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
-  Search,
   Settings2,
   Terminal,
   Trash2,
@@ -28,13 +27,12 @@ import {
 } from "lucide-react";
 import { api } from "../api/tauri";
 import {
-  getCachedBranches,
   getCachedHubQuick,
   invalidateBranchesCache,
-  setCachedBranches,
   setCachedHubQuick,
   warmBranchesInBackground,
 } from "../app/services/fastCache";
+import { BranchSwitcherPopover } from "../components/BranchSwitcherPopover";
 import {
   BrandIconGitBash,
   BrandIconGitHub,
@@ -60,7 +58,7 @@ import type {
   BuildProfile,
   DiskVolumeInfo,
   EngineInstallation,
-  GitBranchesSnapshot,
+  GitBranchPullResult,
   GitRepoStatus,
   GlobalSettings,
   HubProjectQuickInfo,
@@ -69,8 +67,9 @@ import type {
   ProjectRepoConfigStatus,
 } from "../types/models";
 import {
+  findLocalBranchInfo,
   formatBytes,
-  formatRelativePtBr,
+  formatPullBranchMessage,
   formatVersionString,
   resolveEngineForProfile,
 } from "../utils/format";
@@ -583,6 +582,33 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
     }
   };
 
+  const handlePullBranch = async (
+    targetProfile: BuildProfile,
+    projectDir: string,
+    branchName: string
+  ): Promise<GitBranchPullResult | null> => {
+    const res = await api.gitPullBranch(projectDir, branchName, false);
+    invalidateBranchesCache(projectDir);
+    const upKey = normalizePathKey(targetProfile.uprojectPath);
+    setQuickMap((prev) => {
+      const cur = prev[upKey];
+      if (!cur) return prev;
+      const updatedQuick: HubProjectQuickInfo = {
+        ...cur,
+        gitBranch: res.status.currentBranch || cur.gitBranch,
+        gitDirty: res.status.isDirty,
+      };
+      setCachedHubQuick(targetProfile.uprojectPath, updatedQuick);
+      return { ...prev, [upKey]: updatedQuick };
+    });
+    warmBranchesInBackground(projectDir);
+    if (targetProfile.id === activeProfile.id) {
+      await onRefreshActiveGit();
+    }
+    onShowToast(formatPullBranchMessage(res, t));
+    return res;
+  };
+
   const openAddGameForEngine = (engineId?: string) => {
     if (visibleEngines.length === 0) {
       onShowToast(
@@ -823,6 +849,9 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                           (isActive ? gitStatus?.currentBranch : q?.gitBranch) ||
                           proj.gitConfig.targetBranch ||
                           "main";
+                        const activeBranchBehind = isActive
+                          ? findLocalBranchInfo(gitStatus, branchText)?.behind ?? 0
+                          : 0;
                         const dirty = isActive
                           ? Boolean(gitStatus?.isDirty)
                           : Boolean(q?.gitDirty);
@@ -1125,6 +1154,18 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                       ? `${switchingTargetBranch}…`
                                       : branchText}
                                   </span>
+                                  {activeBranchBehind > 0 && !switchingTargetBranch && (
+                                    <span
+                                      className="inline-flex items-center gap-[1px] px-[4px] py-[0.5px] rounded bg-[rgba(255,214,10,0.16)] text-[10px] font-mono text-[var(--yellow)] shrink-0"
+                                      title={t(
+                                        `${activeBranchBehind} commit(s) atrás do remoto`,
+                                        `${activeBranchBehind} commit(s) behind remote`
+                                      )}
+                                    >
+                                      <ArrowDown className="w-[9px] h-[9px]" />
+                                      {activeBranchBehind}
+                                    </span>
+                                  )}
                                   {dirty && !switchingTargetBranch && (
                                     <span
                                       className="h-[6px] w-[6px] rounded-full bg-[var(--yellow)] shrink-0"
@@ -1144,6 +1185,9 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                       currentBranch={branchText}
                                       onSelectBranch={(b) =>
                                         handleCheckoutBranch(proj, gitRoot, b)
+                                      }
+                                      onPullBranch={(b) =>
+                                        handlePullBranch(proj, gitRoot, b)
                                       }
                                       onOpenGitBash={() => void handleOpenGitBash(gitRoot)}
                                       onClose={() => setBranchPopoverProfileId(null)}
@@ -1517,272 +1561,6 @@ const ProjectMoreMenu: React.FC<{
         <Trash2 className="w-[14px] h-[14px]" />
         {t("Remover do Hub", "Remove from Hub")}
       </button>
-    </motion.div>
-  );
-};
-
-const BranchSwitcherPopover: React.FC<{
-  projectDir: string;
-  currentBranch: string;
-  onSelectBranch: (branchName: string) => Promise<boolean>;
-  onOpenGitBash: () => void;
-  onClose: () => void;
-  onShowToast: (msg: string) => void;
-}> = ({
-  projectDir,
-  currentBranch,
-  onSelectBranch,
-  onOpenGitBash,
-  onClose,
-  onShowToast,
-}) => {
-  const { t, lang } = useI18n();
-  const ref = useRef<HTMLDivElement>(null);
-  const [query, setQuery] = useState("");
-  const [snapshot, setSnapshot] = useState<GitBranchesSnapshot | null>(() =>
-    getCachedBranches(projectDir)
-  );
-  const [loading, setLoading] = useState<boolean>(() => !getCachedBranches(projectDir));
-  const [fetching, setFetching] = useState(false);
-  const [switchingTo, setSwitchingTo] = useState<string | null>(null);
-  const [switchedOk, setSwitchedOk] = useState<string | null>(null);
-  const [switchError, setSwitchError] = useState<string | null>(null);
-
-  const loadRepo = async (showSpinnerIfEmpty = true) => {
-    if (showSpinnerIfEmpty && !getCachedBranches(projectDir)) {
-      setLoading(true);
-    }
-    try {
-      const res = await api.gitListBranchesFast(projectDir);
-      setCachedBranches(projectDir, res);
-      setSnapshot(res);
-    } catch {
-      if (!snapshot) setSnapshot(null);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    const cached = getCachedBranches(projectDir);
-    if (cached) {
-      setSnapshot(cached);
-      setLoading(false);
-    }
-    void loadRepo(!cached);
-  }, [projectDir]);
-
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      if (switchingTo) return;
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [onClose, switchingTo]);
-
-  const handleFetch = async () => {
-    setFetching(true);
-    setSwitchError(null);
-    try {
-      await api.gitFetch(projectDir);
-      invalidateBranchesCache(projectDir);
-      await loadRepo(false);
-      onShowToast(t("Branches atualizadas com git fetch.", "Branches synced via git fetch."));
-    } catch (e) {
-      onShowToast(String(e));
-    } finally {
-      setFetching(false);
-    }
-  };
-
-  const handlePickBranch = async (branchName: string, isCurrent: boolean) => {
-    if (switchingTo || switchedOk) return;
-    if (isCurrent) {
-      onClose();
-      return;
-    }
-    setSwitchError(null);
-    setSwitchingTo(branchName);
-    try {
-      const ok = await onSelectBranch(branchName);
-      if (ok) {
-        setSwitchingTo(null);
-        setSwitchedOk(branchName);
-        window.setTimeout(() => {
-          onClose();
-        }, 420);
-      } else {
-        setSwitchingTo(null);
-        setSwitchError(
-          t(
-            "Não foi possível trocar para esta branch. Verifique alterações pendentes.",
-            "Could not switch to this branch. Check pending changes."
-          )
-        );
-      }
-    } catch (e) {
-      setSwitchingTo(null);
-      setSwitchError(String(e));
-    }
-  };
-
-  const branches = useMemo(() => {
-    const all = snapshot?.branches || [];
-    const q = query.trim().toLowerCase();
-    return all
-      .filter((b) => !b.name.endsWith("/HEAD"))
-      .filter((b) => (!q ? true : b.name.toLowerCase().includes(q)));
-  }, [snapshot, query]);
-
-  return (
-    <motion.div
-      ref={ref}
-      initial={{ opacity: 0, y: -3, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -3, scale: 0.98 }}
-      transition={{ duration: 0.1 }}
-      className="absolute right-0 top-[calc(100%+6px)] z-50 w-[305px] rounded-[14px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[10px] flex flex-col gap-[8px]"
-      style={{ backdropFilter: "blur(8px)" }}
-    >
-      <div className="relative">
-        <Search className="w-[13px] h-[13px] text-[var(--label-secondary)] absolute left-[10px] top-1/2 -translate-y-1/2" />
-        <input
-          type="text"
-          value={query}
-          disabled={Boolean(switchingTo)}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t("Buscar branch local ou remota…", "Search local or remote branch…")}
-          className="w-full h-[32px] pl-[30px] pr-[10px] rounded-[9px] bg-[var(--fill-primary)] border border-[var(--divider)] text-[12px] text-[var(--label-primary)] outline-none focus:border-[var(--profile-border)] disabled:opacity-60"
-          autoFocus
-        />
-      </div>
-
-      <div className="max-h-[210px] overflow-y-auto flex flex-col gap-[2px]">
-        {loading ? (
-          <p className="px-[8px] py-[14px] text-center text-[12px] text-[var(--label-secondary)] m-0">
-            {t("Carregando branches Git…", "Loading Git branches…")}
-          </p>
-        ) : !snapshot?.isGitRepo ? (
-          <p className="px-[8px] py-[14px] text-center text-[12px] text-[var(--label-secondary)] m-0">
-            {t(
-              "Nenhum repositório Git encontrado nesta pasta.",
-              "No Git repository found in this folder."
-            )}
-          </p>
-        ) : branches.length === 0 ? (
-          <p className="px-[8px] py-[14px] text-center text-[12px] text-[var(--label-secondary)] m-0">
-            {t("Nenhuma branch correspondente.", "No matching branch.")}
-          </p>
-        ) : (
-          branches.map((b) => {
-            const isCur = b.isCurrent || b.name === currentBranch;
-            const isSwitchingThis = switchingTo === b.name;
-            const isConfirmedThis = switchedOk === b.name;
-
-            return (
-              <button
-                key={`${b.isRemote ? "r" : "l"}-${b.fullName}`}
-                type="button"
-                disabled={Boolean(switchingTo) || Boolean(switchedOk)}
-                onClick={() => void handlePickBranch(b.name, isCur)}
-                className={`w-full px-[9px] py-[7px] rounded-[8px] border flex items-center justify-between gap-[8px] text-left cursor-pointer transition-all duration-150 disabled:cursor-default ${
-                  isSwitchingThis
-                    ? "bg-[var(--profile-soft)] border-[var(--profile-border)]"
-                    : isConfirmedThis
-                    ? "bg-[rgba(48,209,88,0.14)] border-[rgba(48,209,88,0.45)]"
-                    : isCur
-                    ? "bg-[var(--fill-primary)] border-transparent"
-                    : "border-transparent hover:bg-[var(--fill-hover)]"
-                } ${
-                  (switchingTo && !isSwitchingThis) || (switchedOk && !isConfirmedThis)
-                    ? "opacity-45"
-                    : ""
-                }`}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-[6px]">
-                    <span className="text-[12px] font-mono font-medium text-[var(--label-primary)] truncate">
-                      {b.name}
-                    </span>
-                    {b.isRemote && (
-                      <span className="px-[5px] py-[0.5px] rounded bg-[var(--fill-tertiary)] text-[9.5px] text-[var(--label-secondary)]">
-                        remote
-                      </span>
-                    )}
-                  </div>
-                  {isSwitchingThis ? (
-                    <span className="block text-[10.5px] font-medium text-[var(--profile-ink)] truncate mt-[1px]">
-                      {t("Trocando para esta branch…", "Switching to this branch…")}
-                    </span>
-                  ) : isConfirmedThis ? (
-                    <span className="block text-[10.5px] font-medium text-[var(--green)] truncate mt-[1px]">
-                      {t("Branch ativa!", "Branch active!")}
-                    </span>
-                  ) : (
-                    b.lastCommitShort && (
-                      <span className="block text-[10.5px] text-[var(--label-secondary)] truncate">
-                        {b.lastCommitShort}
-                        {b.lastCommitDate
-                          ? ` · ${formatRelativePtBr(b.lastCommitDate, lang)}`
-                          : ""}
-                      </span>
-                    )
-                  )}
-                </div>
-                {isSwitchingThis ? (
-                  <Loader2 className="w-[14px] h-[14px] text-[var(--profile-ink)] animate-spin shrink-0" />
-                ) : isConfirmedThis ? (
-                  <Check className="w-[14px] h-[14px] text-[var(--green)] shrink-0" />
-                ) : (
-                  isCur && (
-                    <Check className="w-[14px] h-[14px] text-[var(--green)] shrink-0" />
-                  )
-                )}
-              </button>
-            );
-          })
-        )}
-      </div>
-
-      {switchError && (
-        <div className="rounded-[8px] border border-[rgba(255,69,58,0.4)] bg-[rgba(255,69,58,0.1)] px-[9px] py-[6px] text-[11px] leading-[15px] text-[var(--red)]">
-          {switchError}
-        </div>
-      )}
-
-      <div className="pt-[6px] border-t border-[var(--divider)] flex items-center justify-between gap-[6px]">
-        <button
-          type="button"
-          disabled={fetching || Boolean(switchingTo) || !snapshot?.isGitRepo}
-          onClick={() => void handleFetch()}
-          className="h-[28px] px-[9px] rounded-[7px] bg-[var(--fill-primary)] hover:bg-[var(--fill-hover)] border border-[var(--divider)] text-[11.5px] font-medium text-[var(--label-primary)] flex items-center gap-[5px] cursor-pointer disabled:opacity-40"
-        >
-          <RefreshCw className={`w-[12px] h-[12px] ${fetching ? "animate-spin" : ""}`} />
-          {t("Sincronizar", "Fetch")}
-        </button>
-
-        {switchingTo ? (
-          <span className="text-[11px] font-mono text-[var(--profile-ink)] truncate max-w-[155px]">
-            {t("Aplicando checkout…", "Checking out…")}
-          </span>
-        ) : (
-          <button
-            type="button"
-            disabled={Boolean(switchingTo)}
-            onClick={() => {
-              onClose();
-              onOpenGitBash();
-            }}
-            className="h-[28px] px-[9px] rounded-[7px] bg-[var(--fill-primary)] hover:bg-[var(--fill-hover)] border border-[var(--divider)] text-[11.5px] font-medium text-[var(--label-primary)] flex items-center gap-[5px] cursor-pointer disabled:opacity-40"
-          >
-            <BrandIconGitBash className="w-[12px] h-[12px]" />
-            Git Bash
-          </button>
-        )}
-      </div>
     </motion.div>
   );
 };

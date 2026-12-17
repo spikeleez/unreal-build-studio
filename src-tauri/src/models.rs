@@ -388,6 +388,26 @@ pub struct GitBranchInfo {
     pub last_commit_subject: String,
     pub last_commit_author: String,
     pub last_commit_date: String,
+    #[serde(default)]
+    pub ahead: u32,
+    #[serde(default)]
+    pub behind: u32,
+    #[serde(default)]
+    pub has_remote: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitBranchPullResult {
+    pub branch: String,
+    pub remote: String,
+    pub previous_commit: Option<String>,
+    pub current_commit: String,
+    pub short_commit: String,
+    pub updated: bool,
+    pub commits_pulled: u32,
+    pub created_local: bool,
+    pub status: GitRepoStatus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

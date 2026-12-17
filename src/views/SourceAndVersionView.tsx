@@ -25,6 +25,7 @@ import {
   type ScreenId,
 } from "../components/ForgeUI";
 import {
+  findLocalBranchInfo,
   formatDatePtBr,
   formatDateShortDay,
   formatVersionString,
@@ -86,11 +87,13 @@ export const SourceView: React.FC<{
   hasGithubPat: boolean;
   defaultWorktreeRoot: string;
   fetchingGit: boolean;
+  pullingBranch: string | null;
   isRunning: boolean;
   onChangeProfile: (p: BuildProfile) => void;
   onBrowseUproject: () => void;
   onRefreshGit: () => void;
   onFetchRemote: () => void;
+  onPullBranch: (branch: string) => void;
   onSyncNow: () => void;
   onSelectBranchOrMode: (
     mode: "default_branch" | "branch" | "commit",
@@ -107,11 +110,13 @@ export const SourceView: React.FC<{
   hasGithubPat,
   defaultWorktreeRoot,
   fetchingGit,
+  pullingBranch,
   isRunning,
   onChangeProfile,
   onBrowseUproject,
   onRefreshGit,
   onFetchRemote,
+  onPullBranch,
   onSyncNow,
   onSelectBranchOrMode,
   onPickWorktreeDir,
@@ -125,18 +130,32 @@ export const SourceView: React.FC<{
   const shortSha = resolveTargetCommitDisplay(profile, gitStatus, ghSummary);
 
   const uniqueBranches = Array.from(
-    new Map(
-      (gitStatus?.branches ?? []).map((b) => [
-        stripRemotePrefix(b.name, b.isRemote),
-        b,
-      ])
-    ).entries()
+    (gitStatus?.branches ?? [])
+      .reduce((acc, b) => {
+        const clean = stripRemotePrefix(b.name, b.isRemote);
+        const existing = acc.get(clean);
+        if (!existing || (existing.isRemote && !b.isRemote)) {
+          acc.set(clean, b);
+        }
+        return acc;
+      }, new Map<string, NonNullable<GitRepoStatus["branches"]>[number]>())
+      .entries()
   );
 
   const branchValue =
     gitConfig.targetMode === "default_branch"
       ? detectedDefault || activeBranch
       : gitConfig.targetBranch.trim() || detectedDefault || activeBranch;
+  const selectedBranchInfo = findLocalBranchInfo(gitStatus, branchValue);
+  const selectedBranchBehind = selectedBranchInfo?.behind ?? 0;
+  const selectedBranchAhead = selectedBranchInfo?.ahead ?? 0;
+  const canPullSelectedBranch =
+    Boolean(gitStatus?.isGitRepo) &&
+    gitConfig.targetMode !== "commit" &&
+    Boolean(branchValue.trim()) &&
+    branchValue !== "HEAD" &&
+    branchValue !== "default";
+  const isPullingSelected = Boolean(pullingBranch);
 
   const hasMissingExplicitBranch =
     gitConfig.targetMode === "branch" &&
@@ -281,11 +300,19 @@ export const SourceView: React.FC<{
                           {t("(não encontrada)", "(not found)")}
                         </option>
                       )}
-                      {uniqueBranches.map(([cleanName, b]) => (
-                        <option key={b.fullName} value={cleanName}>
-                          {cleanName} {b.isCurrent ? t("(atual)", "(current)") : ""}
-                        </option>
-                      ))}
+                      {uniqueBranches.map(([cleanName, b]) => {
+                        const suffixParts: string[] = [];
+                        if (b.isCurrent) suffixParts.push(t("atual", "current"));
+                        if (!b.isRemote && (b.behind ?? 0) > 0) {
+                          suffixParts.push(t(`↓${b.behind} atrás`, `↓${b.behind} behind`));
+                        }
+                        return (
+                          <option key={b.fullName} value={cleanName}>
+                            {cleanName}
+                            {suffixParts.length > 0 ? ` (${suffixParts.join(" · ")})` : ""}
+                          </option>
+                        );
+                      })}
                     </>
                   )}
                 </ForgeSelect>
@@ -350,17 +377,61 @@ export const SourceView: React.FC<{
               </div>
             )}
 
+            {canPullSelectedBranch && selectedBranchBehind > 0 && (
+              <ForgeCallout tone="yellow">
+                <div className="flex flex-wrap items-center justify-between gap-[8px]">
+                  <span>
+                    {t(
+                      `A branch local "${branchValue}" está ${selectedBranchBehind} commit(s) atrás do remoto${
+                        selectedBranchAhead > 0
+                          ? ` e ${selectedBranchAhead} à frente`
+                          : ""
+                      }. Você pode puxar somente os commits desta branch sem alterar a branch padrão.`,
+                      `Local branch "${branchValue}" is ${selectedBranchBehind} commit(s) behind remote${
+                        selectedBranchAhead > 0
+                          ? ` and ${selectedBranchAhead} ahead`
+                          : ""
+                      }. You can pull only this branch's commits without touching the default branch.`
+                    )}
+                  </span>
+                  <ForgeButton
+                    disabled={isRunning || isPullingSelected || fetchingGit}
+                    onClick={() => onPullBranch(branchValue)}
+                  >
+                    {isPullingSelected
+                      ? t(`Atualizando ${branchValue}…`, `Pulling ${branchValue}…`)
+                      : t(`Fazer pull de ${branchValue}`, `Pull ${branchValue}`)}
+                  </ForgeButton>
+                </div>
+              </ForgeCallout>
+            )}
+
             <div className="flex flex-wrap items-center gap-[10px]">
               <ForgeButton
-                disabled={fetchingGit || !gitStatus?.isGitRepo}
+                disabled={fetchingGit || isPullingSelected || !gitStatus?.isGitRepo}
                 onClick={onFetchRemote}
               >
                 {fetchingGit
                   ? t("Sincronizando remotas…", "Fetching remotes…")
                   : t("Atualizar branches", "Refresh branches")}
               </ForgeButton>
+              {canPullSelectedBranch && (
+                <ForgeButton
+                  disabled={isRunning || isPullingSelected || fetchingGit}
+                  onClick={() => onPullBranch(branchValue)}
+                >
+                  {isPullingSelected
+                    ? t(`Puxando "${branchValue}"…`, `Pulling "${branchValue}"…`)
+                    : selectedBranchBehind > 0
+                    ? t(
+                        `Pull de "${branchValue}" (↓${selectedBranchBehind})`,
+                        `Pull "${branchValue}" (↓${selectedBranchBehind})`
+                      )
+                    : t(`Pull de "${branchValue}"`, `Pull "${branchValue}"`)}
+                </ForgeButton>
+              )}
               <ForgeButton
-                disabled={isRunning || !gitStatus?.isGitRepo}
+                disabled={isRunning || isPullingSelected || !gitStatus?.isGitRepo}
                 onClick={onSyncNow}
               >
                 {t("Sincronizar agora", "Sync now")}
