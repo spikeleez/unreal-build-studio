@@ -190,6 +190,21 @@ export interface GitBranchInfo {
   lastCommitSubject: string;
   lastCommitAuthor: string;
   lastCommitDate: string;
+  ahead?: number;
+  behind?: number;
+  hasRemote?: boolean;
+}
+
+export interface GitBranchPullResult {
+  branch: string;
+  remote: string;
+  previousCommit: string | null;
+  currentCommit: string;
+  shortCommit: string;
+  updated: boolean;
+  commitsPulled: number;
+  createdLocal: boolean;
+  status: GitRepoStatus;
 }
 
 export interface GitWorktreeInfo {

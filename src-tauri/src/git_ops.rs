@@ -1,11 +1,11 @@
 use crate::models::{
-    GitBranchInfo, GitBranchesSnapshot, GitCommitInfo, GitDirtyPolicy, GitHubPrInfo,
-    GitHubRepoSummary, GitProfileConfig, GitRepoStatus, GitSyncMode, GitTargetMode,
+    GitBranchInfo, GitBranchPullResult, GitBranchesSnapshot, GitCommitInfo, GitDirtyPolicy,
+    GitHubPrInfo, GitHubRepoSummary, GitProfileConfig, GitRepoStatus, GitSyncMode, GitTargetMode,
     GitWorktreeInfo,
 };
 use crate::http_client::build_http_client;
 use serde::Deserialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -193,6 +193,119 @@ fn run_git_readonly_capture(repo_dir: &Path, args: &[&str]) -> Result<String, St
     run_git_cmd_capture(git_cmd_readonly(repo_dir), args)
 }
 
+fn run_git_readonly_capture_c_locale(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
+    let mut cmd = git_cmd_readonly(repo_dir);
+    cmd.env("LC_ALL", "C");
+    run_git_cmd_capture(cmd, args)
+}
+
+fn parse_upstream_track(track: &str) -> Option<(u32, u32)> {
+    let inner = track.trim().strip_prefix('[')?.strip_suffix(']')?;
+    if inner.eq_ignore_ascii_case("gone") {
+        return None;
+    }
+    let mut ahead = 0u32;
+    let mut behind = 0u32;
+    let mut matched = false;
+    for part in inner.split(',') {
+        let p = part.trim();
+        if let Some(rest) = p.strip_prefix("ahead ") {
+            ahead = rest.trim().parse().ok()?;
+            matched = true;
+        } else if let Some(rest) = p.strip_prefix("behind ") {
+            behind = rest.trim().parse().ok()?;
+            matched = true;
+        }
+    }
+    matched.then_some((ahead, behind))
+}
+
+fn normalize_branch_input(raw: &str, remote: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.starts_with('-') || trimmed.contains("..") {
+        return Err("Nome de branch inválido.".to_string());
+    }
+    let remote_full_prefix = format!("refs/remotes/{remote}/");
+    let remote_short_prefix = format!("{remote}/");
+    let stripped = trimmed
+        .strip_prefix("refs/heads/")
+        .or_else(|| trimmed.strip_prefix(&remote_full_prefix))
+        .or_else(|| trimmed.strip_prefix("refs/remotes/origin/"))
+        .or_else(|| trimmed.strip_prefix(&remote_short_prefix))
+        .or_else(|| trimmed.strip_prefix("origin/"))
+        .unwrap_or(trimmed)
+        .trim();
+    if stripped.is_empty() || stripped.starts_with('-') || stripped.contains("..") {
+        return Err("Nome de branch inválido.".to_string());
+    }
+    Ok(stripped.to_string())
+}
+
+fn populate_branch_sync_metrics(
+    repo_root: &Path,
+    branches: &mut [GitBranchInfo],
+    primary_remote: Option<&str>,
+    track_by_full_name: &HashMap<String, String>,
+) {
+    let remote_name = primary_remote.unwrap_or("origin");
+    let remote_prefix = format!("{remote_name}/");
+    let mut remote_hashes: HashMap<String, String> = HashMap::new();
+    for b in branches.iter() {
+        if !b.is_remote {
+            continue;
+        }
+        let clean = b
+            .name
+            .strip_prefix(&remote_prefix)
+            .or_else(|| b.name.strip_prefix("origin/"))
+            .unwrap_or(&b.name)
+            .to_string();
+        if !b.last_commit_hash.is_empty() {
+            remote_hashes.entry(clean).or_insert_with(|| b.last_commit_hash.clone());
+        }
+    }
+
+    for b in branches.iter_mut() {
+        if b.is_remote {
+            b.has_remote = true;
+            b.ahead = 0;
+            b.behind = 0;
+            continue;
+        }
+        let track = track_by_full_name
+            .get(&b.full_name)
+            .map(String::as_str)
+            .unwrap_or("");
+        if let Some(remote_hash) = remote_hashes.get(&b.name) {
+            b.has_remote = true;
+            if !b.last_commit_hash.is_empty() && b.last_commit_hash == *remote_hash {
+                b.ahead = 0;
+                b.behind = 0;
+            } else if let Some((ahead, behind)) = parse_upstream_track(track) {
+                b.ahead = ahead;
+                b.behind = behind;
+            } else {
+                let range = format!(
+                    "refs/heads/{}...refs/remotes/{remote_name}/{}",
+                    b.name, b.name
+                );
+                if let Some((ahead, behind)) =
+                    run_git_readonly_capture(repo_root, &["rev-list", "--left-right", "--count", &range])
+                        .ok()
+                        .and_then(|out| parse_ahead_behind(&out))
+                {
+                    b.ahead = ahead;
+                    b.behind = behind;
+                }
+            }
+        } else if let Some((ahead, behind)) = parse_upstream_track(track) {
+            b.has_remote = true;
+            b.ahead = ahead;
+            b.behind = behind;
+        }
+    }
+}
+
 pub fn parse_github_owner_repo(remote_url: &str) -> Option<String> {
     let trimmed = remote_url.trim().trim_end_matches(".git");
     if let Some(rest) = trimmed.strip_prefix("git@github.com:") {
@@ -237,18 +350,20 @@ pub fn inspect_git_branches_fast(project_or_repo_dir: &Path) -> Result<GitBranch
         }
     };
 
-    let (current_branch, branches_raw) = std::thread::scope(|s| {
+    let (current_branch, primary_remote, branches_raw) = std::thread::scope(|s| {
         let root_a = &repo_root;
         let root_b = &repo_root;
+        let root_c = &repo_root;
         let h_branch = s.spawn(move || {
             run_git_readonly_capture(root_a, &["symbolic-ref", "--short", "HEAD"])
                 .ok()
                 .map(|v| v.trim().to_string())
                 .filter(|v| !v.is_empty())
         });
+        let h_remote = s.spawn(move || get_primary_remote(root_c));
         let h_refs = s.spawn(move || {
-            let fmt = "%(refname:short)|%(refname)|%(objectname:short)|%(committerdate:iso8601)";
-            run_git_readonly_capture(
+            let fmt = "%(refname:short)%1f%(refname)%1f%(objectname)%1f%(objectname:short)%1f%(committerdate:iso8601)%1f%(upstream:track)";
+            run_git_readonly_capture_c_locale(
                 root_b,
                 &[
                     "for-each-ref",
@@ -262,14 +377,16 @@ pub fn inspect_git_branches_fast(project_or_repo_dir: &Path) -> Result<GitBranch
         });
         (
             h_branch.join().ok().flatten(),
+            h_remote.join().ok().flatten(),
             h_refs.join().unwrap_or_default(),
         )
     });
 
     let mut branches = Vec::new();
+    let mut track_by_full_name = HashMap::new();
     for line in branches_raw.lines() {
-        let parts: Vec<&str> = line.splitn(4, '|').collect();
-        if parts.len() < 4 {
+        let parts: Vec<&str> = line.splitn(6, '\x1f').collect();
+        if parts.len() < 6 {
             continue;
         }
         let short_name = parts[0].trim().to_string();
@@ -279,18 +396,32 @@ pub fn inspect_git_branches_fast(project_or_repo_dir: &Path) -> Result<GitBranch
             continue;
         }
         let is_current = !is_remote && current_branch.as_deref() == Some(short_name.as_str());
+        let track = parts[5].trim();
+        if !track.is_empty() {
+            track_by_full_name.insert(full_name.clone(), track.to_string());
+        }
         branches.push(GitBranchInfo {
             name: short_name,
             full_name,
             is_remote,
             is_current,
-            last_commit_hash: String::new(),
-            last_commit_short: parts[2].trim().to_string(),
+            last_commit_hash: parts[2].trim().to_string(),
+            last_commit_short: parts[3].trim().to_string(),
             last_commit_subject: String::new(),
             last_commit_author: String::new(),
-            last_commit_date: parts[3].trim().to_string(),
+            last_commit_date: parts[4].trim().to_string(),
+            ahead: 0,
+            behind: 0,
+            has_remote: is_remote,
         });
     }
+
+    populate_branch_sync_metrics(
+        &repo_root,
+        &mut branches,
+        primary_remote.as_deref(),
+        &track_by_full_name,
+    );
 
     Ok(GitBranchesSnapshot {
         is_git_repo: true,
@@ -408,8 +539,8 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
                 .ok()
         });
         let h_branches = s.spawn(move || {
-            let fmt = "%(refname:short)|%(refname)|%(objectname)|%(objectname:short)|%(subject)|%(authorname)|%(committerdate:iso8601)";
-            run_git_readonly_capture(
+            let fmt = "%(refname:short)%1f%(refname)%1f%(objectname)%1f%(objectname:short)%1f%(upstream:track)%1f%(committerdate:iso8601)%1f%(authorname)%1f%(subject)";
+            run_git_readonly_capture_c_locale(
                 r,
                 &[
                     "for-each-ref",
@@ -486,9 +617,10 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
         .map(|r| format!("{r}/"))
         .unwrap_or_else(|| "origin/".to_string());
 
+    let mut track_by_full_name = HashMap::new();
     for line in branches_raw.lines() {
-        let parts: Vec<&str> = line.splitn(7, '|').collect();
-        if parts.len() < 7 {
+        let parts: Vec<&str> = line.splitn(8, '\x1f').collect();
+        if parts.len() < 8 {
             continue;
         }
         let short_name = parts[0].trim().to_string();
@@ -508,6 +640,10 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
         } else {
             local_names.insert(short_name.clone());
         }
+        let track = parts[4].trim();
+        if !track.is_empty() {
+            track_by_full_name.insert(full_name.clone(), track.to_string());
+        }
         branches.push(GitBranchInfo {
             name: short_name,
             full_name,
@@ -515,11 +651,21 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
             is_current,
             last_commit_hash: parts[2].trim().to_string(),
             last_commit_short: parts[3].trim().to_string(),
-            last_commit_subject: parts[4].trim().to_string(),
-            last_commit_author: parts[5].trim().to_string(),
-            last_commit_date: parts[6].trim().to_string(),
+            last_commit_subject: parts[7].trim().to_string(),
+            last_commit_author: parts[6].trim().to_string(),
+            last_commit_date: parts[5].trim().to_string(),
+            ahead: 0,
+            behind: 0,
+            has_remote: is_remote,
         });
     }
+
+    populate_branch_sync_metrics(
+        &repo_root,
+        &mut branches,
+        primary_remote.as_deref(),
+        &track_by_full_name,
+    );
 
     // Default branch detection:
     // 1) Validate <remote>/HEAD points to an existing branch (reject dangling refs like deleted main!)
@@ -1594,6 +1740,179 @@ pub fn checkout_branch(project_or_repo_dir: &Path, branch: &str) -> Result<GitRe
     inspect_git_repo(&repo_dir)
 }
 
+fn is_non_fast_forward_fetch_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("non-fast-forward") || lower.contains("[rejected]")
+}
+
+fn is_worktree_branch_in_use_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("refusing to fetch into branch") || lower.contains("checked out at")
+}
+
+fn is_commit_ancestor(repo_root: &Path, ancestor: &str, descendant: &str) -> bool {
+    git_cmd_readonly(repo_root)
+        .args(["merge-base", "--is-ancestor", ancestor, descendant])
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
+}
+
+/// Fetches and fast-forwards only the target branch from the primary remote without touching
+/// other local branches (such as `develop` or the repository default branch).
+pub fn pull_branch(
+    project_or_repo_dir: &Path,
+    branch: &str,
+    checkout: bool,
+    pat: Option<&str>,
+) -> Result<GitBranchPullResult, String> {
+    let repo_root = get_git_repo_root(project_or_repo_dir)
+        .ok_or_else(|| "Nenhum repositório Git encontrado neste projeto.".to_string())?;
+    let remote = get_primary_remote(&repo_root)
+        .ok_or_else(|| "Nenhum remoto Git configurado neste repositório.".to_string())?;
+    let local_branch = normalize_branch_input(branch, &remote)?;
+
+    let remote_url = run_git_readonly_capture(&repo_root, &["remote", "get-url", &remote]).ok();
+    let remote_ref = format!("refs/remotes/{remote}/{local_branch}");
+    let fetch_spec = format!("+refs/heads/{local_branch}:{remote_ref}");
+
+    let mut fetch_cmd = git_cmd_with_pat(&repo_root, pat, remote_url.as_deref());
+    fetch_cmd.env("LC_ALL", "C");
+    fetch_cmd.args(["fetch", "--no-tags", &remote, &fetch_spec]);
+    let fetch_out = run_command_with_timeout(fetch_cmd, Duration::from_secs(60))?;
+    if !fetch_out.status.success() {
+        let err = String::from_utf8_lossy(&fetch_out.stderr).trim().to_string();
+        let lower = err.to_ascii_lowercase();
+        if lower.contains("couldn't find remote ref") || lower.contains("could not find remote ref") {
+            return Err(format!(
+                "A branch '{local_branch}' não existe no remoto '{remote}'."
+            ));
+        }
+        return Err(if err.is_empty() {
+            format!("Falha ao buscar '{local_branch}' em '{remote}'.")
+        } else {
+            format!("Erro ao buscar '{local_branch}' em '{remote}': {err}")
+        });
+    }
+
+    let remote_commit = run_git_readonly_capture(&repo_root, &["rev-parse", &remote_ref])?
+        .trim()
+        .to_string();
+
+    let local_ref = format!("refs/heads/{local_branch}");
+    let has_local = ref_exists(&repo_root, &local_ref);
+    let previous_commit = if has_local {
+        run_git_readonly_capture(&repo_root, &["rev-parse", &local_ref])
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    } else {
+        None
+    };
+
+    let current_branch = run_git_readonly_capture(&repo_root, &["symbolic-ref", "--short", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    let commits_ahead_remote = match previous_commit.as_deref() {
+        Some(prev) if prev == remote_commit => 0,
+        Some(prev) => {
+            let range = format!("{prev}..{remote_commit}");
+            run_git_readonly_capture(&repo_root, &["rev-list", "--count", &range])
+                .ok()
+                .and_then(|s| s.trim().parse::<u32>().ok())
+                .unwrap_or(0)
+        }
+        None => 0,
+    };
+
+    let mut created_local = false;
+    let mut updated = false;
+
+    if !has_local {
+        if checkout {
+            run_git_capture(
+                &repo_root,
+                &["checkout", "-b", &local_branch, "--track", &remote_ref],
+            )
+            .map_err(|e| format!("Falha ao criar e trocar para a branch '{local_branch}': {e}"))?;
+        } else {
+            run_git_capture(&repo_root, &["branch", "--track", &local_branch, &remote_ref])
+                .map_err(|e| format!("Falha ao criar branch local '{local_branch}': {e}"))?;
+        }
+        created_local = true;
+        updated = true;
+    } else if current_branch.as_deref() == Some(local_branch.as_str()) {
+        let needs_ff = previous_commit
+            .as_deref()
+            .map(|prev| prev != remote_commit && !is_commit_ancestor(&repo_root, &remote_commit, prev))
+            .unwrap_or(true);
+        if needs_ff {
+            let mut merge_cmd = git_cmd(&repo_root);
+            merge_cmd.env("LC_ALL", "C");
+            merge_cmd.env("GIT_TERMINAL_PROMPT", "0");
+            run_git_cmd_capture(merge_cmd, &["merge", "--ff-only", &remote_ref]).map_err(|err| {
+                if is_diverged_pull_error(&err) {
+                    format!(
+                        "A branch local '{local_branch}' divergiu de {remote}/{local_branch} e não pode ser atualizada por fast-forward."
+                    )
+                } else {
+                    format!("Falha ao atualizar a branch '{local_branch}': {err}")
+                }
+            })?;
+            updated = true;
+        }
+    } else {
+        let needs_ff = previous_commit
+            .as_deref()
+            .map(|prev| prev != remote_commit && !is_commit_ancestor(&repo_root, &remote_commit, prev))
+            .unwrap_or(true);
+        if needs_ff {
+            let local_ff_spec = format!("{remote_ref}:{local_ref}");
+            let mut ff_cmd = git_cmd(&repo_root);
+            ff_cmd.env("LC_ALL", "C");
+            ff_cmd.env("GIT_TERMINAL_PROMPT", "0");
+            run_git_cmd_capture(ff_cmd, &["fetch", ".", &local_ff_spec]).map_err(|err| {
+                if is_worktree_branch_in_use_error(&err) {
+                    format!(
+                        "A branch '{local_branch}' está em uso em outro Git worktree e não pôde ser atualizada diretamente."
+                    )
+                } else if is_non_fast_forward_fetch_error(&err) || is_diverged_pull_error(&err) {
+                    format!(
+                        "A branch local '{local_branch}' divergiu de {remote}/{local_branch} e não pode ser atualizada por fast-forward."
+                    )
+                } else {
+                    format!("Falha ao atualizar a branch '{local_branch}': {err}")
+                }
+            })?;
+            updated = true;
+        }
+        if checkout {
+            run_git_capture(&repo_root, &["checkout", &local_branch])
+                .map_err(|e| format!("Branch '{local_branch}' atualizada, mas falhou ao trocar para ela: {e}"))?;
+        }
+    }
+
+    let current_commit = run_git_readonly_capture(&repo_root, &["rev-parse", &local_ref])
+        .map(|s| s.trim().to_string())
+        .unwrap_or(remote_commit);
+    let short_commit: String = current_commit.chars().take(8).collect();
+    let status = inspect_git_repo(&repo_root)?;
+
+    Ok(GitBranchPullResult {
+        branch: local_branch,
+        remote,
+        previous_commit,
+        current_commit,
+        short_commit,
+        updated,
+        commits_pulled: if updated { commits_ahead_remote } else { 0 },
+        created_local,
+        status,
+    })
+}
+
 fn resolve_git_bash_executable() -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     for env_var in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
@@ -1685,5 +2004,205 @@ mod tests {
         assert_eq!(parse_ahead_behind("0 0"), Some((0, 0)));
         assert_eq!(parse_ahead_behind(""), None);
         assert_eq!(parse_ahead_behind("x\t1"), None);
+    }
+
+    #[test]
+    fn upstream_track_is_parsed() {
+        assert_eq!(parse_upstream_track(""), None);
+        assert_eq!(parse_upstream_track("[gone]"), None);
+        assert_eq!(parse_upstream_track("[ahead 2]"), Some((2, 0)));
+        assert_eq!(parse_upstream_track("[behind 5]"), Some((0, 5)));
+        assert_eq!(parse_upstream_track("[ahead 1, behind 4]"), Some((1, 4)));
+    }
+
+    #[test]
+    fn normalize_branch_input_strips_prefixes_and_rejects_invalid() {
+        assert_eq!(normalize_branch_input("Test", "origin").unwrap(), "Test");
+        assert_eq!(
+            normalize_branch_input("origin/feature/login", "origin").unwrap(),
+            "feature/login"
+        );
+        assert_eq!(
+            normalize_branch_input("refs/remotes/upstream/Test", "upstream").unwrap(),
+            "Test"
+        );
+        assert_eq!(
+            normalize_branch_input("refs/heads/Test", "origin").unwrap(),
+            "Test"
+        );
+        assert!(normalize_branch_input("", "origin").is_err());
+        assert!(normalize_branch_input("--all", "origin").is_err());
+        assert!(normalize_branch_input("Test..develop", "origin").is_err());
+    }
+
+    struct TempGitSandbox {
+        root: PathBuf,
+    }
+
+    impl TempGitSandbox {
+        fn new(name: &str) -> Self {
+            let unique = format!(
+                "ubs_git_test_{name}_{}_{}",
+                std::process::id(),
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap()
+                    .as_nanos()
+            );
+            let root = std::env::temp_dir().join(unique);
+            fs::create_dir_all(&root).unwrap();
+            Self { root }
+        }
+    }
+
+    impl Drop for TempGitSandbox {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    fn git_ok(dir: &Path, args: &[&str]) -> String {
+        let out = git_cmd(dir)
+            .env("GIT_AUTHOR_NAME", "Tester")
+            .env("GIT_AUTHOR_EMAIL", "tester@example.com")
+            .env("GIT_COMMITTER_NAME", "Tester")
+            .env("GIT_COMMITTER_EMAIL", "tester@example.com")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {:?} failed: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    }
+
+    fn setup_remote_and_clones(name: &str) -> (TempGitSandbox, PathBuf, PathBuf) {
+        let sb = TempGitSandbox::new(name);
+        let remote = sb.root.join("remote.git");
+        let work_a = sb.root.join("work_a");
+        let work_b = sb.root.join("work_b");
+        fs::create_dir_all(&remote).unwrap();
+
+        git_ok(&remote, &["init", "--bare", "-b", "develop"]);
+        git_ok(
+            &sb.root,
+            &["clone", &remote.to_string_lossy(), &work_a.to_string_lossy()],
+        );
+        fs::write(work_a.join("file.txt"), "base\n").unwrap();
+        git_ok(&work_a, &["add", "."]);
+        git_ok(&work_a, &["commit", "-m", "initial on develop"]);
+        git_ok(&work_a, &["push", "-u", "origin", "develop"]);
+
+        git_ok(&work_a, &["checkout", "-b", "Test"]);
+        fs::write(work_a.join("test.txt"), "v1\n").unwrap();
+        git_ok(&work_a, &["add", "."]);
+        git_ok(&work_a, &["commit", "-m", "test v1"]);
+        git_ok(&work_a, &["push", "-u", "origin", "Test"]);
+
+        git_ok(
+            &sb.root,
+            &["clone", &remote.to_string_lossy(), &work_b.to_string_lossy()],
+        );
+        git_ok(&work_b, &["checkout", "-t", "origin/Test"]);
+        git_ok(&work_b, &["checkout", "develop"]);
+
+        // Advance BOTH develop and Test on remote via work_a
+        git_ok(&work_a, &["checkout", "develop"]);
+        fs::write(work_a.join("dev.txt"), "dev2\n").unwrap();
+        git_ok(&work_a, &["add", "."]);
+        git_ok(&work_a, &["commit", "-m", "develop commit 2"]);
+        git_ok(&work_a, &["push", "origin", "develop"]);
+
+        git_ok(&work_a, &["checkout", "Test"]);
+        fs::write(work_a.join("test.txt"), "v2\n").unwrap();
+        git_ok(&work_a, &["add", "."]);
+        git_ok(&work_a, &["commit", "-m", "test v2"]);
+        fs::write(work_a.join("test.txt"), "v3\n").unwrap();
+        git_ok(&work_a, &["add", "."]);
+        git_ok(&work_a, &["commit", "-m", "test v3"]);
+        git_ok(&work_a, &["push", "origin", "Test"]);
+
+        (sb, work_a, work_b)
+    }
+
+    #[test]
+    fn pull_branch_updates_only_target_branch_without_touching_develop() {
+        let (_sb, work_a, work_b) = setup_remote_and_clones("isolated_pull");
+        let dev_before = git_ok(&work_b, &["rev-parse", "refs/heads/develop"]);
+        let remote_test_head = git_ok(&work_a, &["rev-parse", "refs/heads/Test"]);
+
+        // User is on develop and pulls ONLY Test (without checkout)
+        let res = pull_branch(&work_b, "Test", false, None).unwrap();
+        assert_eq!(res.branch, "Test");
+        assert!(res.updated);
+        assert_eq!(res.commits_pulled, 2);
+        assert_eq!(res.current_commit, remote_test_head);
+        assert_eq!(res.status.current_branch.as_deref(), Some("develop"));
+
+        // Local develop MUST remain untouched at dev_before
+        let dev_after = git_ok(&work_b, &["rev-parse", "refs/heads/develop"]);
+        assert_eq!(dev_after, dev_before);
+
+        // Local Test is now at remote_test_head
+        let local_test_after = git_ok(&work_b, &["rev-parse", "refs/heads/Test"]);
+        assert_eq!(local_test_after, remote_test_head);
+
+        // Second pull is a clean no-op
+        let res2 = pull_branch(&work_b, "Test", false, None).unwrap();
+        assert!(!res2.updated);
+        assert_eq!(res2.commits_pulled, 0);
+    }
+
+    #[test]
+    fn pull_branch_updates_checked_out_branch_and_reports_behind_count() {
+        let (_sb, work_a, work_b) = setup_remote_and_clones("checked_out_pull");
+        let dev_before = git_ok(&work_b, &["rev-parse", "refs/heads/develop"]);
+        let remote_test_head = git_ok(&work_a, &["rev-parse", "refs/heads/Test"]);
+
+        git_ok(&work_b, &["fetch", "origin", "Test"]);
+        let fast = inspect_git_branches_fast(&work_b).unwrap();
+        let test_info = fast
+            .branches
+            .iter()
+            .find(|b| !b.is_remote && b.name == "Test")
+            .unwrap();
+        assert_eq!(test_info.behind, 2);
+        assert_eq!(test_info.ahead, 0);
+        assert!(test_info.has_remote);
+
+        git_ok(&work_b, &["checkout", "Test"]);
+        let res = pull_branch(&work_b, "origin/Test", false, None).unwrap();
+        assert!(res.updated);
+        assert_eq!(res.commits_pulled, 2);
+        assert_eq!(res.current_commit, remote_test_head);
+        assert_eq!(fs::read_to_string(work_b.join("test.txt")).unwrap().trim(), "v3");
+        assert_eq!(
+            git_ok(&work_b, &["rev-parse", "refs/heads/develop"]),
+            dev_before
+        );
+
+        let updated_test = res
+            .status
+            .branches
+            .iter()
+            .find(|b| !b.is_remote && b.name == "Test")
+            .unwrap();
+        assert_eq!(updated_test.behind, 0);
+    }
+
+    #[test]
+    fn pull_branch_rejects_diverged_branch_cleanly() {
+        let (_sb, _work_a, work_b) = setup_remote_and_clones("diverged_pull");
+        git_ok(&work_b, &["checkout", "Test"]);
+        fs::write(work_b.join("local_only.txt"), "local\n").unwrap();
+        git_ok(&work_b, &["add", "."]);
+        git_ok(&work_b, &["commit", "-m", "local diverging commit"]);
+        git_ok(&work_b, &["checkout", "develop"]);
+
+        let err = pull_branch(&work_b, "Test", false, None).unwrap_err();
+        assert!(err.contains("divergiu"), "unexpected error: {err}");
     }
 }

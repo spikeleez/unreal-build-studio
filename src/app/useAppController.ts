@@ -7,6 +7,7 @@ import type {
   AppAuraState,
   BuildHistoryEntry,
   BuildProfile,
+  GitBranchPullResult,
   GlobalSettings,
   HubProjectQuickInfo,
   PipelineActionMode,
@@ -14,7 +15,7 @@ import type {
   ProfileAccentColor,
   ThemeMode,
 } from "../types/models";
-import { normalizeThemeMode } from "../utils/format";
+import { formatPullBranchMessage, normalizeThemeMode } from "../utils/format";
 import { resolveUploadSourceDir } from "../utils/uploadSource";
 import { useLatestRef } from "../hooks/useLatestRef";
 import { useAutomationRunEvents } from "../hooks/useAutomationRunEvents";
@@ -47,6 +48,7 @@ import {
   runThemeRevealTransition,
 } from "./services/themeTransition";
 import {
+  invalidateBranchesCache,
   setCachedBranches,
   setCachedGitStatus,
   setCachedHubQuick,
@@ -133,6 +135,7 @@ export function useAppController() {
   const [exportedProfileTarget, setExportedProfileTarget] = useState<BuildProfile | null>(null);
   const [exportedJson, setExportedJson] = useState("");
   const [fetchingGit, setFetchingGit] = useState(false);
+  const [pullingBranch, setPullingBranch] = useState<string | null>(null);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
   const [patchNotesOpen, setPatchNotesOpen] = useState(false);
@@ -667,6 +670,7 @@ export function useAppController() {
     setFetchingGit(true);
     try {
       await api.gitFetch(project.gitStatus.repoRoot);
+      invalidateBranchesCache(project.gitStatus.repoRoot);
       await refreshProjectAndGit(activeProfile, true);
       showToast(
         t("Branches e tags atualizadas com sucesso.", "Branches and tags updated successfully.")
@@ -675,6 +679,76 @@ export function useAppController() {
       showToast(t(`Erro no git fetch: ${String(e)}`, `Git fetch error: ${String(e)}`));
     } finally {
       setFetchingGit(false);
+    }
+  };
+
+  const pullBranch = async (
+    branch: string,
+    checkout = false
+  ): Promise<GitBranchPullResult | null> => {
+    const repoRoot = project.gitStatus?.repoRoot || project.inspection?.projectDir;
+    if (!activeProfile || !repoRoot || !branch.trim()) return null;
+    setPullingBranch(branch);
+    try {
+      const res = await api.gitPullBranch(repoRoot, branch, checkout);
+      invalidateBranchesCache(repoRoot);
+      setCachedGitStatus(repoRoot, res.status);
+      let nextProfile = activeProfile;
+      if (checkout) {
+        const updated: BuildProfile = {
+          ...activeProfile,
+          gitConfig: {
+            ...activeProfile.gitConfig,
+            targetMode: "branch",
+            targetBranch: res.branch,
+            targetCommit: null,
+          },
+        };
+        const saved = await api.saveProfile(updated);
+        replaceProfile(saved);
+        nextProfile = saved;
+      }
+      await refreshProjectAndGit(nextProfile, true);
+      showToast(formatPullBranchMessage(res, t));
+      return res;
+    } catch (e) {
+      showToast(String(e));
+      return null;
+    } finally {
+      setPullingBranch(null);
+    }
+  };
+
+  const checkoutActiveBranch = async (branch: string): Promise<boolean> => {
+    const repoRoot = project.gitStatus?.repoRoot || project.inspection?.projectDir;
+    if (!activeProfile || !repoRoot || !branch.trim()) return false;
+    try {
+      const nextStatus = await api.gitCheckoutBranch(repoRoot, branch);
+      const confirmedBranch = nextStatus.currentBranch || branch;
+      invalidateBranchesCache(repoRoot);
+      setCachedGitStatus(repoRoot, nextStatus);
+      const updated: BuildProfile = {
+        ...activeProfile,
+        gitConfig: {
+          ...activeProfile.gitConfig,
+          targetMode: "branch",
+          targetBranch: confirmedBranch,
+          targetCommit: null,
+        },
+      };
+      const saved = await api.saveProfile(updated);
+      replaceProfile(saved);
+      await refreshProjectAndGit(saved, true);
+      showToast(
+        t(
+          `Branch alterada para "${confirmedBranch}".`,
+          `Switched branch to "${confirmedBranch}".`
+        )
+      );
+      return true;
+    } catch (e) {
+      showToast(String(e));
+      return false;
     }
   };
 
@@ -1069,6 +1143,7 @@ export function useAppController() {
     exportedProfileTarget,
     exportedJson,
     fetchingGit,
+    pullingBranch,
     aura: {
       state: auraState,
       progressPercent: auraProgressPercent,
@@ -1092,6 +1167,8 @@ export function useAppController() {
       browseUproject,
       rescanEnvironment,
       fetchRemote,
+      pullBranch,
+      checkoutActiveBranch,
       startPipeline,
       importProfileJson,
       deleteProfile,

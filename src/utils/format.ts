@@ -2,6 +2,8 @@ import type {
   AppLanguage,
   BuildProfile,
   EngineInstallation,
+  GitBranchInfo,
+  GitBranchPullResult,
   GitHubRepoSummary,
   GitRepoStatus,
   ProfileAccentColor,
@@ -162,6 +164,56 @@ export function stripRemotePrefix(name: string, isRemote: boolean): string {
   if (!isRemote) return name;
   const idx = name.indexOf("/");
   return idx >= 0 ? name.slice(idx + 1) : name;
+}
+
+export function findLocalBranchInfo(
+  gitStatus: GitRepoStatus | null,
+  branchName: string
+): GitBranchInfo | null {
+  const clean = branchName.trim().replace(/^origin\//, "");
+  if (!clean || !gitStatus?.isGitRepo) return null;
+  return (
+    gitStatus.branches.find((b) => !b.isRemote && b.name === clean) ??
+    gitStatus.branches.find(
+      (b) => b.isRemote && stripRemotePrefix(b.name, true) === clean
+    ) ??
+    null
+  );
+}
+
+export function formatPullBranchMessage(
+  res: GitBranchPullResult,
+  t: (pt: string, en: string) => string
+): string {
+  if (res.createdLocal) {
+    return t(
+      `Branch "${res.branch}" criada a partir de ${res.remote}/${res.branch} (${res.shortCommit}).`,
+      `Branch "${res.branch}" created from ${res.remote}/${res.branch} (${res.shortCommit}).`
+    );
+  }
+  if (!res.updated) {
+    return t(
+      `Branch "${res.branch}" já está atualizada (${res.shortCommit}).`,
+      `Branch "${res.branch}" is already up to date (${res.shortCommit}).`
+    );
+  }
+  const prevShort = res.previousCommit ? res.previousCommit.slice(0, 7) : "";
+  const countLabel =
+    res.commitsPulled > 0
+      ? t(
+          ` · +${res.commitsPulled} commit(s)`,
+          ` · +${res.commitsPulled} commit(s)`
+        )
+      : "";
+  return prevShort
+    ? t(
+        `Branch "${res.branch}" atualizada (${prevShort} → ${res.shortCommit}${countLabel}).`,
+        `Branch "${res.branch}" updated (${prevShort} → ${res.shortCommit}${countLabel}).`
+      )
+    : t(
+        `Branch "${res.branch}" atualizada para ${res.shortCommit}${countLabel}.`,
+        `Branch "${res.branch}" updated to ${res.shortCommit}${countLabel}.`
+      );
 }
 
 export function gitBranchExists(

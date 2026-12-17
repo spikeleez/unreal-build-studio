@@ -30,6 +30,7 @@ import {
   type ScreenId,
 } from "../components/ForgeUI";
 import {
+  findLocalBranchInfo,
   formatBytes,
   formatDatePtBr,
   formatDurationSecs,
@@ -62,7 +63,9 @@ export const ReviewView: React.FC<{
   previewZipPath: string;
   existingUploadDir: string | null;
   history: BuildHistoryEntry[];
+  pullingBranch: string | null;
   onPickExistingUploadDir: () => void;
+  onPullBranch: (branch: string) => void;
   onStartExecution: (overrides: ScheduleBuildOverrides) => void;
   onChangeProfile: (p: BuildProfile) => void;
   onNavigate: (s: ScreenId) => void;
@@ -80,7 +83,9 @@ export const ReviewView: React.FC<{
   previewZipPath,
   existingUploadDir,
   history,
+  pullingBranch,
   onPickExistingUploadDir,
+  onPullBranch,
   onStartExecution,
   onChangeProfile,
   onNavigate,
@@ -100,6 +105,15 @@ export const ReviewView: React.FC<{
   );
   const branch = resolveTargetBranchDisplay(profile, gitStatus);
   const shortSha = resolveTargetCommitDisplay(profile, gitStatus);
+  const targetBranchInfo = findLocalBranchInfo(gitStatus, branch);
+  const targetBranchBehind = targetBranchInfo?.behind ?? 0;
+  const canPullTargetNow =
+    scope !== "upload" &&
+    Boolean(gitStatus?.isGitRepo) &&
+    profile.gitConfig.targetMode !== "commit" &&
+    Boolean(branch) &&
+    branch !== "HEAD" &&
+    branch !== "default";
   const versionStr = formatVersionString(profile);
   const enabledDepots = profile.steamConfig.depots.filter((d) => d.enabled);
   const configVariants = inspection?.configVariants ?? [];
@@ -250,13 +264,47 @@ export const ReviewView: React.FC<{
                 label={t("Referência", "Reference")}
                 value={`${branch} @ ${shortSha}`}
               />
+              {canPullTargetNow && (
+                <div className="flex flex-wrap items-center justify-between gap-[8px]">
+                  {targetBranchBehind > 0 ? (
+                    <ForgeStatusBadge tone="yellow">
+                      ↓{" "}
+                      {t(
+                        `${targetBranchBehind} commit(s) atrás do remoto`,
+                        `${targetBranchBehind} commit(s) behind remote`
+                      )}
+                    </ForgeStatusBadge>
+                  ) : (
+                    <span className="text-[11.5px] text-[var(--label-secondary)]">
+                      {t(
+                        `Atualizar somente "${branch}" sem alterar a branch padrão.`,
+                        `Pull only "${branch}" without touching the default branch.`
+                      )}
+                    </span>
+                  )}
+                  <ForgeButton
+                    size="sm"
+                    disabled={Boolean(pullingBranch)}
+                    onClick={() => onPullBranch(branch)}
+                  >
+                    {pullingBranch
+                      ? t(`Puxando "${branch}"…`, `Pulling "${branch}"…`)
+                      : targetBranchBehind > 0
+                      ? t(
+                          `Pull de "${branch}" (↓${targetBranchBehind})`,
+                          `Pull "${branch}" (↓${targetBranchBehind})`
+                        )
+                      : t(`Pull de "${branch}" agora`, `Pull "${branch}" now`)}
+                  </ForgeButton>
+                </div>
+              )}
               {canChoosePull && (
                 <ForgeCheckbox
                   checked={pullBeforeBuild}
                   onChange={setPullBeforeBuild}
                   label={t(
-                    "Atualizar a branch com o remoto (pull) antes da build",
-                    "Update the branch from the remote (pull) before building"
+                    `Atualizar a branch "${branch}" com o remoto (pull) antes da build`,
+                    `Update branch "${branch}" from the remote (pull) before building`
                   )}
                 />
               )}

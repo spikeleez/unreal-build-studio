@@ -18,6 +18,8 @@ export const SourceScreen: React.FC = () => {
     isRunning,
     loadCommitsForRef,
     profile,
+    pullBranch,
+    pullingBranch,
     refreshProjectAndGit,
     setScreen,
     settings,
@@ -41,11 +43,13 @@ export const SourceScreen: React.FC = () => {
       hasGithubPat={globalSecrets.hasGithubPat}
       defaultWorktreeRoot={settings.defaultWorktreeRoot}
       fetchingGit={fetchingGit}
+      pullingBranch={pullingBranch}
       isRunning={isRunning}
       onChangeProfile={changeProfile}
       onBrowseUproject={() => void browseUproject()}
       onRefreshGit={() => void refreshProjectAndGit(profile, true)}
       onFetchRemote={() => void fetchRemote()}
+      onPullBranch={(branch) => void pullBranch(branch, false)}
       onSyncNow={() => void startPipeline("git_only")}
       onSelectBranchOrMode={async (mode, branch) => {
         const updated: BuildProfile = {

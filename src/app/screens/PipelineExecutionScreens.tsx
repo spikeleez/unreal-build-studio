@@ -18,6 +18,8 @@ export const ReviewScreen: React.FC = () => {
     previewOutDir,
     previewZipPath,
     profile,
+    pullBranch,
+    pullingBranch,
     reviewScope,
     sdkInfo,
     setExistingUploadDir,
@@ -43,6 +45,7 @@ export const ReviewScreen: React.FC = () => {
       previewZipPath={previewZipPath}
       existingUploadDir={existingUploadDir}
       history={history}
+      pullingBranch={pullingBranch}
       onPickExistingUploadDir={async () => {
         const dir = await api.pickFolder(
           t(
@@ -53,6 +56,7 @@ export const ReviewScreen: React.FC = () => {
         );
         if (dir) setExistingUploadDir(dir);
       }}
+      onPullBranch={(branch) => void pullBranch(branch, false)}
       onStartExecution={(runOverrides) => {
         const mode: PipelineActionMode =
           reviewScope === "build"
