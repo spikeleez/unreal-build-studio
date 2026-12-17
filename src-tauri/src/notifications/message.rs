@@ -1,5 +1,6 @@
 use crate::models::{
     AppLanguage, BuildHistoryEntry, BuildProfile, BuildStatus, BuildTrigger, BuildTriggerKind,
+    CloudLinkInfo,
 };
 use serde::Serialize;
 use std::path::Path;
@@ -15,6 +16,16 @@ pub enum BuildNotificationEvent {
 }
 
 impl BuildNotificationEvent {
+    pub fn from_preview_key(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "started" | "build.started" => Self::Started,
+            "failed" | "build.failed" => Self::Failed,
+            "cancelled" | "canceled" | "build.cancelled" => Self::Cancelled,
+            "test" | "build.test" => Self::Test,
+            _ => Self::Succeeded,
+        }
+    }
+
     pub fn event_key(&self) -> &'static str {
         match self {
             BuildNotificationEvent::Started => "build.started",
@@ -77,6 +88,16 @@ pub struct BuildNotification {
     pub error_message: Option<String>,
     pub trigger: BuildTrigger,
     pub timestamp: String,
+    #[serde(default)]
+    pub output_folder: Option<String>,
+    #[serde(default)]
+    pub zip_name: Option<String>,
+    #[serde(default)]
+    pub output_size_bytes: Option<u64>,
+    #[serde(default)]
+    pub release_notes: Option<String>,
+    #[serde(default)]
+    pub cloud_link: Option<CloudLinkInfo>,
 }
 
 fn non_empty(value: &str) -> Option<String> {
@@ -86,6 +107,19 @@ fn non_empty(value: &str) -> Option<String> {
     } else {
         Some(trimmed.to_string())
     }
+}
+
+fn basename_of(path_str: &str) -> Option<String> {
+    let trimmed = path_str.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Path::new(trimmed)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
 }
 
 fn project_name_of(profile: &BuildProfile) -> String {
@@ -132,6 +166,11 @@ impl BuildNotification {
             error_message: None,
             trigger: BuildTrigger::default(),
             timestamp: chrono::Utc::now().to_rfc3339(),
+            output_folder: None,
+            zip_name: None,
+            output_size_bytes: None,
+            release_notes: non_empty(&profile.version_config.release_notes),
+            cloud_link: None,
         }
     }
 
@@ -156,6 +195,15 @@ impl BuildNotification {
             error_message: entry.error_message.as_deref().and_then(non_empty),
             trigger: entry.trigger.clone(),
             timestamp: entry.finished_at.clone(),
+            output_folder: basename_of(&entry.output_path),
+            zip_name: entry.zip_path.as_deref().and_then(basename_of),
+            output_size_bytes: if entry.output_size_bytes > 0 {
+                Some(entry.output_size_bytes)
+            } else {
+                None
+            },
+            release_notes: None,
+            cloud_link: None,
         }
     }
 
@@ -164,7 +212,17 @@ impl BuildNotification {
         self
     }
 
-    fn trigger_label(&self) -> Option<String> {
+    pub fn with_release_notes(mut self, notes: &str) -> Self {
+        self.release_notes = non_empty(notes);
+        self
+    }
+
+    pub fn with_cloud_link(mut self, cloud_link: Option<CloudLinkInfo>) -> Self {
+        self.cloud_link = cloud_link;
+        self
+    }
+
+    pub fn trigger_label(&self) -> Option<String> {
         let kind = match self.trigger.kind {
             BuildTriggerKind::Manual => return None,
             BuildTriggerKind::Queue => self.tr("Fila", "Queue"),
@@ -178,11 +236,102 @@ impl BuildNotification {
         }
     }
 
-    pub fn test(profile: &BuildProfile, author: &str, language: AppLanguage) -> Self {
-        let version = crate::versioning::format_version(&profile.version_config);
-        let mut notification = Self::started("test", profile, &version, author, language);
-        notification.event = BuildNotificationEvent::Test;
-        notification
+    pub fn preview_sample(
+        profile: &BuildProfile,
+        event: BuildNotificationEvent,
+        author: &str,
+        language: AppLanguage,
+        cloud_link: Option<CloudLinkInfo>,
+    ) -> Self {
+        let version_parts = crate::versioning::VersionParts::from_config(&profile.version_config);
+        let version = version_parts.full();
+        let project_name = project_name_of(profile);
+        let branch_str = non_empty(&profile.git_config.target_branch)
+            .unwrap_or_else(|| "main".to_string());
+        let commit_str = profile
+            .git_config
+            .target_commit
+            .as_deref()
+            .and_then(non_empty)
+            .map(|c| c.chars().take(10).collect())
+            .unwrap_or_else(|| "51d4536123".to_string());
+
+        let out_ctx = crate::output_mgr::OutputRenderContext::for_profile(
+            profile,
+            &project_name,
+            &version_parts,
+            &branch_str,
+            &commit_str,
+        );
+        let layout = crate::output_mgr::resolve_output_layout(&profile.output_config, &out_ctx);
+        let output_folder = basename_of(&layout.output_dir.to_string_lossy());
+        let zip_name = if profile.output_config.create_zip {
+            basename_of(&layout.zip_path.to_string_lossy())
+        } else {
+            None
+        };
+
+        let is_finished = !matches!(event, BuildNotificationEvent::Started);
+        let is_success_like = matches!(
+            event,
+            BuildNotificationEvent::Succeeded | BuildNotificationEvent::Test
+        );
+        let steam_enabled = profile.steam_config.enabled_in_pipeline;
+
+        Self {
+            event,
+            language: language.clone(),
+            run_id: "preview".to_string(),
+            profile_name: profile.name.clone(),
+            project_name,
+            version,
+            build_number: profile.version_config.build_number,
+            platform: profile.unreal_config.platform.clone(),
+            configuration: profile.unreal_config.configuration.as_str().to_string(),
+            git_branch: Some(branch_str),
+            git_commit: if is_finished { Some(commit_str) } else { None },
+            author: non_empty(author).or_else(|| Some("Dev".to_string())),
+            duration_secs: if is_finished { Some(449.0) } else { None },
+            steam_app_id: if steam_enabled {
+                non_empty(&profile.steam_config.app_id)
+            } else {
+                None
+            },
+            steam_build_id: if steam_enabled && is_success_like {
+                Some("27421449".to_string())
+            } else {
+                None
+            },
+            steam_branch: if steam_enabled && is_success_like {
+                non_empty(&profile.steam_config.set_live_branch)
+            } else {
+                None
+            },
+            error_message: if matches!(event, BuildNotificationEvent::Failed) {
+                Some(match language {
+                    AppLanguage::En => {
+                        "Unreal BuildCookRun failed with exit code 25 (packaging error).".to_string()
+                    }
+                    AppLanguage::PtBr => {
+                        "Unreal BuildCookRun falhou com código 25 (erro durante o empacotamento)."
+                            .to_string()
+                    }
+                })
+            } else {
+                None
+            },
+            trigger: BuildTrigger::default(),
+            timestamp: chrono::Utc::now().to_rfc3339(),
+            output_folder,
+            zip_name,
+            output_size_bytes: if is_success_like {
+                Some(1_520_000_000)
+            } else {
+                None
+            },
+            release_notes: non_empty(&profile.version_config.release_notes),
+            cloud_link,
+        }
     }
 
     pub fn tr(&self, pt: &'static str, en: &'static str) -> &'static str {
@@ -192,61 +341,25 @@ impl BuildNotification {
         }
     }
 
-    pub fn title(&self) -> String {
-        let headline = match self.event {
+    pub fn event_headline(&self) -> &'static str {
+        match self.event {
             BuildNotificationEvent::Started => self.tr("Build iniciada", "Build started"),
             BuildNotificationEvent::Succeeded => self.tr("Build concluída", "Build succeeded"),
             BuildNotificationEvent::Failed => self.tr("Build falhou", "Build failed"),
             BuildNotificationEvent::Cancelled => self.tr("Build cancelada", "Build cancelled"),
             BuildNotificationEvent::Test => self.tr("Teste de notificação", "Notification test"),
-        };
+        }
+    }
+
+    pub fn title(&self) -> String {
         format!(
-            "{} {headline} · {} v{} (#{})",
+            "{} {} · {} v{} (#{})",
             self.event.emoji(),
+            self.event_headline(),
             self.project_name,
             self.version,
             self.build_number
         )
-    }
-
-    pub fn summary_fields(&self) -> Vec<(&'static str, String)> {
-        let mut fields: Vec<(&'static str, String)> = vec![
-            (self.tr("Perfil", "Profile"), self.profile_name.clone()),
-            (
-                self.tr("Versão", "Version"),
-                format!("{} (#{})", self.version, self.build_number),
-            ),
-            (
-                self.tr("Plataforma", "Platform"),
-                format!("{} · {}", self.platform, self.configuration),
-            ),
-        ];
-        if let Some(branch) = &self.git_branch {
-            let label = match &self.git_commit {
-                Some(commit) => format!("{branch} @ {commit}"),
-                None => branch.clone(),
-            };
-            fields.push(("Git", label));
-        }
-        if let Some(secs) = self.duration_secs {
-            fields.push((self.tr("Duração", "Duration"), format_duration(secs)));
-        }
-        if let Some(app_id) = &self.steam_app_id {
-            fields.push(("Steam AppID", app_id.clone()));
-        }
-        if let Some(build_id) = &self.steam_build_id {
-            fields.push(("Steam BuildID", build_id.clone()));
-        }
-        if let Some(branch) = &self.steam_branch {
-            fields.push((self.tr("Branch Steam", "Steam branch"), branch.clone()));
-        }
-        if let Some(trigger) = self.trigger_label() {
-            fields.push((self.tr("Disparo", "Trigger"), trigger));
-        }
-        if let Some(author) = &self.author {
-            fields.push((self.tr("Autor", "Author"), author.clone()));
-        }
-        fields
     }
 
     pub fn error_excerpt(&self, max_chars: usize) -> Option<String> {

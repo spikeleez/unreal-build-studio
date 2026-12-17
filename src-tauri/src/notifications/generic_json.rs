@@ -1,5 +1,7 @@
 use super::message::BuildNotification;
+use super::template::{render_notification, LinkSyntax};
 use super::WebhookFormatter;
+use crate::models::WebhookTarget;
 use serde_json::{json, Value};
 
 pub const GENERIC_SCHEMA_VERSION: u32 = 1;
@@ -7,13 +9,18 @@ pub const GENERIC_SCHEMA_VERSION: u32 = 1;
 pub struct GenericJsonFormatter;
 
 impl WebhookFormatter for GenericJsonFormatter {
-    fn format(&self, notification: &BuildNotification, mention: &str) -> Value {
+    fn format(&self, notification: &BuildNotification, target: &WebhookTarget) -> Value {
+        let rendered = render_notification(notification, target, LinkSyntax::Plain);
         json!({
             "schemaVersion": GENERIC_SCHEMA_VERSION,
             "source": "unreal-build-studio",
             "event": notification.event.event_key(),
-            "title": notification.title(),
-            "mention": if mention.trim().is_empty() { Value::Null } else { Value::String(mention.trim().to_string()) },
+            "title": rendered.title,
+            "body": rendered.body,
+            "footer": rendered.footer,
+            "mention": rendered.mention,
+            "cloud": rendered.cloud_link,
+            "fields": rendered.fields,
             "build": notification,
         })
     }

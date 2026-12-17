@@ -129,7 +129,34 @@ pub fn execute_pipeline(
             let max_hist = settings.max_history_entries;
             let _ = append_history_entry(&data_dir, entry.clone(), max_hist);
             if let Some(n) = &notifier {
-                let finished = BuildNotification::finished(entry, settings.language.clone());
+                let cloud_link = if entry.status == BuildStatus::Success {
+                    let copy_paths: Vec<&str> =
+                        entry.copies.iter().map(|c| c.path.as_str()).collect();
+                    let resolved = crate::cloud_links::resolve_build_cloud_link(
+                        Some(&entry.output_path),
+                        entry.zip_path.as_deref(),
+                        Some(&profile.output_config.output_root_dir),
+                        &copy_paths,
+                        None,
+                        true,
+                    );
+                    if let Some(ref info) = resolved {
+                        sink.emit(
+                            "notify",
+                            "info",
+                            &format!(
+                                "Link de nuvem detectado ({}): {}",
+                                info.provider_name, info.url
+                            ),
+                        );
+                    }
+                    resolved
+                } else {
+                    None
+                };
+                let finished = BuildNotification::finished(entry, settings.language.clone())
+                    .with_release_notes(&profile.version_config.release_notes)
+                    .with_cloud_link(cloud_link);
                 report_notifications(&sink, &n.notify_blocking(&finished));
             }
             emit_progress(
