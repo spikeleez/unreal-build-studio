@@ -648,6 +648,13 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
             </span>
             <ForgeButton
               variant="secondary"
+              onClick={() => void onImportConfig()}
+            >
+              <Upload className="w-[14px] h-[14px]" />
+              {t("Importar Perfil", "Import Profile")}
+            </ForgeButton>
+            <ForgeButton
+              variant="secondary"
               onClick={() => void handleDetectOnPc()}
               disabled={rescanning}
             >

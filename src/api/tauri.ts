@@ -29,6 +29,7 @@ import type {
   DetectedSyncFolder,
   PipelineActionMode,
   PreflightReport,
+  ProfileImportPreview,
   ProfileSecretsInput,
   ProfileSecretsStatus,
   ProjectInspection,
@@ -173,6 +174,8 @@ export const api = {
     invoke<string>("export_profile_json", { profileId }),
   importProfileJson: (rawJson: string) =>
     invoke<BuildProfile>("import_profile_json", { rawJson }),
+  previewProfileImport: (rawJson: string) =>
+    invoke<ProfileImportPreview>("preview_profile_import", { rawJson }),
   writeTextFile: (path: string, content: string) =>
     invoke<void>("write_text_file", { path, content }),
   readTextFile: (path: string) => invoke<string>("read_text_file", { path }),

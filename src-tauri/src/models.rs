@@ -1500,6 +1500,73 @@ pub struct ExportedProfileEnvelope {
     pub profile: BuildProfile,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportItemStatus {
+    AutoFilled,
+    NeedsInput,
+    SecurityOmitted,
+    OptionalChoice,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileImportReviewItem {
+    pub id: String,
+    pub category: String,
+    pub status: ImportItemStatus,
+    pub title_pt: String,
+    pub title_en: String,
+    pub detail_pt: String,
+    pub detail_en: String,
+    #[serde(default)]
+    pub value_preview: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportWebhookPrompt {
+    pub target_id: String,
+    pub label: String,
+    pub provider: WebhookProvider,
+    pub already_configured: bool,
+    #[serde(default)]
+    pub masked_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileImportPreview {
+    pub resolved_profile: BuildProfile,
+    pub source_name: String,
+    #[serde(default)]
+    pub source_project_file: Option<String>,
+    #[serde(default)]
+    pub exported_by: Option<String>,
+    #[serde(default)]
+    pub exported_by_role: Option<String>,
+    #[serde(default)]
+    pub exported_at: Option<String>,
+    #[serde(default)]
+    pub matched_profile_id: Option<String>,
+    #[serde(default)]
+    pub matched_profile_name: Option<String>,
+    pub uproject_resolution: String,
+    #[serde(default)]
+    pub matched_engine_label: Option<String>,
+    pub uses_auto_cloud_staging: bool,
+    pub needs_uproject_path: bool,
+    pub needs_output_root_dir: bool,
+    pub cloud_account_state: String,
+    pub needs_steam_credentials: bool,
+    pub has_steam_credentials_locally: bool,
+    pub has_github_pat_locally: bool,
+    #[serde(default)]
+    pub webhook_prompts: Vec<ImportWebhookPrompt>,
+    #[serde(default)]
+    pub items: Vec<ProfileImportReviewItem>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PipelineStageCompletedEvent {

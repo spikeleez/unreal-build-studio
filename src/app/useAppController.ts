@@ -18,7 +18,6 @@ import type {
   ThemeMode,
 } from "../types/models";
 import { formatPullBranchMessage, normalizeThemeMode } from "../utils/format";
-import { mergeImportedVersionConfig } from "../utils/smartVersioning";
 import { resolveUploadSourceDir } from "../utils/uploadSource";
 import { useLatestRef } from "../hooks/useLatestRef";
 import { useAutomationRunEvents } from "../hooks/useAutomationRunEvents";
@@ -32,6 +31,7 @@ import { useEnvironmentStatus } from "./hooks/useEnvironmentStatus";
 import { useLivePreviews } from "./hooks/useLivePreviews";
 import { usePipelineRun } from "./hooks/usePipelineRun";
 import { EMPTY_PROFILE_SECRETS, useProfilesState } from "./hooks/useProfilesState";
+import { useProfileImport } from "./hooks/useProfileImport";
 import { useProjectInspection } from "./hooks/useProjectInspection";
 import { useProjectOverlay, type ProjectOverlayTab } from "./hooks/useProjectOverlay";
 import { useScreenNavigation } from "./hooks/useScreenNavigation";
@@ -1056,62 +1056,17 @@ export function useAppController() {
     }
   };
 
+  const profileImport = useProfileImport({
+    profiles,
+    history,
+    activateProfile,
+    setGlobalSecrets,
+    showToast,
+    t,
+  });
+
   const importProfileJson = async () => {
-    const file = await api.pickFile(
-      t("Importar configuração de build (.json)", "Import build configuration (.json)"),
-      [{ name: "Build Config JSON", extensions: ["json"] }]
-    );
-    if (!file) return;
-    try {
-      const raw = await api.readTextFile(file);
-      const imported = await api.importProfileJson(raw);
-      const cleanName = imported.name.replace(/\s*\(Importado\)\s*$/i, "").trim();
-      const target =
-        activeProfile && activeProfile.uprojectPath.trim()
-          ? {
-              ...activeProfile,
-              gitConfig: imported.gitConfig,
-              versionConfig: mergeImportedVersionConfig(
-                activeProfile,
-                imported.versionConfig,
-                history
-              ),
-              unrealConfig: {
-                ...imported.unrealConfig,
-                signPakKeyFile: activeProfile.unrealConfig.signPakKeyFile,
-                packageEncryptionKeyFile:
-                  activeProfile.unrealConfig.packageEncryptionKeyFile,
-              },
-              outputConfig: {
-                ...imported.outputConfig,
-                outputRootDir:
-                  activeProfile.outputConfig.outputRootDir ||
-                  imported.outputConfig.outputRootDir,
-                zipOutputDir: activeProfile.outputConfig.zipOutputDir,
-              },
-              steamConfig: {
-                ...imported.steamConfig,
-                steamSdkPathOverride:
-                  activeProfile.steamConfig.steamSdkPathOverride,
-              },
-              automation: imported.automation,
-              notificationConfig: imported.notificationConfig,
-            }
-          : { ...imported, name: cleanName || imported.name };
-      const saved = await api.saveProfile(target);
-      const nextList = profiles.some((p) => p.id === saved.id)
-        ? profiles.map((p) => (p.id === saved.id ? saved : p))
-        : [saved, ...profiles];
-      await activateProfile(saved, nextList);
-      showToast(
-        t(
-          `Configuração aplicada a "${saved.name}"!`,
-          `Configuration applied to "${saved.name}"!`
-        )
-      );
-    } catch (e) {
-      showToast(t(`Falha importando JSON: ${String(e)}`, `Failed importing JSON: ${String(e)}`));
-    }
+    await profileImport.openFilePickerAndPreview();
   };
 
   const resetProjectToRepo = async (
@@ -1449,6 +1404,7 @@ export function useAppController() {
       dismiss: dismissAutoDetectModal,
       apply: applyAutoDetectSelection,
     },
+    profileImport,
     environment,
     updates,
     pipeline,

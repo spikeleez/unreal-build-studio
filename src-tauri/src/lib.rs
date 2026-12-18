@@ -19,6 +19,7 @@ mod output_presets;
 mod pipeline;
 mod plan;
 mod preflight;
+mod profile_import;
 mod queue_dispatcher;
 mod repo_config;
 mod run_launcher;
@@ -41,8 +42,9 @@ use models::{
     CloudRemoteFolder, DiscoveredUnrealProject, DiskVolumeInfo, EngineInstallation,
     GitBranchPullResult, GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary,
     GitRepoStatus, GlobalSecretsStatus, GlobalSettings, HubProjectQuickInfo, IdeInstallation,
-    OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileSecretsInput,
-    ProfileSecretsStatus, ProjectInspection, ProjectRepoConfigStatus, SteamSdkInfo, VdfPreview,
+    OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileImportPreview,
+    ProfileSecretsInput, ProfileSecretsStatus, ProjectInspection, ProjectRepoConfigStatus,
+    SteamSdkInfo, VdfPreview,
     WebhookMessagePreview, WebhookSecretStatus, WebhookTarget, WebhookTestResult,
 };
 use runner::ActiveRunControl;
@@ -417,6 +419,15 @@ async fn import_profile_json(
 ) -> Result<BuildProfile, String> {
     let profiles = state.profiles();
     run_blocking(move || profiles.import_json(&raw_json)).await
+}
+
+#[tauri::command]
+async fn preview_profile_import(
+    state: State<'_, AppState>,
+    raw_json: String,
+) -> Result<ProfileImportPreview, String> {
+    let data_dir = state.data_dir.clone();
+    run_blocking(move || profile_import::preview_import(&data_dir, &raw_json)).await
 }
 
 #[tauri::command]
@@ -1199,6 +1210,7 @@ pub fn run() {
             delete_profile,
             export_profile_json,
             import_profile_json,
+            preview_profile_import,
             write_text_file,
             read_text_file,
             git_inspect_repo,

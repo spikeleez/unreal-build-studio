@@ -1009,6 +1009,53 @@ export interface VdfPreview {
   depotVdfs: [string, string][];
 }
 
+export type ImportItemStatus =
+  | "auto_filled"
+  | "needs_input"
+  | "security_omitted"
+  | "optional_choice";
+
+export interface ProfileImportReviewItem {
+  id: string;
+  category: string;
+  status: ImportItemStatus;
+  titlePt: string;
+  titleEn: string;
+  detailPt: string;
+  detailEn: string;
+  valuePreview?: string | null;
+}
+
+export interface ImportWebhookPrompt {
+  targetId: string;
+  label: string;
+  provider: WebhookProvider;
+  alreadyConfigured: boolean;
+  maskedUrl?: string | null;
+}
+
+export interface ProfileImportPreview {
+  resolvedProfile: BuildProfile;
+  sourceName: string;
+  sourceProjectFile?: string | null;
+  exportedBy?: string | null;
+  exportedByRole?: string | null;
+  exportedAt?: string | null;
+  matchedProfileId?: string | null;
+  matchedProfileName?: string | null;
+  uprojectResolution: string;
+  matchedEngineLabel?: string | null;
+  usesAutoCloudStaging: boolean;
+  needsUprojectPath: boolean;
+  needsOutputRootDir: boolean;
+  cloudAccountState: string;
+  needsSteamCredentials: boolean;
+  hasSteamCredentialsLocally: boolean;
+  hasGithubPatLocally: boolean;
+  webhookPrompts: ImportWebhookPrompt[];
+  items: ProfileImportReviewItem[];
+}
+
 export interface PipelineStageCompletedEvent {
   runId: string;
   stage: string;
