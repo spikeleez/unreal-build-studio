@@ -148,6 +148,8 @@ pub fn default_global_settings() -> GlobalSettings {
         storage_targets: Vec::new(),
         auto_compile_cpp_on_editor_launch: true,
         has_completed_auto_discovery: false,
+        cloud_accounts: Vec::new(),
+        google_oauth_client_id: String::new(),
     }
 }
 
@@ -320,6 +322,7 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             platform_format: OutputPlatformFormat::Unreal,
             channel: String::new(),
             storage_target_ids: Vec::new(),
+            cloud_target: crate::models::CloudUploadTarget::default(),
         },
         steam_config: SteamConfig {
             enabled_in_pipeline: true,
@@ -775,6 +778,7 @@ mod history_tests {
             trigger: crate::models::BuildTrigger::default(),
             config_variant: None,
             copies: Vec::new(),
+            cloud_uploads: Vec::new(),
         }
     }
 

@@ -582,6 +582,36 @@ pub fn detect_profile_cloud_link(
     if let Some(custom) = custom_override.and_then(parse_custom_cloud_url) {
         return Some(custom);
     }
+    let ct = &profile.output_config.cloud_target;
+    if ct.mode == crate::models::OutputDestinationMode::GoogleDrive && !ct.account_id.trim().is_empty() {
+        let folder_id = if !ct.folder_id.trim().is_empty() {
+            ct.folder_id.trim()
+        } else if !ct.drive_id.trim().is_empty() && ct.drive_id.trim() != "root" {
+            ct.drive_id.trim()
+        } else {
+            ""
+        };
+        let url = if !folder_id.is_empty() {
+            format!("https://drive.google.com/drive/folders/{folder_id}")
+        } else {
+            "https://drive.google.com/drive/my-drive".to_string()
+        };
+        let label = if !ct.folder_path_label.trim().is_empty() {
+            format!("Google Drive · {}", ct.folder_path_label.trim())
+        } else if !ct.drive_name.trim().is_empty() {
+            format!("Google Drive · {}", ct.drive_name.trim())
+        } else {
+            "Google Drive".to_string()
+        };
+        return Some(CloudLinkInfo {
+            provider: CloudProviderKind::GoogleDrive,
+            provider_name: "Google Drive".to_string(),
+            url,
+            display_label: label,
+            relative_path: None,
+            match_scope: CloudLinkMatchScope::Exact,
+        });
+    }
     let root_dir = crate::output_mgr::resolve_root_dir(&profile.output_config.output_root_dir);
     if let Some(info) = resolve_cloud_link_for_path(&root_dir, false) {
         return Some(info);

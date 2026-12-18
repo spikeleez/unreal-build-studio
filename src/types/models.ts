@@ -464,6 +464,60 @@ export interface UnrealBuildConfig {
   configVariant: string;
 }
 
+export type OutputDestinationMode = "manual" | "google_drive";
+
+export type CloudAuthKind = "google_oauth" | "google_service_account";
+
+export interface CloudAccount {
+  id: string;
+  provider: CloudProviderKind;
+  authKind: CloudAuthKind;
+  label: string;
+  email: string;
+  quotaUsedBytes?: number | null;
+  quotaLimitBytes?: number | null;
+  sharedDrivesCount: number;
+  connectedAt: string;
+  lastVerifiedAt?: string | null;
+}
+
+export interface CloudDriveRoot {
+  id: string;
+  name: string;
+  isSharedDrive: boolean;
+}
+
+export interface CloudRemoteFolder {
+  id: string;
+  name: string;
+  driveId?: string | null;
+  webViewLink?: string | null;
+}
+
+export interface CloudUploadTarget {
+  mode: OutputDestinationMode;
+  accountId: string;
+  driveId: string;
+  driveName: string;
+  isSharedDrive: boolean;
+  folderId: string;
+  folderName: string;
+  folderPathLabel: string;
+  deleteLocalAfterUpload: boolean;
+  shareAnyoneWithLink: boolean;
+}
+
+export interface CloudUploadRecord {
+  provider: CloudProviderKind;
+  accountLabel: string;
+  driveName: string;
+  isSharedDrive: boolean;
+  fileId: string;
+  fileName: string;
+  webViewLink: string;
+  sizeBytes: number;
+}
+
 export interface OutputConfig {
   outputRootDir: string;
   folderNamePattern: string;
@@ -478,6 +532,7 @@ export interface OutputConfig {
   platformFormat?: OutputPlatformFormat;
   channel?: string;
   storageTargetIds?: string[];
+  cloudTarget?: CloudUploadTarget;
 }
 
 export type StorageTargetKind = "local_disk" | "synced_folder";
@@ -810,6 +865,8 @@ export interface GlobalSettings {
   storageTargets?: StorageTarget[];
   autoCompileCppOnEditorLaunch?: boolean;
   hasCompletedAutoDiscovery?: boolean;
+  cloudAccounts?: CloudAccount[];
+  googleOauthClientId?: string;
 }
 
 export interface McpSettings {
@@ -880,6 +937,7 @@ export interface BuildHistoryEntry {
   trigger?: BuildTrigger;
   configVariant?: string | null;
   copies?: StoredBuildCopy[];
+  cloudUploads?: CloudUploadRecord[];
 }
 
 export interface StoredBuildFolderInfo {

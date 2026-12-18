@@ -29,6 +29,9 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 walkdir = "2"
 winreg = "0.52"
 reqwest = { version = "0.12", default-features = false, features = ["json", "native-tls"] }
+base64 = "0.22"
+ring = "0.17"
+url = "2"
 windows-sys = { version = "0.59", features = [
     "Win32_Foundation",
     "Win32_Security_Cryptography",

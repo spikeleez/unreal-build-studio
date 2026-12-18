@@ -25,6 +25,7 @@ const SCREEN_ORDER: ScreenId[] = [
   "history",
   "build_details",
   "automation",
+  "cloud",
   "notifications",
   "appearance",
   "export_config",

@@ -6,7 +6,10 @@ import type {
   BuildHistoryEntry,
   BuildLogSummary,
   BuildProfile,
+  CloudAccount,
+  CloudDriveRoot,
   CloudLinkInfo,
+  CloudRemoteFolder,
   ConfigVariant,
   ConfigVariantFilePreview,
   DiscoveredUnrealProject,
@@ -102,6 +105,34 @@ export const api = {
   discoverUnrealProjects: (extraRoots: string[] = []) =>
     invoke<DiscoveredUnrealProject[]>("discover_unreal_projects", { extraRoots }),
   listSystemFonts: () => invoke<string[]>("list_system_fonts"),
+  connectGoogleDriveOAuth: (label: string, clientId: string, clientSecret: string) =>
+    invoke<CloudAccount>("connect_google_drive_oauth", { label, clientId, clientSecret }),
+  connectGoogleDriveServiceAccount: (label: string, rawJson: string) =>
+    invoke<CloudAccount>("connect_google_drive_service_account", { label, rawJson }),
+  testCloudAccount: (accountId: string) =>
+    invoke<CloudAccount>("test_cloud_account", { accountId }),
+  removeCloudAccount: (accountId: string) =>
+    invoke<GlobalSettings>("remove_cloud_account", { accountId }),
+  listCloudDrives: (accountId: string) =>
+    invoke<CloudDriveRoot[]>("list_cloud_drives", { accountId }),
+  listCloudFolders: (accountId: string, driveId: string | null, parentFolderId: string) =>
+    invoke<CloudRemoteFolder[]>("list_cloud_folders", {
+      accountId,
+      driveId,
+      parentFolderId,
+    }),
+  createCloudFolder: (
+    accountId: string,
+    driveId: string | null,
+    parentFolderId: string,
+    name: string
+  ) =>
+    invoke<CloudRemoteFolder>("create_cloud_folder", {
+      accountId,
+      driveId,
+      parentFolderId,
+      name,
+    }),
   rescanEnvironment: () => invoke<RescanResult>("rescan_environment"),
   inspectProject: (uprojectPath: string) =>
     invoke<ProjectInspection>("inspect_project", { uprojectPath }),

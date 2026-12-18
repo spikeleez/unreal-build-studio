@@ -384,6 +384,10 @@ export const ProjectOverlayModal: React.FC = () => {
                     previewOutDir={previewOutDir}
                     previewZipPath={previewZipPath}
                     onChangeProfile={changeProfile}
+                    onOpenCloudTab={() => {
+                      closeOverlay();
+                      setScreen("cloud");
+                    }}
                   />
                 )}
 

@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, ChevronRight, Cloud, HardDrive, SlidersHorizontal } from "lucide-react";
 import { api } from "../../api/tauri";
 import { PlatformBrandIcon } from "../BrandIcons";
+import { CloudDriveFolderPicker, DEFAULT_CLOUD_TARGET } from "../CloudDriveFolderPicker";
 import {
   ConfigVariantOptions,
   getSelectedConfigVariant,
@@ -21,9 +22,11 @@ import type {
   BuildConfiguration,
   BuildHistoryEntry,
   BuildProfile,
+  CloudUploadTarget,
   EngineInstallation,
   GlobalSettings,
   MapSelectionMode,
+  OutputDestinationMode,
   ProjectInspection,
 } from "../../types/models";
 import { resolveEngineForProfile } from "../../utils/format";
@@ -48,6 +51,7 @@ export interface ProjectBuildPanelProps {
   previewOutDir: string;
   previewZipPath: string;
   onChangeProfile: (updated: BuildProfile) => void;
+  onOpenCloudTab: () => void;
 }
 
 export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
@@ -61,6 +65,7 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
   previewOutDir,
   previewZipPath,
   onChangeProfile,
+  onOpenCloudTab,
 }) => {
   const { t } = useI18n();
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -69,6 +74,17 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
   const uc = profile.unrealConfig;
   const oc = profile.outputConfig;
   const sc = profile.steamConfig;
+  const cloudTarget: CloudUploadTarget = {
+    ...DEFAULT_CLOUD_TARGET,
+    ...(oc.cloudTarget ?? {}),
+  };
+  const isGoogleDriveOutput = cloudTarget.mode === "google_drive";
+  const handleSelectOutputMode = (mode: OutputDestinationMode) => {
+    patchOc({
+      cloudTarget: { ...cloudTarget, mode },
+      ...(mode === "google_drive" && !oc.createZip ? { createZip: true } : {}),
+    });
+  };
 
   const activePlatform: "Win64" | "Android" | "Linux" =
     uc.platform === "Android" || uc.platform === "Linux" ? uc.platform : "Win64";
@@ -165,6 +181,14 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
           <ForgeStatusBadge tone="accent" className="font-mono-code">
             {t("Próx:", "Next:")} v{versionSummary.nextVersion} #{versionSummary.nextBuildNumber}
           </ForgeStatusBadge>
+          {isGoogleDriveOutput && (
+            <ForgeStatusBadge tone={cloudTarget.isSharedDrive ? "green" : "cyan"}>
+              <Cloud className="w-[12px] h-[12px]" />
+              {cloudTarget.isSharedDrive
+                ? t("Drive Compartilhado", "Shared Drive")
+                : t("Google Drive", "Google Drive")}
+            </ForgeStatusBadge>
+          )}
         </div>
       </div>
 
@@ -274,12 +298,74 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
           </ForgeFieldLabel>
         </div>
 
-        {/* Output folder & ZIP */}
-        <div className="flex flex-col gap-[8px]">
+        {/* Output destination mode tabs (Manual PC vs Google Drive) + Folder & ZIP */}
+        <div className="flex flex-col gap-[10px]">
+          <div className="flex items-center justify-between gap-[10px] flex-wrap">
+            <span className="text-[12px] font-semibold text-[var(--label-secondary)]">
+              {t("Destino da build (Saída / Output)", "Build destination (Output)")}
+            </span>
+            <div className="inline-flex items-center gap-[4px] p-[3px] rounded-[10px] border border-[var(--divider)] bg-[var(--fill-tertiary)]">
+              <button
+                type="button"
+                onClick={() => handleSelectOutputMode("manual")}
+                className={`h-[28px] px-[10px] rounded-[7px] text-[11.5px] font-medium inline-flex items-center gap-[6px] cursor-pointer transition-all border ${
+                  !isGoogleDriveOutput
+                    ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
+                    : "border-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
+                }`}
+              >
+                <HardDrive className="w-[13px] h-[13px]" />
+                {t("Manual (PC)", "Manual (PC)")}
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectOutputMode("google_drive")}
+                className={`h-[28px] px-[10px] rounded-[7px] text-[11.5px] font-medium inline-flex items-center gap-[6px] cursor-pointer transition-all border ${
+                  isGoogleDriveOutput
+                    ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
+                    : "border-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
+                }`}
+              >
+                <Cloud className="w-[13px] h-[13px]" />
+                Google Drive
+              </button>
+              <span
+                title={t(
+                  "Suporte a Dropbox será adicionado em uma atualização futura.",
+                  "Dropbox support will be added in a future update."
+                )}
+                className="h-[28px] px-[9px] rounded-[7px] text-[11px] text-[var(--label-tertiary)] inline-flex items-center gap-[5px] opacity-60 select-none"
+              >
+                Dropbox · {t("Em breve", "Soon")}
+              </span>
+            </div>
+          </div>
+
+          {isGoogleDriveOutput && (
+            <CloudDriveFolderPicker
+              accounts={settings.cloudAccounts ?? []}
+              target={cloudTarget}
+              onChange={(next) => patchOc({ cloudTarget: next })}
+              onOpenCloudTab={onOpenCloudTab}
+            />
+          )}
+
           <ForgeFieldLabel
-            label={t("Pasta raiz de saída (Output)", "Output root folder")}
+            label={
+              isGoogleDriveOutput
+                ? t(
+                    "Pasta local temporária (SSD) antes do envio",
+                    "Local staging folder (SSD) before upload"
+                  )
+                : t("Pasta raiz de saída (Output)", "Output root folder")
+            }
             hint={
-              previewOutDir
+              isGoogleDriveOutput
+                ? t(
+                    "A Unreal empacota primeiro nesta pasta rápida do PC; em seguida o app envia direto via API ao Google Drive sem depender do Drive for Desktop.",
+                    "Unreal packages into this fast local folder first; the app then uploads directly via API to Google Drive without Drive for Desktop."
+                  )
+                : previewOutDir
                 ? `${t("Saída prevista", "Predicted output")}: ${previewOutDir}`
                 : undefined
             }
@@ -297,10 +383,17 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
             <ForgeCheckbox
               checked={oc.createZip}
               onChange={(v) => patchOc({ createZip: v })}
-              label={t(
-                "Compactar pacote .zip automaticamente após a build",
-                "Compress .zip archive automatically after build"
-              )}
+              label={
+                isGoogleDriveOutput
+                  ? t(
+                      "Compactar pacote .zip antes de enviar ao Google Drive (recomendado)",
+                      "Compress .zip archive before uploading to Google Drive (recommended)"
+                    )
+                  : t(
+                      "Compactar pacote .zip automaticamente após a build",
+                      "Compress .zip archive automatically after build"
+                    )
+              }
             />
             <button
               type="button"

@@ -893,6 +893,7 @@ mod tests {
             platform_format: OutputPlatformFormat::Friendly,
             channel: String::new(),
             storage_target_ids: Vec::new(),
+            cloud_target: Default::default(),
         }
     }
 
@@ -1132,6 +1133,7 @@ mod tests {
             trigger: BuildTrigger::default(),
             config_variant: None,
             copies: Vec::new(),
+            cloud_uploads: Vec::new(),
         }];
 
         enforce_retention_policy(&cfg, &cur_build, "p1", &history, |_, _| {});
