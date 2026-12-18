@@ -1,7 +1,7 @@
 use crate::git_ops;
 use crate::models::{
-    DiscoveredMap, EngineInstallation, HubProjectQuickInfo, IdeInstallation, IdeKind,
-    ProjectInspection, SteamSdkInfo, UnrealTargetInfo,
+    DiscoveredMap, DiscoveredUnrealProject, EngineInstallation, HubProjectQuickInfo,
+    IdeInstallation, IdeKind, ProjectInspection, SteamSdkInfo, UnrealTargetInfo,
 };
 use crate::repo_config;
 use serde::Deserialize;
@@ -832,6 +832,225 @@ pub fn inspect_steam_sdk(input_path: &str) -> SteamSdkInfo {
     }
 }
 
+fn match_engine_for_association(
+    engines: &[EngineInstallation],
+    association: &str,
+) -> Option<String> {
+    let assoc = association.trim();
+    if assoc.is_empty() {
+        return None;
+    }
+    engines
+        .iter()
+        .find(|e| {
+            e.id.eq_ignore_ascii_case(assoc)
+                || e.version.starts_with(assoc)
+                || format!("{}.{}", e.major_version, e.minor_version) == assoc
+        })
+        .map(|e| e.id.clone())
+}
+
+pub fn parse_editor_settings_ini_paths(raw: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut uproject_files = Vec::new();
+    let mut search_dirs = Vec::new();
+
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("RecentlyOpenedProjectFiles=") {
+            let val = rest.trim().trim_matches('"');
+            if !val.is_empty() {
+                uproject_files.push(PathBuf::from(val));
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("CreatedProjectPaths=") {
+            let val = rest.trim().trim_matches('"');
+            if !val.is_empty() {
+                search_dirs.push(PathBuf::from(val));
+            }
+        }
+    }
+
+    (uproject_files, search_dirs)
+}
+
+fn should_skip_project_scan_dir(entry: &DirEntry) -> bool {
+    if entry.depth() == 0 {
+        return false;
+    }
+    if !entry.file_type().is_dir() {
+        return false;
+    }
+    let name = entry.file_name().to_string_lossy();
+    matches!(
+        name.to_ascii_lowercase().as_str(),
+        "engine"
+            | "intermediate"
+            | "saved"
+            | "binaries"
+            | "deriveddatacache"
+            | "content"
+            | "plugins"
+            | "source"
+            | ".git"
+            | ".vs"
+            | ".idea"
+            | "node_modules"
+            | "builds"
+    )
+}
+
+fn inspect_discovered_uproject(
+    upath: &Path,
+    engines: &[EngineInstallation],
+) -> Option<DiscoveredUnrealProject> {
+    if !upath.is_file() {
+        return None;
+    }
+    let ext = upath.extension()?.to_str()?;
+    if !ext.eq_ignore_ascii_case("uproject") {
+        return None;
+    }
+    let project_dir = upath.parent()?;
+    let project_name = upath.file_stem()?.to_string_lossy().to_string();
+    let raw_uproj = fs::read_to_string(upath).ok()?;
+    let uproj_json: UprojectJson = serde_json::from_str(&raw_uproj).ok()?;
+    let engine_association = uproj_json.engine_association.unwrap_or_default();
+
+    let default_game_ini = read_ini_values(&project_dir.join("Config").join("DefaultGame.ini"));
+    let display_name = default_game_ini
+        .get("ProjectName")
+        .cloned()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| project_name.clone());
+
+    let has_cpp_source = project_dir.join("Source").exists();
+    let matched_engine_id = match_engine_for_association(engines, &engine_association);
+    let has_repo_config = repo_config::locate_repo_config_path(&upath.to_string_lossy()).is_some();
+
+    Some(DiscoveredUnrealProject {
+        uproject_path: upath.to_string_lossy().replace('/', "\\"),
+        project_dir: project_dir.to_string_lossy().replace('/', "\\"),
+        project_name,
+        display_name,
+        engine_association,
+        has_cpp_source,
+        matched_engine_id,
+        has_repo_config,
+    })
+}
+
+pub fn discover_unreal_projects(
+    engines: &[EngineInstallation],
+    extra_search_roots: &[String],
+) -> Vec<DiscoveredUnrealProject> {
+    let mut candidate_uprojects: Vec<PathBuf> = Vec::new();
+    let mut scan_roots: Vec<PathBuf> = Vec::new();
+
+    // 1. Unreal Engine EditorSettings.ini recent project paths & created project folders
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        let ue_local = PathBuf::from(&local_app).join("UnrealEngine");
+        if let Ok(entries) = fs::read_dir(&ue_local) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if !p.is_dir() {
+                    continue;
+                }
+                for config_flavor in ["WindowsEditor", "Windows"] {
+                    let ini = p
+                        .join("Saved")
+                        .join("Config")
+                        .join(config_flavor)
+                        .join("EditorSettings.ini");
+                    if let Ok(raw) = fs::read_to_string(&ini) {
+                        let (files, dirs) = parse_editor_settings_ini_paths(&raw);
+                        candidate_uprojects.extend(files);
+                        scan_roots.extend(dirs);
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Common Unreal Projects folders across user profile and drives C..F
+    if let Ok(user_profile) = std::env::var("USERPROFILE") {
+        scan_roots.push(PathBuf::from(&user_profile).join("Documents").join("Unreal Projects"));
+        scan_roots.push(PathBuf::from(&user_profile).join("Unreal Projects"));
+    }
+    for base in [
+        "C:\\Unreal Projects",
+        "D:\\Unreal Projects",
+        "E:\\Unreal Projects",
+        "F:\\Unreal Projects",
+        "D:\\UnrealProjects",
+        "E:\\UnrealProjects",
+        "F:\\UnrealProjects",
+    ] {
+        scan_roots.push(PathBuf::from(base));
+    }
+
+    // 3. Extra search roots (e.g. parent directories of already known projects)
+    for root in extra_search_roots {
+        let trimmed = root.trim();
+        if !trimmed.is_empty() {
+            scan_roots.push(PathBuf::from(trimmed));
+        }
+    }
+
+    let mut seen_roots = HashSet::new();
+    for root in scan_roots {
+        if !root.is_dir() {
+            continue;
+        }
+        let root_key = normalize_path_key(&root);
+        if !seen_roots.insert(root_key) {
+            continue;
+        }
+        for entry in WalkDir::new(&root)
+            .max_depth(2)
+            .into_iter()
+            .filter_entry(|e| !should_skip_project_scan_dir(e))
+            .flatten()
+        {
+            if entry.file_type().is_file() {
+                let path = entry.path();
+                if path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.eq_ignore_ascii_case("uproject"))
+                    .unwrap_or(false)
+                {
+                    candidate_uprojects.push(path.to_path_buf());
+                }
+            }
+        }
+    }
+
+    let mut seen_uprojects = HashSet::new();
+    let mut results = Vec::new();
+    for upath in candidate_uprojects {
+        if !upath.is_file() {
+            continue;
+        }
+        let canonical = fs::canonicalize(&upath).unwrap_or(upath);
+        let clean_str = canonical.to_string_lossy();
+        let clean_path = PathBuf::from(clean_str.strip_prefix("\\\\?\\").unwrap_or(&clean_str));
+        let key = normalize_path_key(&clean_path);
+        if !seen_uprojects.insert(key) {
+            continue;
+        }
+        if let Some(proj) = inspect_discovered_uproject(&clean_path, engines) {
+            results.push(proj);
+        }
+    }
+
+    results.sort_by(|a, b| {
+        a.display_name
+            .to_ascii_lowercase()
+            .cmp(&b.display_name.to_ascii_lowercase())
+            .then_with(|| a.uproject_path.cmp(&b.uproject_path))
+    });
+    results
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -870,5 +1089,72 @@ mod tests {
             .starts_with("data:image/png;base64,"));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parses_editor_settings_ini_and_discovers_projects_in_roots() {
+        let ini = r#"
+[/Script/UnrealEd.EditorSettings]
+RecentlyOpenedProjectFiles=F:/Unreal Projects/EggSmash/EggSmash.uproject
+RecentlyOpenedProjectFiles="D:\Games\Demo\Demo.uproject"
+CreatedProjectPaths=F:/Unreal Projects
+"#;
+        let (files, dirs) = parse_editor_settings_ini_paths(ini);
+        assert_eq!(files.len(), 2);
+        assert_eq!(dirs.len(), 1);
+        assert!(files[0].to_string_lossy().contains("EggSmash.uproject"));
+        assert!(files[1].to_string_lossy().contains("Demo.uproject"));
+
+        let root = std::env::temp_dir().join(format!(
+            "ubs_proj_disc_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let p1 = root.join("AlphaGame");
+        let p2 = root.join("BetaGame");
+        fs::create_dir_all(p1.join("Source")).unwrap();
+        fs::create_dir_all(p1.join("Config")).unwrap();
+        fs::create_dir_all(&p2).unwrap();
+        fs::write(
+            p1.join("AlphaGame.uproject"),
+            r#"{"FileVersion": 3, "EngineAssociation": "5.9"}"#,
+        )
+        .unwrap();
+        fs::write(
+            p1.join("Config").join("DefaultGame.ini"),
+            "[/Script/EngineSettings.GeneralProjectSettings]\nProjectName=Alpha Studio\n",
+        )
+        .unwrap();
+        fs::write(
+            p2.join("BetaGame.uproject"),
+            r#"{"FileVersion": 3, "EngineAssociation": "5.8"}"#,
+        )
+        .unwrap();
+
+        let engines = vec![EngineInstallation {
+            id: "5.9".to_string(),
+            name: "Unreal Engine 5.9.0".to_string(),
+            version: "5.9.0".to_string(),
+            major_version: 5,
+            minor_version: 9,
+            patch_version: 0,
+            changelist: 0,
+            branch_name: String::new(),
+            install_dir: "C:\\Program Files\\Epic Games\\UE_5.9".to_string(),
+            source: "launcher".to_string(),
+            is_valid: true,
+        }];
+
+        let found = discover_unreal_projects(&engines, &[root.to_string_lossy().to_string()]);
+        let alpha = found.iter().find(|p| p.project_name == "AlphaGame");
+        let beta = found.iter().find(|p| p.project_name == "BetaGame");
+        assert!(alpha.is_some());
+        assert!(beta.is_some());
+        assert_eq!(alpha.unwrap().display_name, "Alpha Studio");
+        assert!(alpha.unwrap().has_cpp_source);
+        assert_eq!(alpha.unwrap().matched_engine_id.as_deref(), Some("5.9"));
+        assert!(!beta.unwrap().has_cpp_source);
+        assert_eq!(beta.unwrap().matched_engine_id, None);
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

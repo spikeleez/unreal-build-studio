@@ -1,5 +1,6 @@
 import React from "react";
 import { api } from "../../api/tauri";
+import { AutoDetectModal } from "../../components/AutoDetectModal";
 import { McpApprovalModal } from "../../components/McpApprovalModal";
 import { ProjectOverlayModal } from "../../components/projectOverlay/ProjectOverlayModal";
 import { ActiveTaskExitModal, CloseAppModal } from "../../components/TrayUI";
@@ -12,15 +13,17 @@ import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
 import { useMcpApprovals } from "../hooks/useMcpApprovals";
 
 export const AppGlobalModals: React.FC = () => {
-  const { modals, closeFlow, traySnapshot, actions } = useAppControllerContext();
+  const { modals, closeFlow, traySnapshot, actions, autoDetect } = useAppControllerContext();
   const mcpApprovals = useMcpApprovals();
   const {
     currentAppVersion,
     diskInfo,
     elapsedSecs,
+    engines,
     history,
     language,
     profile,
+    profiles,
     refreshDiskAndSdk,
     setHistory,
     settings,
@@ -45,6 +48,20 @@ export const AppGlobalModals: React.FC = () => {
   return (
     <>
       <ProjectOverlayModal />
+
+      <AutoDetectModal
+        open={autoDetect.open}
+        isFirstRun={autoDetect.firstRun}
+        scanning={autoDetect.scanning}
+        applying={autoDetect.applying}
+        engines={engines}
+        discoveredProjects={autoDetect.discoveredProjects}
+        existingProfiles={profiles}
+        settings={settings}
+        onRescan={() => void autoDetect.rescan()}
+        onClose={autoDetect.dismiss}
+        onApply={autoDetect.apply}
+      />
 
       <McpApprovalModal
         request={mcpApprovals.current}

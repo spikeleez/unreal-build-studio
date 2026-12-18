@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, GitBranch, History, Play, X } from "lucide-react";
 import { api } from "../../api/tauri";
 import { BrandIconGitHub, BrandIconSteamMono, BrandIconUnreal } from "../BrandIcons";
 import { ForgeButton, ForgeStatusBadge } from "../ForgeUI";
+import { ActiveIndicator, SlideCrossfade } from "../MotionPrimitives";
 import { ProjectCoverCard } from "../ProjectCoverCard";
 import { useMotionTokens } from "../motion/MotionPreference";
 import { useAppControllerContext, useWorkspace } from "../../app/AppControllerContext";
@@ -216,8 +217,17 @@ export const ProjectOverlayModal: React.FC = () => {
     [profile, engines, inspection?.engineAssociation]
   );
 
-  const activeTabDef =
-    OVERLAY_TABS.find((item) => item.id === overlayTab) ?? OVERLAY_TABS[0];
+  const activeTabIndex = Math.max(
+    0,
+    OVERLAY_TABS.findIndex((item) => item.id === overlayTab)
+  );
+  const prevTabIndexRef = useRef(activeTabIndex);
+  const tabDirection = activeTabIndex >= prevTabIndexRef.current ? 1 : -1;
+  useEffect(() => {
+    prevTabIndexRef.current = activeTabIndex;
+  }, [activeTabIndex]);
+
+  const activeTabDef = OVERLAY_TABS[activeTabIndex] ?? OVERLAY_TABS[0];
   const displayName =
     inspection?.displayName || profile.name || t("Projeto sem nome", "Unnamed project");
   const palette = resolveSingleProjectCoverPalette(profile, profiles);
@@ -242,7 +252,7 @@ export const ProjectOverlayModal: React.FC = () => {
             {...motionTokens.dialog}
             role="dialog"
             aria-modal="true"
-            className="w-full max-w-[1040px] max-h-[calc(100vh-40px)] rounded-[18px] border border-[var(--profile-accent)]/35 bg-[var(--modal-surface)] shadow-[var(--shadow-popover)] flex flex-col overflow-hidden"
+            className="w-full max-w-[1040px] h-[min(780px,calc(100vh-44px))] rounded-[18px] border border-[var(--profile-accent)]/35 bg-[var(--modal-surface)] shadow-[var(--shadow-popover)] flex flex-col overflow-hidden"
           >
             {/* Header: Project Context + Close + 5 Unified Domain Pills */}
             <div className="shrink-0 bg-[var(--modal-panel)] border-b border-[var(--divider)] px-[22px] pt-[16px] pb-[13px] flex flex-col gap-[12px]">
@@ -298,141 +308,157 @@ export const ProjectOverlayModal: React.FC = () => {
                       key={tab.id}
                       type="button"
                       onClick={() => setOverlayTab(tab.id)}
-                      className={`h-[32px] px-[12px] rounded-[9px] border text-[12px] whitespace-nowrap flex items-center gap-[7px] cursor-pointer transition-all shrink-0 ${
+                      className={`relative h-[32px] px-[12px] rounded-[9px] border text-[12px] whitespace-nowrap flex items-center gap-[7px] cursor-pointer transition-colors shrink-0 ${
                         active
-                          ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
+                          ? "border-transparent text-[var(--profile-ink)] font-semibold"
                           : "border-[var(--divider)] bg-[var(--fill-tertiary)] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)] font-medium"
                       }`}
                     >
-                      {tab.renderIcon(
-                        `w-[14px] h-[14px] ${
-                          active ? "text-[var(--profile-ink)]" : "text-[var(--label-secondary)]"
-                        }`
+                      {active && (
+                        <ActiveIndicator
+                          layoutId="project-overlay-tab-pill"
+                          className="absolute inset-0 rounded-[9px] forge-tab-active"
+                        />
                       )}
-                      {t(tab.pt, tab.en)}
+                      <span className="relative z-10 flex items-center gap-[7px]">
+                        {tab.renderIcon(
+                          `w-[14px] h-[14px] ${
+                            active ? "text-[var(--profile-ink)]" : "text-[var(--label-secondary)]"
+                          }`
+                        )}
+                        {t(tab.pt, tab.en)}
+                      </span>
                     </button>
                   );
                 })}
               </nav>
             </div>
 
-            {/* Scrollable Body */}
-            <div className="flex-1 min-h-0 overflow-y-auto px-[22px] py-[18px]">
-              {overlayTab === "info" && (
-                <ProjectInfoPanel
-                  profile={profile}
-                  engines={engines}
-                  inspection={inspection}
-                  gitStatus={gitStatus}
-                  sdkInfo={sdkInfo}
-                  history={history}
-                  onOpenBuildDetails={(entry) => {
-                    closeOverlay();
-                    openBuildDetails(entry);
-                  }}
-                  onOpenHistoryScreen={() => {
-                    closeOverlay();
-                    setScreen("history");
-                  }}
-                  onExportConfig={(p) => {
-                    closeOverlay();
-                    void openExportProfile(p);
-                  }}
-                  onImportConfig={importProfileJson}
-                  onSaveToRepo={async (p) => {
-                    await saveProjectToRepo(p);
-                  }}
-                  onResetToRepo={async (p) => {
-                    await resetProjectToRepo(p, null);
-                  }}
-                  onShowToast={showToast}
-                />
-              )}
+            {/* Fixed-height Animated Scrollable Body */}
+            <div className="relative flex-1 min-h-0 overflow-hidden">
+              <SlideCrossfade
+                contentKey={`${profile.id}-${overlayTab}`}
+                direction={tabDirection}
+                className="overflow-y-auto overscroll-contain px-[22px] py-[18px]"
+              >
+                {overlayTab === "info" && (
+                  <ProjectInfoPanel
+                    profile={profile}
+                    engines={engines}
+                    inspection={inspection}
+                    gitStatus={gitStatus}
+                    sdkInfo={sdkInfo}
+                    history={history}
+                    onOpenBuildDetails={(entry) => {
+                      closeOverlay();
+                      openBuildDetails(entry);
+                    }}
+                    onOpenHistoryScreen={() => {
+                      closeOverlay();
+                      setScreen("history");
+                    }}
+                    onExportConfig={(p) => {
+                      closeOverlay();
+                      void openExportProfile(p);
+                    }}
+                    onImportConfig={importProfileJson}
+                    onSaveToRepo={async (p) => {
+                      await saveProjectToRepo(p);
+                    }}
+                    onResetToRepo={async (p) => {
+                      await resetProjectToRepo(p, null);
+                    }}
+                    onShowToast={showToast}
+                  />
+                )}
 
-              {overlayTab === "build" && (
-                <ProjectBuildPanel
-                  profile={profile}
-                  settings={settings}
-                  engines={engines}
-                  inspection={inspection}
-                  history={history}
-                  previewRootDir={previewRootDir}
-                  previewGroupDir={previewGroupDir}
-                  previewOutDir={previewOutDir}
-                  previewZipPath={previewZipPath}
-                  onChangeProfile={changeProfile}
-                />
-              )}
+                {overlayTab === "build" && (
+                  <ProjectBuildPanel
+                    profile={profile}
+                    settings={settings}
+                    engines={engines}
+                    inspection={inspection}
+                    history={history}
+                    previewRootDir={previewRootDir}
+                    previewGroupDir={previewGroupDir}
+                    previewOutDir={previewOutDir}
+                    previewZipPath={previewZipPath}
+                    onChangeProfile={changeProfile}
+                  />
+                )}
 
-              {overlayTab === "git" && (
-                <ProjectGitPanel
-                  profile={profile}
-                  inspection={inspection}
-                  gitStatus={gitStatus}
-                  commits={commits}
-                  ghSummary={ghSummary}
-                  hasGithubPat={globalSecrets.hasGithubPat}
-                  defaultWorktreeRoot={settings.defaultWorktreeRoot}
-                  fetchingGit={fetchingGit}
-                  pullingBranch={pullingBranch}
-                  isRunning={isRunning}
-                  onChangeProfile={changeProfile}
-                  onFetchRemote={() => void fetchRemote()}
-                  onPullBranch={(b) => void pullBranch(b, false)}
-                  onSelectBranchOrMode={(mode, branch) => void handleSelectBranchOrMode(mode, branch)}
-                  onPickWorktreeDir={() => void handlePickWorktreeDir()}
-                  onOpenGlobalGithubSettings={() => {
-                    closeOverlay();
-                    openSettings("integrations");
-                  }}
-                />
-              )}
+                {overlayTab === "git" && (
+                  <ProjectGitPanel
+                    profile={profile}
+                    inspection={inspection}
+                    gitStatus={gitStatus}
+                    commits={commits}
+                    ghSummary={ghSummary}
+                    hasGithubPat={globalSecrets.hasGithubPat}
+                    defaultWorktreeRoot={settings.defaultWorktreeRoot}
+                    fetchingGit={fetchingGit}
+                    pullingBranch={pullingBranch}
+                    isRunning={isRunning}
+                    onChangeProfile={changeProfile}
+                    onFetchRemote={() => void fetchRemote()}
+                    onPullBranch={(b) => void pullBranch(b, false)}
+                    onSelectBranchOrMode={(mode, branch) =>
+                      void handleSelectBranchOrMode(mode, branch)
+                    }
+                    onPickWorktreeDir={() => void handlePickWorktreeDir()}
+                    onOpenGlobalGithubSettings={() => {
+                      closeOverlay();
+                      openSettings("integrations");
+                    }}
+                  />
+                )}
 
-              {overlayTab === "steam" && (
-                <ProjectSteamPanel
-                  profile={profile}
-                  defaultSdkPath={settings.defaultSteamSdkPath}
-                  sdkInfo={sdkInfo}
-                  secretsStatus={profileSecrets}
-                  vdfPreview={vdfPreview}
-                  isRunning={isRunning}
-                  onChangeProfile={changeProfile}
-                  onSaveSteamSecrets={(u, p) => void handleSaveSteamSecrets(u, p)}
-                  onPickSdkDir={() => void handlePickSdkDir()}
-                  onReinspectSdk={() =>
-                    inspectSteamSdk(
-                      profile.steamConfig.steamSdkPathOverride.trim() ||
-                        settings.defaultSteamSdkPath
-                    )
-                  }
-                  onOpenSteamGuard={() => {
-                    closeOverlay();
-                    setScreen("steam_guard");
-                  }}
-                  onOpenGlobalSteamSettings={() => {
-                    closeOverlay();
-                    openSettings("integrations");
-                  }}
-                  onUploadExistingBuild={() => void handleUploadExistingBuild()}
-                />
-              )}
+                {overlayTab === "steam" && (
+                  <ProjectSteamPanel
+                    profile={profile}
+                    defaultSdkPath={settings.defaultSteamSdkPath}
+                    sdkInfo={sdkInfo}
+                    secretsStatus={profileSecrets}
+                    vdfPreview={vdfPreview}
+                    isRunning={isRunning}
+                    onChangeProfile={changeProfile}
+                    onSaveSteamSecrets={(u, p) => void handleSaveSteamSecrets(u, p)}
+                    onPickSdkDir={() => void handlePickSdkDir()}
+                    onReinspectSdk={() =>
+                      inspectSteamSdk(
+                        profile.steamConfig.steamSdkPathOverride.trim() ||
+                          settings.defaultSteamSdkPath
+                      )
+                    }
+                    onOpenSteamGuard={() => {
+                      closeOverlay();
+                      setScreen("steam_guard");
+                    }}
+                    onOpenGlobalSteamSettings={() => {
+                      closeOverlay();
+                      openSettings("integrations");
+                    }}
+                    onUploadExistingBuild={() => void handleUploadExistingBuild()}
+                  />
+                )}
 
-              {overlayTab === "version" && (
-                <ProjectVersionPanel
-                  profile={profile}
-                  gitStatus={gitStatus}
-                  history={history}
-                  onChangeProfile={changeProfile}
-                  onExportConfig={(p) => {
-                    closeOverlay();
-                    void openExportProfile(p);
-                  }}
-                  onSaveToRepo={async (p) => {
-                    await saveProjectToRepo(p);
-                  }}
-                  onShowToast={showToast}
-                />
-              )}
+                {overlayTab === "version" && (
+                  <ProjectVersionPanel
+                    profile={profile}
+                    gitStatus={gitStatus}
+                    history={history}
+                    onChangeProfile={changeProfile}
+                    onExportConfig={(p) => {
+                      closeOverlay();
+                      void openExportProfile(p);
+                    }}
+                    onSaveToRepo={async (p) => {
+                      await saveProjectToRepo(p);
+                    }}
+                    onShowToast={showToast}
+                  />
+                )}
+              </SlideCrossfade>
             </div>
 
             {/* Footer */}

@@ -46,8 +46,11 @@ export const OnboardingScreen: React.FC = () => {
 export const OverviewScreen: React.FC = () => {
   const {
     changeProfile,
+    compileProjectCpp,
+    cppCompileByProfile,
     createHubGameProfile,
     deleteProfile,
+    dismissCppCompileStatus,
     diskInfo,
     elapsedSecs,
     engines,
@@ -57,6 +60,7 @@ export const OverviewScreen: React.FC = () => {
     importProfileJson,
     inspection,
     isRunning,
+    openAutoDetectModal,
     openBuildDetails,
     openExportProfile,
     openProjectOverlay,
@@ -95,8 +99,12 @@ export const OverviewScreen: React.FC = () => {
       runningProfileId={runningProfileId}
       runProgress={progress}
       elapsedSecs={elapsedSecs}
+      cppCompileByProfile={cppCompileByProfile}
       onPersistSettings={persistSettings}
       onRescanEnvironment={rescanEnvironment}
+      onOpenAutoDetect={() => void openAutoDetectModal(false)}
+      onCompileProjectCpp={compileProjectCpp}
+      onDismissCppCompile={dismissCppCompileStatus}
       onSelectProfile={selectProfile}
       onChangeProfile={changeProfile}
       onSaveSpecificProfile={async (updated) => {

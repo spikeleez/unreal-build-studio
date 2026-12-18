@@ -56,6 +56,13 @@ export function useAppearance(
     );
   }, [appearance.textSize]);
 
+  useEffect(() => {
+    document.documentElement.setAttribute(
+      "data-density",
+      appearance.layoutDensity ?? "elegant"
+    );
+  }, [appearance.layoutDensity]);
+
   useEffect(
     () => () => {
       if (persistTimerRef.current !== null) {

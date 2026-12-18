@@ -1,5 +1,5 @@
 import type { ResolvedMotionLevel } from "../../components/motion/motionTokens";
-import type { AppearanceSettings, MotionLevel, TextSize } from "../../types/models";
+import type { AppearanceSettings, LayoutDensity, MotionLevel, TextSize } from "../../types/models";
 
 export const TEXT_SCALE_CSS_VARIABLE = "--ui-text-scale";
 
@@ -25,10 +25,17 @@ export const MOTION_LEVEL_ORDER: readonly MotionLevel[] = [
   "system",
 ];
 
+export const LAYOUT_DENSITY_ORDER: readonly LayoutDensity[] = [
+  "compact",
+  "elegant",
+  "spacious",
+];
+
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
   uiScalePercent: DEFAULT_UI_SCALE_PERCENT,
   textSize: "default",
   motionLevel: "standard",
+  layoutDensity: "elegant",
 };
 
 export type UiScaleDirection = "in" | "out";
@@ -57,11 +64,18 @@ function isMotionLevel(value: unknown): value is MotionLevel {
   return typeof value === "string" && (MOTION_LEVEL_ORDER as readonly string[]).includes(value);
 }
 
+function isLayoutDensity(value: unknown): value is LayoutDensity {
+  return typeof value === "string" && (LAYOUT_DENSITY_ORDER as readonly string[]).includes(value);
+}
+
 export function normalizeAppearance(raw: Partial<AppearanceSettings> | null | undefined): AppearanceSettings {
   return {
     uiScalePercent: clampUiScalePercent(raw?.uiScalePercent ?? DEFAULT_UI_SCALE_PERCENT),
     textSize: isTextSize(raw?.textSize) ? raw.textSize : DEFAULT_APPEARANCE.textSize,
     motionLevel: isMotionLevel(raw?.motionLevel) ? raw.motionLevel : DEFAULT_APPEARANCE.motionLevel,
+    layoutDensity: isLayoutDensity(raw?.layoutDensity)
+      ? raw.layoutDensity
+      : DEFAULT_APPEARANCE.layoutDensity,
   };
 }
 

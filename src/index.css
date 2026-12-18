@@ -150,6 +150,53 @@
   --switch-knob: #ffffff;
 }
 
+/* Layout Density presets: Compact, Elegant (default), Spacious */
+:root,
+[data-density="elegant"] {
+  --density-card-pad: 22px;
+  --density-card-px: 20px;
+  --density-card-py: 16px;
+  --density-gap: 14px;
+  --density-section-gap: 20px;
+  --density-control-h: 38px;
+  --density-control-sm-h: 32px;
+  --density-control-px: 15px;
+  --density-control-sm-px: 12px;
+  --density-page-px: 34px;
+  --density-header-h: 72px;
+  --density-footer-h: 68px;
+}
+
+[data-density="compact"] {
+  --density-card-pad: 14px;
+  --density-card-px: 14px;
+  --density-card-py: 10px;
+  --density-gap: 9px;
+  --density-section-gap: 12px;
+  --density-control-h: 32px;
+  --density-control-sm-h: 28px;
+  --density-control-px: 11px;
+  --density-control-sm-px: 10px;
+  --density-page-px: 22px;
+  --density-header-h: 56px;
+  --density-footer-h: 56px;
+}
+
+[data-density="spacious"] {
+  --density-card-pad: 28px;
+  --density-card-px: 26px;
+  --density-card-py: 20px;
+  --density-gap: 18px;
+  --density-section-gap: 28px;
+  --density-control-h: 44px;
+  --density-control-sm-h: 36px;
+  --density-control-px: 18px;
+  --density-control-sm-px: 15px;
+  --density-page-px: 46px;
+  --density-header-h: 84px;
+  --density-footer-h: 80px;
+}
+
 /* 8 Distinct Spectrum Accents (Zero overlapping Cyan/Teal clusters) */
 :root,
 [data-accent="mint"] {

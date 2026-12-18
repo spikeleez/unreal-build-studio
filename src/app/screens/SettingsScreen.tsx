@@ -7,10 +7,13 @@ import { DEFAULT_UI_SCALE_PERCENT, UI_SCALE_STEPS } from "../appearance/appearan
 export const SettingsScreen: React.FC = () => {
   const { appearance } = useAppControllerContext();
   const {
+    changeAppAccent,
+    changeTheme,
     engines,
     globalSecrets,
     ides,
     isRunning,
+    persistSettings,
     profile,
     profiles,
     rescanEnvironment,
@@ -25,6 +28,7 @@ export const SettingsScreen: React.FC = () => {
     settingsRequestedTab,
     showToast,
     t,
+    theme,
     updateStatus,
     updaterSnapshot,
   } = useWorkspace();
@@ -62,9 +66,16 @@ export const SettingsScreen: React.FC = () => {
         appearance: appearance.appearance,
         scaleSteps: UI_SCALE_STEPS,
         defaultScalePercent: DEFAULT_UI_SCALE_PERCENT,
+        theme,
+        appAccent: settings.appAccent ?? "mint",
+        ambientParticles: settings.ambientParticles !== false,
         onChange: appearance.updateAppearance,
         onStepScale: appearance.stepUiScale,
         onResetScale: appearance.resetUiScale,
+        onChangeTheme: (nextTheme, ev) => void changeTheme(nextTheme, ev),
+        onChangeAppAccent: (nextAccent, ev) => void changeAppAccent(nextAccent, ev),
+        onToggleParticles: (enabled) =>
+          void persistSettings({ ...settings, ambientParticles: enabled }),
       }}
     />
   );

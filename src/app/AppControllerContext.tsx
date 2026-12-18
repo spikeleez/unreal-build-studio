@@ -67,6 +67,8 @@ function flattenWorkspace(c: AppController, profile: BuildProfile, settings: Glo
     toast: c.toast,
     isRunning: c.pipeline.isRunning,
     runningProfileId: c.runningProfileId,
+    cppCompileByProfile: c.cppCompileByProfile,
+    autoDetect: c.autoDetect,
     progress: c.pipeline.progress,
     logs: c.pipeline.logs,
     elapsedSecs: c.pipeline.elapsedSecs,

@@ -56,7 +56,7 @@ export const ForgeCard: React.FC<{
   highlighted?: boolean;
 }> = ({ children, className = "", highlighted = false }) => (
   <div
-    className={`min-w-0 rounded-[12px] border border-solid p-[24px] transition-colors ${
+    className={`min-w-0 rounded-[12px] border border-solid p-[var(--density-card-pad)] transition-[padding,colors] ${
       highlighted
         ? "forge-card-highlighted"
         : "bg-[var(--fill-primary)] border-[var(--divider)]"
@@ -158,8 +158,8 @@ export const ForgeButton: React.FC<
 }) => {
   const sizeCls =
     size === "sm"
-      ? "h-[32px] px-[13px] rounded-[10px] text-[12px] leading-[15px]"
-      : "h-[40px] px-[16px] rounded-[12px] text-[13px] leading-[16px]";
+      ? "h-[var(--density-control-sm-h)] px-[var(--density-control-sm-px)] rounded-[10px] text-[12px] leading-[15px]"
+      : "h-[var(--density-control-h)] px-[var(--density-control-px)] rounded-[12px] text-[13px] leading-[16px]";
 
   const variantCls =
     variant === "primary"
@@ -209,7 +209,7 @@ export const ForgeTextField: React.FC<
   }
 > = ({ actionLabel, onAction, actionDisabled, className = "", ...props }) => (
   <div
-    className={`flex h-[40px] w-full items-center gap-[10px] rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[16px] shadow-[var(--shadow-control)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
+    className={`flex h-[var(--density-control-h)] w-full items-center gap-[10px] rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[var(--density-control-px)] shadow-[var(--shadow-control)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
   >
     <input
       {...props}
@@ -237,7 +237,7 @@ export const ForgeSearchField: React.FC<{
   const { t } = useI18n();
   return (
     <div
-      className={`flex h-[40px] w-full items-center gap-[10px] rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[14px] shadow-[var(--shadow-control)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
+      className={`flex h-[var(--density-control-h)] w-full items-center gap-[10px] rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[var(--density-control-px)] shadow-[var(--shadow-control)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
     >
       <ForgeIconSearch className="w-[18px] h-[18px] text-[var(--label-secondary)] shrink-0" />
       <input
@@ -269,7 +269,7 @@ export const ForgeSelect: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>
   <div className="relative w-full">
     <select
       {...props}
-      className={`h-[40px] w-full appearance-none rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-control)] shadow-[var(--shadow-control)] pl-[16px] pr-[36px] text-[13px] leading-[16px] text-[var(--label-primary)] outline-none focus:border-[var(--profile-accent)] cursor-pointer transition-colors disabled:opacity-50 ${className}`}
+      className={`h-[var(--density-control-h)] w-full appearance-none rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-control)] shadow-[var(--shadow-control)] pl-[var(--density-control-px)] pr-[36px] text-[13px] leading-[16px] text-[var(--label-primary)] outline-none focus:border-[var(--profile-accent)] cursor-pointer transition-colors disabled:opacity-50 ${className}`}
     >
       {children}
     </select>
@@ -645,9 +645,9 @@ export const ForgeSidebar: React.FC<{
   };
 
   const themeLabelMap: Record<ThemeMode, string> = {
-    light: t("Claro", "Light"),
-    dark: t("Cinza", "Gray"),
-    onyx: "Blackout",
+    light: "Light",
+    dark: "Dark",
+    onyx: "Black",
   };
 
   return (
@@ -655,10 +655,31 @@ export const ForgeSidebar: React.FC<{
       ref={asideRef}
       className={`no-select relative z-20 ${
         isCompact ? "w-[74px] px-[12px]" : "w-[244px] px-[16px]"
-      } h-full shrink-0 bg-[var(--fill-tertiary)] border-r border-[var(--divider)] flex flex-col gap-[10px] pt-[16px] pb-[14px] transition-[width,padding] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`}
+      } h-full shrink-0 bg-[var(--fill-tertiary)] border-r border-[var(--divider)] flex flex-col gap-[10px] pt-[14px] pb-[14px] transition-[width,padding] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]`}
     >
-      {/* Top Row: Collapse/Expand Toggle */}
-      <div className={`flex items-center ${isCompact ? "justify-center" : "justify-end"}`}>
+      {/* Top Row: Studio header & Collapse/Expand Toggle */}
+      <div
+        className={`flex items-center ${
+          isCompact ? "justify-center" : "justify-between gap-[10px] pl-[4px]"
+        }`}
+      >
+        {!isCompact && (
+          <div className="flex items-center gap-[9px] min-w-0">
+            <img
+              src={windowIconUrl}
+              alt=""
+              className="w-[24px] h-[24px] rounded-[7px] shrink-0 object-contain ring-1 ring-[var(--divider)]"
+            />
+            <div className="flex flex-col min-w-0">
+              <span className="text-[12.5px] leading-[15px] font-semibold text-[var(--label-primary)] truncate">
+                Build Studio
+              </span>
+              <span className="text-[10px] leading-[13px] font-mono text-[var(--label-tertiary)] truncate">
+                v{appVersion}
+              </span>
+            </div>
+          </div>
+        )}
         <button
           type="button"
           onClick={onToggleSidebarMode}
@@ -676,11 +697,11 @@ export const ForgeSidebar: React.FC<{
               ? t("Expandir barra lateral", "Expand sidebar")
               : t("Recolher barra lateral", "Collapse sidebar")
           }
-          className={`h-[36px] ${
-            isCompact ? "w-full" : "w-[36px]"
+          className={`h-[34px] ${
+            isCompact ? "w-full" : "w-[34px]"
           } shrink-0 rounded-[10px] bg-[var(--fill-primary)] hover:bg-[var(--fill-hover)] border border-[var(--divider)] flex items-center justify-center text-[var(--label-secondary)] hover:text-[var(--label-primary)] transition-colors cursor-pointer`}
         >
-          <ForgeIconCollapse className="w-[18px] h-[18px]" collapsed={isCompact} />
+          <ForgeIconCollapse className="w-[17px] h-[17px]" collapsed={isCompact} />
         </button>
       </div>
 
@@ -753,9 +774,9 @@ export const ForgeSidebar: React.FC<{
             <div className="h-[32px] w-full rounded-[16px] bg-[var(--segmented-bg)] p-[3px] flex items-center gap-[2px]">
               {(
                 [
-                  { id: "light" as ThemeMode, pt: "Claro", en: "Light" },
-                  { id: "dark" as ThemeMode, pt: "Cinza", en: "Gray" },
-                  { id: "onyx" as ThemeMode, pt: "Blackout", en: "Blackout" },
+                  { id: "light" as ThemeMode, label: "Light" },
+                  { id: "dark" as ThemeMode, label: "Dark" },
+                  { id: "onyx" as ThemeMode, label: "Black" },
                 ] as const
               ).map((opt) => {
                 const active = theme === opt.id;
@@ -777,7 +798,7 @@ export const ForgeSidebar: React.FC<{
                         className="absolute inset-0 rounded-[13px] bg-[var(--segmented-active-bg)] shadow-sm"
                       />
                     )}
-                    <span className="relative z-10">{t(opt.pt, opt.en)}</span>
+                    <span className="relative z-10">{opt.label}</span>
                   </button>
                 );
               })}
@@ -884,7 +905,7 @@ export const ForgePageHeader: React.FC<{
   rightMeta: string;
   actions?: React.ReactNode;
 }> = ({ breadcrumb, rightMeta, actions }) => (
-  <div className="flex items-center justify-between gap-[16px] min-h-[78px] pt-[18px] pb-[20px] px-[40px] shrink-0 min-w-0 text-[12px] leading-[15px] text-[var(--label-secondary)]">
+  <div className="flex items-center justify-between gap-[16px] min-h-[var(--density-header-h)] py-[var(--density-card-py)] px-[var(--density-page-px)] shrink-0 min-w-0 text-[12px] leading-[15px] text-[var(--label-secondary)]">
     <span className="uppercase whitespace-pre truncate min-w-0 flex-1">{breadcrumb}</span>
     {rightMeta && <span className="whitespace-pre shrink-0">{rightMeta}</span>}
     {actions && <div className="flex items-center gap-[8px] shrink-0">{actions}</div>}
@@ -895,7 +916,7 @@ export const ForgeFooterBar: React.FC<{
   leftMeta: string;
   children: React.ReactNode;
 }> = ({ leftMeta, children }) => (
-  <footer className="h-[76px] w-full shrink-0 min-w-0 bg-[var(--fill-tertiary)] border-t border-[var(--divider)] px-[40px] flex items-center justify-between gap-[16px]">
+  <footer className="h-[var(--density-footer-h)] w-full shrink-0 min-w-0 bg-[var(--fill-tertiary)] border-t border-[var(--divider)] px-[var(--density-page-px)] flex items-center justify-between gap-[16px]">
     <span className="text-[12px] leading-[15px] uppercase text-[var(--label-secondary)] whitespace-pre truncate min-w-0 flex-1">
       {leftMeta}
     </span>

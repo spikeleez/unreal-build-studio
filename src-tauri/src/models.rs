@@ -212,6 +212,15 @@ pub enum MotionLevel {
     Expressive,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LayoutDensity {
+    Compact,
+    #[default]
+    Elegant,
+    Spacious,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppearanceSettings {
@@ -221,6 +230,8 @@ pub struct AppearanceSettings {
     pub text_size: TextSize,
     #[serde(default)]
     pub motion_level: MotionLevel,
+    #[serde(default)]
+    pub layout_density: LayoutDensity,
 }
 
 impl Default for AppearanceSettings {
@@ -229,6 +240,7 @@ impl Default for AppearanceSettings {
             ui_scale_percent: DEFAULT_UI_SCALE_PERCENT,
             text_size: TextSize::default(),
             motion_level: MotionLevel::default(),
+            layout_density: LayoutDensity::default(),
         }
     }
 }
@@ -1184,6 +1196,36 @@ pub struct GlobalSettings {
     pub output_channels: Vec<String>,
     #[serde(default)]
     pub storage_targets: Vec<StorageTarget>,
+    #[serde(default = "default_true")]
+    pub auto_compile_cpp_on_editor_launch: bool,
+    #[serde(default)]
+    pub has_completed_auto_discovery: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoveredUnrealProject {
+    pub uproject_path: String,
+    pub project_dir: String,
+    pub project_name: String,
+    pub display_name: String,
+    pub engine_association: String,
+    pub has_cpp_source: bool,
+    pub matched_engine_id: Option<String>,
+    pub has_repo_config: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CppCompileProgressEvent {
+    pub profile_id: String,
+    pub project_name: String,
+    pub phase: String,
+    pub percent: u8,
+    pub message: String,
+    pub done: bool,
+    pub ok: bool,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]

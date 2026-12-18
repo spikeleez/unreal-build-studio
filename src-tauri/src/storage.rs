@@ -146,6 +146,8 @@ pub fn default_global_settings() -> GlobalSettings {
         mcp: crate::models::McpSettings::default(),
         output_channels: crate::models::default_output_channels(),
         storage_targets: Vec::new(),
+        auto_compile_cpp_on_editor_launch: true,
+        has_completed_auto_discovery: false,
     }
 }
 

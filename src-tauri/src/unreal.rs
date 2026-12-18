@@ -1,9 +1,14 @@
 use crate::models::{
-    EngineInstallation, IdeInstallation, IdeKind, MapSelectionMode, ProjectInspection,
-    UnrealBuildConfig,
+    CppCompileProgressEvent, EngineInstallation, IdeInstallation, IdeKind, MapSelectionMode,
+    ProjectInspection, UnrealBuildConfig,
 };
+use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, SystemTime};
+use tauri::{AppHandle, Emitter};
+use walkdir::WalkDir;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -417,6 +422,441 @@ pub fn launch_ide_for_project(
     Ok(())
 }
 
+pub fn resolve_editor_target_name(inspection: &ProjectInspection) -> String {
+    if let Some(target) = inspection
+        .targets
+        .iter()
+        .find(|t| t.target_type.eq_ignore_ascii_case("Editor"))
+    {
+        return target.name.clone();
+    }
+    format!("{}Editor", inspection.project_name)
+}
+
+fn is_cpp_source_file(path: &Path) -> bool {
+    matches!(
+        path.extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .as_deref(),
+        Some("h" | "hpp" | "cpp" | "c" | "cc" | "cs")
+    )
+}
+
+fn newest_mtime_in_dir(dir: &Path, predicate: fn(&Path) -> bool) -> Option<SystemTime> {
+    if !dir.is_dir() {
+        return None;
+    }
+    let mut newest: Option<SystemTime> = None;
+    for entry in WalkDir::new(dir)
+        .into_iter()
+        .filter_entry(|e| {
+            if e.depth() == 0 || !e.file_type().is_dir() {
+                return true;
+            }
+            let name = e.file_name().to_string_lossy();
+            !matches!(
+                name.to_ascii_lowercase().as_str(),
+                "intermediate" | "binaries" | "saved" | ".git" | ".vs"
+            )
+        })
+        .flatten()
+    {
+        if !entry.file_type().is_file() {
+            continue;
+        }
+        let path = entry.path();
+        if !predicate(path) {
+            continue;
+        }
+        if let Ok(meta) = entry.metadata() {
+            if let Ok(mtime) = meta.modified() {
+                if newest.map(|prev| mtime > prev).unwrap_or(true) {
+                    newest = Some(mtime);
+                }
+            }
+        }
+    }
+    newest
+}
+
+/// Checks whether a C++ Unreal project is missing Editor binaries or has source files
+/// newer than the compiled Editor DLLs/modules.
+pub fn project_needs_cpp_compile(project_dir: &Path, has_cpp_source: bool) -> bool {
+    if !has_cpp_source {
+        return false;
+    }
+
+    let bin_dir = project_dir.join("Binaries").join("Win64");
+    if !bin_dir.is_dir() {
+        return true;
+    }
+
+    let mut newest_bin: Option<SystemTime> = None;
+    if let Ok(entries) = fs::read_dir(&bin_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_file() {
+                continue;
+            }
+            let fname = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            let is_editor_artifact =
+                fname.ends_with(".modules") || (fname.contains("editor") && fname.ends_with(".dll"));
+            if !is_editor_artifact {
+                continue;
+            }
+            if let Ok(meta) = entry.metadata() {
+                if let Ok(mtime) = meta.modified() {
+                    if newest_bin.map(|prev| mtime > prev).unwrap_or(true) {
+                        newest_bin = Some(mtime);
+                    }
+                }
+            }
+        }
+    }
+
+    let Some(bin_mtime) = newest_bin else {
+        return true;
+    };
+
+    let threshold = bin_mtime + Duration::from_secs(2);
+    if let Some(src_mtime) = newest_mtime_in_dir(&project_dir.join("Source"), is_cpp_source_file) {
+        if src_mtime > threshold {
+            return true;
+        }
+    }
+
+    let plugins_dir = project_dir.join("Plugins");
+    if plugins_dir.is_dir() {
+        for entry in WalkDir::new(&plugins_dir)
+            .max_depth(3)
+            .into_iter()
+            .filter_entry(|e| {
+                if e.depth() == 0 || !e.file_type().is_dir() {
+                    return true;
+                }
+                let name = e.file_name().to_string_lossy();
+                !matches!(
+                    name.to_ascii_lowercase().as_str(),
+                    "content" | "intermediate" | "binaries" | "saved" | "resources" | ".git"
+                )
+            })
+            .flatten()
+        {
+            if entry.file_type().is_dir()
+                && entry.file_name().to_string_lossy().eq_ignore_ascii_case("Source")
+            {
+                if let Some(plugin_src_mtime) =
+                    newest_mtime_in_dir(entry.path(), is_cpp_source_file)
+                {
+                    if plugin_src_mtime > threshold {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+
+    false
+}
+
+/// Parses UnrealBuildTool progress lines such as `[12/48] Compile Foo.cpp` into a 5..=96% value.
+pub fn parse_ubt_progress_line(line: &str) -> Option<(u8, String)> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with('[') {
+        return None;
+    }
+    let close = trimmed.find(']')?;
+    let inside = &trimmed[1..close];
+    let (done_str, total_str) = inside.split_once('/')?;
+    let done: u32 = done_str.trim().parse().ok()?;
+    let total: u32 = total_str.trim().parse().ok()?;
+    if total == 0 || done > total {
+        return None;
+    }
+    let pct = 10 + ((done as f64 / total as f64) * 84.0).round() as u8;
+    let detail = trimmed[close + 1..].trim();
+    let msg = if detail.is_empty() {
+        format!("Compilando C++ ({done}/{total})...")
+    } else {
+        let short = if detail.len() > 72 {
+            format!("{}...", &detail[..69])
+        } else {
+            detail.to_string()
+        };
+        format!("[{done}/{total}] {short}")
+    };
+    Some((pct.clamp(10, 96), msg))
+}
+
+fn emit_cpp_progress(app: &AppHandle, evt: CppCompileProgressEvent) {
+    let _ = app.emit("cpp-compile-progress", evt);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn compile_editor_cpp_blocking(
+    app: &AppHandle,
+    engine_dir: &Path,
+    uproject_path: &Path,
+    profile_id: &str,
+    project_name: &str,
+    target_name: &str,
+    open_after_compile: bool,
+) -> Result<(), String> {
+    let build_bat = engine_dir
+        .join("Engine")
+        .join("Build")
+        .join("BatchFiles")
+        .join("Build.bat");
+    if !build_bat.exists() {
+        let msg = format!("Build.bat não encontrado em {}", build_bat.display());
+        emit_cpp_progress(
+            app,
+            CppCompileProgressEvent {
+                profile_id: profile_id.to_string(),
+                project_name: project_name.to_string(),
+                phase: "error".to_string(),
+                percent: 0,
+                message: msg.clone(),
+                done: true,
+                ok: false,
+                error: Some(msg.clone()),
+            },
+        );
+        return Err(msg);
+    }
+
+    emit_cpp_progress(
+        app,
+        CppCompileProgressEvent {
+            profile_id: profile_id.to_string(),
+            project_name: project_name.to_string(),
+            phase: "preparing".to_string(),
+            percent: 6,
+            message: format!("Preparando compilação C++ ({target_name})..."),
+            done: false,
+            ok: true,
+            error: None,
+        },
+    );
+
+    let full_cmd = build_compile_cpp_cmd(
+        engine_dir,
+        uproject_path,
+        target_name,
+        "Win64",
+        "Development",
+    );
+
+    let mut cmd = Command::new("cmd.exe");
+    #[cfg(windows)]
+    {
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        cmd.raw_arg(format!("/C \"{}\"", full_cmd));
+    }
+    #[cfg(not(windows))]
+    {
+        cmd.args(["/C", &full_cmd]);
+    }
+    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            let msg = format!("Falha iniciando Build.bat: {e}");
+            emit_cpp_progress(
+                app,
+                CppCompileProgressEvent {
+                    profile_id: profile_id.to_string(),
+                    project_name: project_name.to_string(),
+                    phase: "error".to_string(),
+                    percent: 0,
+                    message: msg.clone(),
+                    done: true,
+                    ok: false,
+                    error: Some(msg.clone()),
+                },
+            );
+            return Err(msg);
+        }
+    };
+
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+
+    let last_error = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let app_out = app.clone();
+    let profile_out = profile_id.to_string();
+    let proj_out = project_name.to_string();
+    let err_out = std::sync::Arc::clone(&last_error);
+
+    let stdout_handle = std::thread::spawn(move || {
+        if let Some(pipe) = stdout {
+            let reader = BufReader::new(pipe);
+            let mut last_pct: u8 = 6;
+            for line in reader.lines().map_while(Result::ok) {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if trimmed.to_ascii_lowercase().contains("error ") {
+                    if let Ok(mut guard) = err_out.lock() {
+                        *guard = trimmed.to_string();
+                    }
+                }
+                if let Some((pct, msg)) = parse_ubt_progress_line(trimmed) {
+                    last_pct = pct;
+                    emit_cpp_progress(
+                        &app_out,
+                        CppCompileProgressEvent {
+                            profile_id: profile_out.clone(),
+                            project_name: proj_out.clone(),
+                            phase: "compiling".to_string(),
+                            percent: pct,
+                            message: msg,
+                            done: false,
+                            ok: true,
+                            error: None,
+                        },
+                    );
+                } else if trimmed.contains("Target is up to date") {
+                    last_pct = 96;
+                    emit_cpp_progress(
+                        &app_out,
+                        CppCompileProgressEvent {
+                            profile_id: profile_out.clone(),
+                            project_name: proj_out.clone(),
+                            phase: "compiling".to_string(),
+                            percent: last_pct,
+                            message: "Módulos C++ já estão atualizados.".to_string(),
+                            done: false,
+                            ok: true,
+                            error: None,
+                        },
+                    );
+                } else if trimmed.contains("Building ") || trimmed.contains("Determining max actions")
+                {
+                    let next_pct = last_pct.max(12);
+                    last_pct = next_pct;
+                    emit_cpp_progress(
+                        &app_out,
+                        CppCompileProgressEvent {
+                            profile_id: profile_out.clone(),
+                            project_name: proj_out.clone(),
+                            phase: "compiling".to_string(),
+                            percent: next_pct,
+                            message: "Analisando dependências C++ (UBT)...".to_string(),
+                            done: false,
+                            ok: true,
+                            error: None,
+                        },
+                    );
+                }
+            }
+        }
+    });
+
+    let err_stderr = std::sync::Arc::clone(&last_error);
+    let stderr_handle = std::thread::spawn(move || {
+        if let Some(pipe) = stderr {
+            let reader = BufReader::new(pipe);
+            for line in reader.lines().map_while(Result::ok) {
+                let trimmed = line.trim();
+                if !trimmed.is_empty() {
+                    if let Ok(mut guard) = err_stderr.lock() {
+                        *guard = trimmed.to_string();
+                    }
+                }
+            }
+        }
+    });
+
+    let status = child
+        .wait()
+        .map_err(|e| format!("Erro aguardando compilação C++: {e}"))?;
+    let _ = stdout_handle.join();
+    let _ = stderr_handle.join();
+
+    if !status.success() {
+        let code = status.code().unwrap_or(-1);
+        let detail = last_error
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default();
+        let msg = if detail.is_empty() {
+            format!("Compilação C++ falhou (código {code}).")
+        } else {
+            format!("Compilação C++ falhou (código {code}): {detail}")
+        };
+        emit_cpp_progress(
+            app,
+            CppCompileProgressEvent {
+                profile_id: profile_id.to_string(),
+                project_name: project_name.to_string(),
+                phase: "error".to_string(),
+                percent: 0,
+                message: msg.clone(),
+                done: true,
+                ok: false,
+                error: Some(msg.clone()),
+            },
+        );
+        return Err(msg);
+    }
+
+    if open_after_compile {
+        emit_cpp_progress(
+            app,
+            CppCompileProgressEvent {
+                profile_id: profile_id.to_string(),
+                project_name: project_name.to_string(),
+                phase: "launching".to_string(),
+                percent: 98,
+                message: "Compilação concluída! Abrindo Unreal Editor...".to_string(),
+                done: false,
+                ok: true,
+                error: None,
+            },
+        );
+        if let Err(e) = launch_unreal_editor(engine_dir, uproject_path) {
+            emit_cpp_progress(
+                app,
+                CppCompileProgressEvent {
+                    profile_id: profile_id.to_string(),
+                    project_name: project_name.to_string(),
+                    phase: "error".to_string(),
+                    percent: 100,
+                    message: e.clone(),
+                    done: true,
+                    ok: false,
+                    error: Some(e.clone()),
+                },
+            );
+            return Err(e);
+        }
+    }
+
+    emit_cpp_progress(
+        app,
+        CppCompileProgressEvent {
+            profile_id: profile_id.to_string(),
+            project_name: project_name.to_string(),
+            phase: "done".to_string(),
+            percent: 100,
+            message: if open_after_compile {
+                "C++ compilado e Unreal Editor iniciado.".to_string()
+            } else {
+                "Módulos C++ compilados com sucesso.".to_string()
+            },
+            done: true,
+            ok: true,
+            error: None,
+        },
+    );
+
+    Ok(())
+}
+
 pub fn archived_dir_candidates(platform: &str, is_server: bool) -> Vec<String> {
     let names: &[&str] = match (platform, is_server) {
         ("Win64", false) => &["Windows", "WindowsClient", "WindowsNoEditor"],
@@ -461,5 +901,49 @@ mod tests {
         assert!(!archived_dir_candidates("Win64", false).contains(&"WindowsServer".to_string()));
         assert_eq!(archived_dir_candidates("Linux", true)[0], "LinuxServer");
         assert_eq!(archived_dir_candidates("Android", true)[0], "AndroidServer");
+    }
+
+    #[test]
+    fn ubt_progress_parser_extracts_percentage() {
+        let parsed = parse_ubt_progress_line("[12/48] Compile MyCharacter.cpp").unwrap();
+        assert!(parsed.0 >= 25 && parsed.0 <= 35);
+        assert!(parsed.1.contains("[12/48]"));
+        assert!(parse_ubt_progress_line("Building 48 actions...").is_none());
+        assert!(parse_ubt_progress_line("[0/0] Invalid").is_none());
+    }
+
+    #[test]
+    fn cpp_staleness_detects_missing_or_outdated_editor_binaries() {
+        let dir = std::env::temp_dir().join(format!(
+            "ubs_cpp_stale_{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(dir.join("Source").join("Game")).unwrap();
+        fs::write(dir.join("Source").join("Game").join("Actor.cpp"), "// v1").unwrap();
+
+        // Blueprint-only projects never need C++ compile
+        assert!(!project_needs_cpp_compile(&dir, false));
+        // Missing Binaries/Win64 triggers compile
+        assert!(project_needs_cpp_compile(&dir, true));
+
+        // Add up-to-date Editor DLL after a short wait
+        std::thread::sleep(Duration::from_millis(50));
+        fs::create_dir_all(dir.join("Binaries").join("Win64")).unwrap();
+        fs::write(
+            dir.join("Binaries").join("Win64").join("UnrealEditor-Game.dll"),
+            b"dll",
+        )
+        .unwrap();
+        assert!(!project_needs_cpp_compile(&dir, true));
+
+        // Modifying source > 2s later marks project as stale
+        let old_time = SystemTime::now() - Duration::from_secs(10);
+        let dll_path = dir.join("Binaries").join("Win64").join("UnrealEditor-Game.dll");
+        let file = fs::OpenOptions::new().write(true).open(&dll_path).unwrap();
+        let _ = file.set_modified(old_time);
+        fs::write(dir.join("Source").join("Game").join("Actor.cpp"), "// v2").unwrap();
+        assert!(project_needs_cpp_compile(&dir, true));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

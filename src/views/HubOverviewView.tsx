@@ -7,11 +7,11 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Cpu,
   Download,
   FileCode2,
   FolderOpen,
   GitBranch,
-  History,
   Loader2,
   Lock,
   MoreHorizontal,
@@ -19,9 +19,11 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  SlidersHorizontal,
   Terminal,
   Trash2,
   Upload,
+  X,
   XCircle,
 } from "lucide-react";
 import { api } from "../api/tauri";
@@ -35,7 +37,6 @@ import {
 import { BranchSwitcherPopover } from "../components/BranchSwitcherPopover";
 import {
   BrandIconGitBash,
-  BrandIconGitHub,
   BrandIconRider,
   BrandIconSteamMono,
   BrandIconUnreal,
@@ -56,6 +57,7 @@ import { useI18n } from "../i18n";
 import type {
   BuildHistoryEntry,
   BuildProfile,
+  CppCompileProgressEvent,
   DiskVolumeInfo,
   EngineInstallation,
   GitBranchPullResult,
@@ -144,8 +146,17 @@ export interface HubOverviewViewProps {
   runningProfileId: string | null;
   runProgress: PipelineProgressEvent | null;
   elapsedSecs: number;
+  cppCompileByProfile: Record<string, CppCompileProgressEvent>;
   onPersistSettings: (next: GlobalSettings) => Promise<void>;
   onRescanEnvironment: () => Promise<void>;
+  onOpenAutoDetect: () => void;
+  onCompileProjectCpp: (
+    profile: BuildProfile,
+    engineIdOverride: string | null,
+    openAfterCompile?: boolean,
+    onlyIfNeeded?: boolean
+  ) => Promise<void>;
+  onDismissCppCompile: (profileId: string) => void;
   onSelectProfile: (id: string) => void;
   onChangeProfile: (updated: BuildProfile) => void;
   onSaveSpecificProfile: (updated: BuildProfile) => Promise<void>;
@@ -191,8 +202,12 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
   runningProfileId,
   runProgress,
   elapsedSecs,
+  cppCompileByProfile,
   onPersistSettings,
   onRescanEnvironment,
+  onOpenAutoDetect,
+  onCompileProjectCpp,
+  onDismissCppCompile,
   onSelectProfile,
   onSaveSpecificProfile,
   onCreateGameProfile,
@@ -325,20 +340,6 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
     [ides]
   );
 
-  const activeQuick = activeProfile.uprojectPath.trim()
-    ? quickMap[normalizePathKey(activeProfile.uprojectPath)] ?? null
-    : null;
-
-  const activeEngine = useMemo(
-    () =>
-      resolveEngineForProfile(
-        activeProfile,
-        visibleEngines,
-        inspection?.engineAssociation || activeQuick?.engineAssociation || ""
-      ),
-    [activeProfile, visibleEngines, inspection?.engineAssociation, activeQuick?.engineAssociation]
-  );
-
   const groupedByEngine = useMemo(() => {
     const groups = new Map<string, BuildProfile[]>();
     for (const eng of visibleEngines) {
@@ -458,19 +459,18 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
     }
   };
 
-  const handleDetectOnPc = async () => {
-    await onRescanEnvironment();
-    onShowToast(
-      t(
-        `Detecção concluída: ${engines.length} engine(s) no PC.`,
-        `Scan complete: ${engines.length} engine(s) found on PC.`
-      )
-    );
+  const handleDetectOnPc = () => {
+    onOpenAutoDetect();
   };
 
   const handleOpenUnrealEditor = async (p: BuildProfile, eng: EngineInstallation) => {
+    const engineId = p.engineIdOverride || eng.id;
+    if (settings.autoCompileCppOnEditorLaunch !== false) {
+      await onCompileProjectCpp(p, engineId, true, true);
+      return;
+    }
     try {
-      await api.openInUnrealEditor(p.uprojectPath, p.engineIdOverride || eng.id);
+      await api.openInUnrealEditor(p.uprojectPath, engineId);
       onShowToast(t(`Abrindo ${p.name} no Unreal Editor…`, `Opening ${p.name} in Unreal Editor…`));
     } catch (e) {
       onShowToast(String(e));
@@ -667,7 +667,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
       />
 
       {/* Scrollable Hub Body */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-[40px] pb-[28px] flex flex-col gap-[16px]">
+      <div className="flex-1 min-h-0 overflow-y-auto px-[var(--density-page-px)] pb-[24px] flex flex-col gap-[var(--density-gap)]">
         {/* EMPTY STATE WHEN 0 ENGINES ARE PRESENT */}
         {visibleEngines.length === 0 ? (
           <div className="rounded-[16px] border border-dashed border-[var(--divider-strong)] bg-[var(--fill-secondary)] p-[28px] flex flex-col items-center text-center gap-[14px]">
@@ -871,12 +871,14 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                         const switchingTargetBranch = switchingBranchByProfile[proj.id] ?? null;
                         const justSwitchedBranch = justSwitchedBranchByProfile[proj.id] ?? null;
                         const livePercent = Math.max(4, Math.min(100, runProgress?.percent ?? 12));
+                        const cppCompile = cppCompileByProfile[proj.id] ?? null;
+                        const isCppCompiling = Boolean(cppCompile && !cppCompile.done);
 
                         return (
                           <div
                             key={proj.id}
-                            className={`rounded-[13px] border transition-all duration-200 ease-out px-[16px] py-[13px] flex flex-col gap-[12px] ${
-                              isLiveRunning
+                            className={`rounded-[13px] border transition-all duration-200 ease-out px-[var(--density-card-px)] py-[var(--density-card-py)] flex flex-col gap-[var(--density-gap)] ${
+                              isLiveRunning || isCppCompiling
                                 ? "border-[var(--cyan)]/45 bg-[var(--tint-cyan)]/35"
                                 : openProjectMenuId === proj.id
                                 ? "border-[var(--profile-accent)]/45 bg-[var(--fill-hover)]/65"
@@ -983,10 +985,22 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                     </HubToolIconButton>
 
                                     <HubToolIconButton
-                                      title={t("Abrir no Unreal Editor", "Open in Unreal Editor")}
+                                      title={
+                                        settings.autoCompileCppOnEditorLaunch !== false
+                                          ? t(
+                                              "Abrir no Unreal Editor (compila C++ automaticamente se necessário)",
+                                              "Open in Unreal Editor (auto-compiles C++ if needed)"
+                                            )
+                                          : t("Abrir no Unreal Editor", "Open in Unreal Editor")
+                                      }
+                                      dimmed={isCppCompiling}
                                       onClick={() => void handleOpenUnrealEditor(proj, engine)}
                                     >
-                                      <BrandIconUnreal className="w-[16px] h-[16px] text-[var(--label-primary)]" />
+                                      {isCppCompiling ? (
+                                        <Loader2 className="w-[15px] h-[15px] animate-spin text-[var(--cyan)]" />
+                                      ) : (
+                                        <BrandIconUnreal className="w-[16px] h-[16px] text-[var(--label-primary)]" />
+                                      )}
                                     </HubToolIconButton>
 
                                     <HubToolIconButton
@@ -1060,28 +1074,21 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                         {openProjectMenuId === proj.id && (
                                           <ProjectMoreMenu
                                             projectName={dispName}
-                                            branchText={branchText}
-                                            steamSummary={
-                                              proj.steamConfig.appId.trim()
-                                                ? `App ${proj.steamConfig.appId.trim()}${
-                                                    proj.steamConfig.setLiveBranch
-                                                      ? ` · ${proj.steamConfig.setLiveBranch}`
-                                                      : ""
-                                                  }`
-                                                : t("Não configurado", "Not configured")
-                                            }
-                                            buildSummary={`${proj.unrealConfig.platform} ${proj.unrealConfig.configuration}`}
-                                            versionSummary={
-                                              smartVer.lastBuildNumber !== null
-                                                ? `v${smartVer.lastVersion} → v${smartVer.nextVersion} (#${smartVer.nextBuildNumber})`
-                                                : `v${smartVer.nextVersion} (#${smartVer.nextBuildNumber})`
-                                            }
-                                            lastBuildNum={lastProjBuild?.buildNumber ?? null}
                                             hasRepoConfig={Boolean(q?.hasRepoConfig)}
+                                            isCppCompiling={isCppCompiling}
                                             onClose={() => setOpenProjectMenuId(null)}
-                                            onOpenPanel={(tab) => {
+                                            onConfigureProject={() => {
                                               setOpenProjectMenuId(null);
-                                              onOpenProjectOverlay(proj, tab);
+                                              onOpenProjectOverlay(proj, "info");
+                                            }}
+                                            onCompileCpp={() => {
+                                              setOpenProjectMenuId(null);
+                                              void onCompileProjectCpp(
+                                                proj,
+                                                proj.engineIdOverride || engine.id,
+                                                false,
+                                                false
+                                              );
                                             }}
                                             onResetToRepo={() => {
                                               setOpenProjectMenuId(null);
@@ -1292,6 +1299,69 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                             </div>
                             </div>
 
+                            {/* Inline C++ Editor Compile Progress Bar */}
+                            {cppCompile && (
+                              <div
+                                className={`rounded-[10px] border px-[12px] py-[9px] flex items-center justify-between gap-[12px] flex-wrap ${
+                                  cppCompile.done
+                                    ? cppCompile.ok
+                                      ? "border-[var(--green)]/35 bg-[var(--tint-green)]/45"
+                                      : "border-[var(--red)]/35 bg-[var(--tint-red)]/45"
+                                    : "border-[var(--profile-accent)]/35 bg-[var(--profile-tint)]/45"
+                                }`}
+                              >
+                                <div className="flex flex-col gap-[6px] flex-1 min-w-[240px]">
+                                  <div className="flex items-center justify-between gap-[10px] flex-wrap text-[12px]">
+                                    <span className="inline-flex items-center gap-[7px] font-semibold text-[var(--label-primary)] truncate">
+                                      {!cppCompile.done ? (
+                                        <Loader2 className="w-[13px] h-[13px] animate-spin text-[var(--profile-ink)] shrink-0" />
+                                      ) : cppCompile.ok ? (
+                                        <Check className="w-[13px] h-[13px] text-[var(--green)] shrink-0" />
+                                      ) : (
+                                        <AlertTriangle className="w-[13px] h-[13px] text-[var(--red)] shrink-0" />
+                                      )}
+                                      <span className="truncate">
+                                        {cppCompile.message}
+                                      </span>
+                                    </span>
+                                    <span
+                                      className={`font-mono-code text-[11.5px] font-medium shrink-0 ${
+                                        cppCompile.done
+                                          ? cppCompile.ok
+                                            ? "text-[var(--green)]"
+                                            : "text-[var(--red)]"
+                                          : "text-[var(--profile-ink)]"
+                                      }`}
+                                    >
+                                      {cppCompile.done
+                                        ? cppCompile.ok
+                                          ? t("C++ Pronto · 100%", "C++ Ready · 100%")
+                                          : t("Erro C++", "C++ Error")
+                                        : `C++ Editor · ${Math.round(cppCompile.percent)}%`}
+                                    </span>
+                                  </div>
+                                  {!cppCompile.done && (
+                                    <div className="h-[5px] w-full rounded-full bg-[var(--fill-hover)] overflow-hidden">
+                                      <div
+                                        className="h-full rounded-full forge-reactive-progress transition-[width] duration-300 ease-out"
+                                        style={{ width: `${Math.max(6, Math.min(100, cppCompile.percent))}%` }}
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                                {cppCompile.done && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onDismissCppCompile(proj.id)}
+                                    title={t("Dispensar aviso", "Dismiss")}
+                                    className="h-[26px] w-[26px] rounded-[7px] hover:bg-[var(--fill-hover)] flex items-center justify-center text-[var(--label-secondary)] hover:text-[var(--label-primary)] cursor-pointer transition-colors shrink-0"
+                                  >
+                                    <X className="w-[14px] h-[14px]" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
                             {/* Inline Live Build Progress Bar right inside the Hub card */}
                             {isLiveRunning && (
                               <div className="rounded-[10px] border border-[var(--cyan)]/30 bg-[var(--tint-cyan)]/45 px-[12px] py-[9px] flex items-center justify-between gap-[12px] flex-wrap">
@@ -1348,55 +1418,23 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
         )}
       </div>
 
-      {/* Bottom Persistent Action Bar */}
-      <div className="h-[58px] px-[40px] border-t border-[var(--divider)] bg-[var(--fill-tertiary)] shrink-0 flex items-center justify-between gap-[16px]">
-        <div className="flex items-center gap-[10px] min-w-0">
-          <ForgeButton variant="secondary" onClick={() => setAddEngineOpen(true)}>
-            <Plus className="w-[14px] h-[14px]" />
-            {t("Adicionar Engine", "Add Engine")}
-          </ForgeButton>
-
-          <button
-            type="button"
-            disabled={visibleEngines.length === 0}
-            onClick={() => openAddGameForEngine(activeEngine?.id)}
-            title={
-              visibleEngines.length === 0
-                ? t(
-                    "Adicione pelo menos uma Unreal Engine antes de cadastrar um jogo.",
-                    "Add at least one Unreal Engine before adding a game."
-                  )
-                : t("Vincular novo projeto (.uproject)", "Add new project (.uproject)")
-            }
-            className={`h-[34px] px-[12px] rounded-[10px] border text-[12.5px] font-medium flex items-center gap-[6px] transition-colors ${
-              visibleEngines.length === 0
-                ? "border-[var(--divider)] bg-[var(--fill-tertiary)] text-[var(--label-tertiary)] opacity-55 cursor-not-allowed"
-                : "border-[var(--divider)] bg-[var(--fill-primary)] hover:bg-[var(--fill-hover)] text-[var(--label-primary)] cursor-pointer"
-            }`}
-          >
-            {visibleEngines.length === 0 ? (
-              <Lock className="w-[12.5px] h-[12.5px]" />
-            ) : (
-              <Plus className="w-[13.5px] h-[13.5px]" />
-            )}
-            {t("Adicionar Jogo", "Add Game")}
-          </button>
-
-          <span className="hidden lg:inline text-[12px] text-[var(--label-secondary)] truncate pl-[4px]">
-            {diskInfo && diskInfo.freeBytes > 0
-              ? t(
-                  `${formatBytes(diskInfo.freeBytes, lang)} livres · Clique nos ícones ou em (···) para editar o projeto.`,
-                  `${formatBytes(diskInfo.freeBytes, lang)} free · Click icons or (···) to edit a project.`
-                )
-              : t(
-                  "Clique em Windows, Android ou Linux para iniciar uma build, ou em (···) para editar o projeto.",
-                  "Click Windows, Android or Linux to start building, or (···) to configure a project."
-                )}
-          </span>
-        </div>
+      {/* Bottom Persistent Status Bar (No duplicate Add Engine / Add Game buttons) */}
+      <div className="h-[54px] px-[var(--density-page-px)] border-t border-[var(--divider)] bg-[var(--fill-tertiary)] shrink-0 flex items-center justify-between gap-[16px]">
+        <span className="text-[12px] text-[var(--label-secondary)] truncate">
+          {diskInfo && diskInfo.freeBytes > 0
+            ? t(
+                `${formatBytes(diskInfo.freeBytes, lang)} livres · Clique nos ícones das plataformas para buildar ou em (···) para configurar.`,
+                `${formatBytes(diskInfo.freeBytes, lang)} free · Click platform icons to build or (···) to configure.`
+              )
+            : t(
+                "Clique em Windows, Android ou Linux para iniciar uma build, ou em (···) para configurar o projeto.",
+                "Click Windows, Android or Linux to start building, or (···) to configure a project."
+              )}
+        </span>
 
         <ForgeButton
           variant="secondary"
+          size="sm"
           onClick={() => onNavigate(isRunning ? "run" : "automation")}
         >
           <Terminal className="w-[14px] h-[14px]" />
@@ -1573,14 +1611,11 @@ const EngineContextMenu: React.FC<{
 
 const ProjectMoreMenu: React.FC<{
   projectName: string;
-  branchText: string;
-  steamSummary: string;
-  buildSummary: string;
-  versionSummary: string;
-  lastBuildNum: number | null;
   hasRepoConfig: boolean;
+  isCppCompiling: boolean;
   onClose: () => void;
-  onOpenPanel: (tab: ProjectOverlayTab) => void;
+  onConfigureProject: () => void;
+  onCompileCpp: () => void;
   onResetToRepo: () => void;
   onSaveToRepo: () => void;
   onExportConfig: () => void;
@@ -1588,14 +1623,11 @@ const ProjectMoreMenu: React.FC<{
   onDelete: () => void;
 }> = ({
   projectName,
-  branchText,
-  steamSummary,
-  buildSummary,
-  versionSummary,
-  lastBuildNum,
   hasRepoConfig,
+  isCppCompiling,
   onClose,
-  onOpenPanel,
+  onConfigureProject,
+  onCompileCpp,
   onResetToRepo,
   onSaveToRepo,
   onExportConfig,
@@ -1617,7 +1649,7 @@ const ProjectMoreMenu: React.FC<{
   }, [onClose]);
 
   const panelItemCls =
-    "w-full px-[10px] py-[7px] rounded-[9px] flex items-center justify-between gap-[10px] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors text-left";
+    "w-full px-[10px] py-[8px] rounded-[9px] flex items-center justify-between gap-[10px] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors text-left disabled:opacity-50 disabled:cursor-not-allowed";
   const actionItemCls =
     "w-full px-[10px] py-[7px] rounded-[8px] flex items-center gap-[8px] text-[12px] leading-[16px] text-[var(--label-primary)] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors text-left";
 
@@ -1625,93 +1657,53 @@ const ProjectMoreMenu: React.FC<{
     <motion.div
       ref={ref}
       {...motionTokens.popover}
-      className="absolute left-0 top-[calc(100%+6px)] z-50 w-[300px] rounded-[14px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[7px] flex flex-col gap-[2px]"
+      className="absolute left-0 top-[calc(100%+6px)] z-50 w-[290px] rounded-[14px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[7px] flex flex-col gap-[2px]"
       style={{ backdropFilter: "blur(12px)" }}
     >
       <div className="px-[10px] pt-[3px] pb-[5px] flex items-center justify-between gap-[8px]">
         <span className="text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--label-tertiary)] truncate">
-          {projectName} · {t("PAINÉIS", "PANELS")}
-        </span>
-        <span className="px-[6px] py-[1px] rounded-[5px] bg-[var(--profile-tint)] border border-[var(--profile-accent)]/25 text-[9.5px] font-semibold text-[var(--profile-ink)] shrink-0">
-          Overlay
+          {projectName}
         </span>
       </div>
 
-      <button type="button" onClick={() => onOpenPanel("info")} className={panelItemCls}>
+      <button type="button" onClick={onConfigureProject} className={panelItemCls}>
         <div className="flex items-center gap-[9px] min-w-0">
-          <History className="w-[15px] h-[15px] text-[var(--label-secondary)] shrink-0" />
-          <div className="flex flex-col min-w-0">
-            <span className="text-[12.5px] font-medium text-[var(--label-primary)] truncate">
-              {t("Informações da Build", "Build Information")}
-            </span>
-            <span className="text-[10.5px] text-[var(--label-secondary)] truncate">
-              {lastBuildNum !== null
-                ? t(`Última #${lastBuildNum} · Logs · Pré-voo`, `Last #${lastBuildNum} · Logs · Preflight`)
-                : t("Pré-voo · Resumo · Exportar", "Preflight · Summary · Export")}
-            </span>
-          </div>
-        </div>
-        <ChevronRight className="w-[13px] h-[13px] text-[var(--label-tertiary)] shrink-0" />
-      </button>
-
-      <button type="button" onClick={() => onOpenPanel("build")} className={panelItemCls}>
-        <div className="flex items-center gap-[9px] min-w-0">
-          <BrandIconUnreal className="w-[15px] h-[15px] text-[var(--label-secondary)] shrink-0" />
-          <div className="flex flex-col min-w-0">
-            <span className="text-[12.5px] font-medium text-[var(--label-primary)] truncate">
-              {t("Build & Unreal", "Build & Unreal")}
-            </span>
-            <span className="text-[10.5px] text-[var(--label-secondary)] truncate">
-              {buildSummary} · {t("Mapas · Saída", "Maps · Output")}
-            </span>
-          </div>
-        </div>
-        <ChevronRight className="w-[13px] h-[13px] text-[var(--label-tertiary)] shrink-0" />
-      </button>
-
-      <button type="button" onClick={() => onOpenPanel("git")} className={panelItemCls}>
-        <div className="flex items-center gap-[9px] min-w-0">
-          <BrandIconGitHub className="w-[15px] h-[15px] text-[var(--label-secondary)] shrink-0" />
-          <div className="flex flex-col min-w-0">
-            <span className="text-[12.5px] font-medium text-[var(--label-primary)] truncate">
-              Git & GitHub
-            </span>
-            <span className="text-[10.5px] font-mono-code text-[var(--label-secondary)] truncate">
-              {branchText} · {t("Tags · Commits", "Tags · Commits")}
-            </span>
-          </div>
-        </div>
-        <ChevronRight className="w-[13px] h-[13px] text-[var(--label-tertiary)] shrink-0" />
-      </button>
-
-      <button type="button" onClick={() => onOpenPanel("steam")} className={panelItemCls}>
-        <div className="flex items-center gap-[9px] min-w-0">
-          <BrandIconSteamMono className="w-[15px] h-[15px] text-[var(--label-secondary)] shrink-0" />
-          <div className="flex flex-col min-w-0">
-            <span className="text-[12.5px] font-medium text-[var(--label-primary)] truncate">
-              Steam & Depots
-            </span>
-            <span className="text-[10.5px] text-[var(--label-secondary)] truncate">
-              {steamSummary}
-            </span>
-          </div>
-        </div>
-        <ChevronRight className="w-[13px] h-[13px] text-[var(--label-tertiary)] shrink-0" />
-      </button>
-
-      <button type="button" onClick={() => onOpenPanel("version")} className={panelItemCls}>
-        <div className="flex items-center gap-[9px] min-w-0">
-          <GitBranch className="w-[15px] h-[15px] text-[var(--profile-ink)] shrink-0" />
+          <SlidersHorizontal className="w-[15px] h-[15px] text-[var(--profile-ink)] shrink-0" />
           <div className="flex flex-col min-w-0">
             <span className="text-[12.5px] font-semibold text-[var(--label-primary)] truncate">
-              {t("Versionamento Inteligente", "Smart Versioning")}
+              {t("Configurar projeto", "Configure project")}
             </span>
-            <span className="text-[10.5px] font-mono-code text-[var(--profile-ink)] truncate">
-              {versionSummary}
+            <span className="text-[10.5px] text-[var(--label-secondary)] truncate">
+              {t("Info, Build, Git, Steam & Versão", "Info, Build, Git, Steam & Version")}
             </span>
           </div>
         </div>
         <ChevronRight className="w-[13px] h-[13px] text-[var(--profile-ink)] shrink-0" />
+      </button>
+
+      <button
+        type="button"
+        disabled={isCppCompiling}
+        onClick={onCompileCpp}
+        className={panelItemCls}
+      >
+        <div className="flex items-center gap-[9px] min-w-0">
+          {isCppCompiling ? (
+            <Loader2 className="w-[15px] h-[15px] text-[var(--cyan)] animate-spin shrink-0" />
+          ) : (
+            <Cpu className="w-[15px] h-[15px] text-[var(--cyan)] shrink-0" />
+          )}
+          <div className="flex flex-col min-w-0">
+            <span className="text-[12.5px] font-medium text-[var(--label-primary)] truncate">
+              {isCppCompiling
+                ? t("Compilando C++…", "Compiling C++…")
+                : t("Compilar C++ (Editor)", "Compile C++ (Editor)")}
+            </span>
+            <span className="text-[10.5px] text-[var(--label-secondary)] truncate">
+              {t("Atualiza binários C++ sem abrir IDE", "Rebuild C++ modules without IDE")}
+            </span>
+          </div>
+        </div>
       </button>
 
       <div className="my-[3px] border-t border-[var(--divider)]" />

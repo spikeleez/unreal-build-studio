@@ -36,8 +36,8 @@ mod window_state;
 
 use models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, CloudLinkInfo,
-    DiskVolumeInfo, EngineInstallation, GitBranchPullResult, GitBranchesSnapshot, GitCommitInfo,
-    GitHubRepoSummary,
+    DiscoveredUnrealProject, DiskVolumeInfo, EngineInstallation, GitBranchPullResult,
+    GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary,
     GitRepoStatus, GlobalSecretsStatus, GlobalSettings, HubProjectQuickInfo, IdeInstallation,
     OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileSecretsInput,
     ProfileSecretsStatus, ProjectInspection, ProjectRepoConfigStatus, SteamSdkInfo, VdfPreview,
@@ -49,6 +49,7 @@ use services::{
     SettingsService, SourceContext,
 };
 use serde::Serialize;
+use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -57,6 +58,7 @@ use tauri::{AppHandle, Manager, State};
 pub(crate) struct AppState {
     pub(crate) data_dir: PathBuf,
     pub(crate) active_run: Mutex<Option<Arc<ActiveRunControl>>>,
+    pub(crate) active_cpp_compiles: Arc<Mutex<HashSet<String>>>,
     pub(crate) environment: EnvironmentCatalog,
     pub(crate) allow_exit: std::sync::atomic::AtomicBool,
     pub(crate) tray_snapshot: Mutex<Option<serde_json::Value>>,
@@ -581,6 +583,15 @@ async fn preview_steam_vdf(
 }
 
 #[tauri::command]
+async fn discover_unreal_projects(
+    state: State<'_, AppState>,
+    extra_roots: Vec<String>,
+) -> Result<Vec<DiscoveredUnrealProject>, String> {
+    let engines = state.environment.engines().await?;
+    run_blocking(move || Ok(discovery::discover_unreal_projects(&engines, &extra_roots))).await
+}
+
+#[tauri::command]
 async fn open_in_unreal_editor(
     state: State<'_, AppState>,
     uproject_path: String,
@@ -598,6 +609,99 @@ async fn open_in_unreal_editor(
         unreal::launch_unreal_editor(Path::new(&engine.install_dir), Path::new(&uproject_path))
     })
     .await
+}
+
+#[tauri::command]
+async fn compile_project_cpp(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    profile_id: String,
+    uproject_path: String,
+    engine_id_override: Option<String>,
+    open_after_compile: bool,
+    only_if_needed: bool,
+) -> Result<bool, String> {
+    let engines = state.environment.engines().await?;
+    let active_set = Arc::clone(&state.active_cpp_compiles);
+    let profile_id_check = profile_id.clone();
+
+    let prep = run_blocking(move || {
+        let inspection = discovery::inspect_uproject(&uproject_path)?;
+        let engine = unreal::resolve_engine_for_project(
+            &engines,
+            engine_id_override.as_deref(),
+            &inspection.engine_association,
+        )
+        .ok_or_else(|| "Nenhuma instalação da Unreal Engine encontrada.".to_string())?
+        .clone();
+
+        if !inspection.has_cpp_source {
+            if only_if_needed {
+                if open_after_compile {
+                    unreal::launch_unreal_editor(
+                        Path::new(&engine.install_dir),
+                        Path::new(&uproject_path),
+                    )?;
+                }
+                return Ok(None);
+            }
+            return Err("Este projeto não possui pasta Source/ (somente Blueprint).".to_string());
+        }
+
+        if only_if_needed
+            && !unreal::project_needs_cpp_compile(Path::new(&inspection.project_dir), true)
+        {
+            if open_after_compile {
+                unreal::launch_unreal_editor(
+                    Path::new(&engine.install_dir),
+                    Path::new(&uproject_path),
+                )?;
+            }
+            return Ok(None);
+        }
+
+        let target_name = unreal::resolve_editor_target_name(&inspection);
+        let project_name = if inspection.display_name.trim().is_empty() {
+            inspection.project_name.clone()
+        } else {
+            inspection.display_name.clone()
+        };
+        Ok(Some((engine.install_dir, uproject_path, project_name, target_name)))
+    })
+    .await?;
+
+    let Some((engine_dir, uproject_path, project_name, target_name)) = prep else {
+        return Ok(false);
+    };
+
+    {
+        let mut guard = active_set
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.contains(&profile_id_check) {
+            return Err("Este projeto já está compilando C++ em segundo plano.".to_string());
+        }
+        guard.insert(profile_id_check.clone());
+    }
+
+    let active_cleanup = Arc::clone(&active_set);
+    std::thread::spawn(move || {
+        let _ = unreal::compile_editor_cpp_blocking(
+            &app,
+            Path::new(&engine_dir),
+            Path::new(&uproject_path),
+            &profile_id,
+            &project_name,
+            &target_name,
+            open_after_compile,
+        );
+        let mut guard = active_cleanup
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.remove(&profile_id);
+    });
+
+    Ok(true)
 }
 
 #[tauri::command]
@@ -784,6 +888,7 @@ pub fn run() {
         environment: EnvironmentCatalog::new(data_dir.clone()),
         data_dir,
         active_run: Mutex::new(None),
+        active_cpp_compiles: Arc::new(Mutex::new(HashSet::new())),
         allow_exit: std::sync::atomic::AtomicBool::new(false),
         tray_snapshot: Mutex::new(None),
         active_prompt: Mutex::new(None),
@@ -831,6 +936,7 @@ pub fn run() {
             test_webhook,
             discover_engines,
             discover_ides,
+            discover_unreal_projects,
             rescan_environment,
             inspect_project,
             inspect_hub_project_quick,
@@ -860,6 +966,7 @@ pub fn run() {
             preview_unreal_command,
             preview_steam_vdf,
             open_in_unreal_editor,
+            compile_project_cpp,
             open_in_ide,
             open_folder_in_explorer,
             open_git_bash,

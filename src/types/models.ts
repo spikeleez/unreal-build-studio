@@ -43,6 +43,28 @@ export type NotificationMode =
   | "off";
 export type NotificationSoundPreset = "chime" | "pulse" | "bell" | "synth";
 
+export interface DiscoveredUnrealProject {
+  uprojectPath: string;
+  projectDir: string;
+  projectName: string;
+  displayName: string;
+  engineAssociation: string;
+  hasCppSource: boolean;
+  matchedEngineId: string | null;
+  hasRepoConfig: boolean;
+}
+
+export interface CppCompileProgressEvent {
+  profileId: string;
+  projectName: string;
+  phase: string;
+  percent: number;
+  message: string;
+  done: boolean;
+  ok: boolean;
+  error: string | null;
+}
+
 export interface EngineInstallation {
   id: string;
   name: string;
@@ -733,10 +755,13 @@ export type TextSize = "small" | "default" | "large" | "extra_large";
 
 export type MotionLevel = "system" | "off" | "subtle" | "standard" | "expressive";
 
+export type LayoutDensity = "compact" | "elegant" | "spacious";
+
 export interface AppearanceSettings {
   uiScalePercent: number;
   textSize: TextSize;
   motionLevel: MotionLevel;
+  layoutDensity?: LayoutDensity;
 }
 
 export interface GlobalSettings {
@@ -782,6 +807,8 @@ export interface GlobalSettings {
   mcp?: McpSettings;
   outputChannels?: string[];
   storageTargets?: StorageTarget[];
+  autoCompileCppOnEditorLaunch?: boolean;
+  hasCompletedAutoDiscovery?: boolean;
 }
 
 export interface McpSettings {
