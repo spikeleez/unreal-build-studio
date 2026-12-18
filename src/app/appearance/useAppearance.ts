@@ -6,9 +6,12 @@ import type { AppearanceSettings } from "../../types/models";
 import type { SettingsState } from "../hooks/useSettingsState";
 import { applyWebviewZoom } from "../services/uiZoom";
 import {
+  DEFAULT_FONT_FAMILY,
   DEFAULT_UI_SCALE_PERCENT,
+  FONT_FAMILY_CSS_VARIABLE,
   TEXT_SCALE_CSS_VARIABLE,
   TEXT_SIZE_SCALE,
+  buildFontFamilyStack,
   clampUiScalePercent,
   normalizeAppearance,
   resolveMotionLevel,
@@ -55,6 +58,20 @@ export function useAppearance(
       String(TEXT_SIZE_SCALE[appearance.textSize])
     );
   }, [appearance.textSize]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute(
+      "data-density",
+      appearance.layoutDensity ?? "compact"
+    );
+  }, [appearance.layoutDensity]);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty(
+      FONT_FAMILY_CSS_VARIABLE,
+      buildFontFamilyStack(appearance.fontFamily ?? DEFAULT_FONT_FAMILY)
+    );
+  }, [appearance.fontFamily]);
 
   useEffect(
     () => () => {

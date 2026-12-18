@@ -43,6 +43,28 @@ export type NotificationMode =
   | "off";
 export type NotificationSoundPreset = "chime" | "pulse" | "bell" | "synth";
 
+export interface DiscoveredUnrealProject {
+  uprojectPath: string;
+  projectDir: string;
+  projectName: string;
+  displayName: string;
+  engineAssociation: string;
+  hasCppSource: boolean;
+  matchedEngineId: string | null;
+  hasRepoConfig: boolean;
+}
+
+export interface CppCompileProgressEvent {
+  profileId: string;
+  projectName: string;
+  phase: string;
+  percent: number;
+  message: string;
+  done: boolean;
+  ok: boolean;
+  error: string | null;
+}
+
 export interface EngineInstallation {
   id: string;
   name: string;
@@ -350,6 +372,30 @@ export interface BuildLogSummary {
   warnings: LogIssue[];
 }
 
+export type SmartIncrementMode =
+  | "build_only"
+  | "auto_patch"
+  | "auto_minor"
+  | "auto_major"
+  | "manual";
+
+export interface VersionLedger {
+  lastBuildNumber: number;
+  lastVersion: string;
+  lastMajor: number;
+  lastMinor: number;
+  lastPatch: number;
+  lastBuildStatus?: BuildStatus | null;
+  lastCommitSha: string;
+  lastAuthor: string;
+  lastBuildAtIso: string;
+  lastPlatform: string;
+  lastConfiguration: string;
+  lastSteamBuildId?: string | null;
+  nextSuggestedBuildNumber: number;
+  nextSuggestedVersion: string;
+}
+
 export interface VersionConfig {
   major: number;
   minor: number;
@@ -361,6 +407,9 @@ export interface VersionConfig {
   versionTemplate: string;
   steamDescTemplate: string;
   releaseNotes?: string;
+  smartIncrementMode?: SmartIncrementMode;
+  skipFailedBuilds?: boolean;
+  versionLedger?: VersionLedger | null;
 }
 
 export interface UnrealBuildConfig {
@@ -706,10 +755,14 @@ export type TextSize = "small" | "default" | "large" | "extra_large";
 
 export type MotionLevel = "system" | "off" | "subtle" | "standard" | "expressive";
 
+export type LayoutDensity = "compact" | "elegant" | "spacious";
+
 export interface AppearanceSettings {
   uiScalePercent: number;
   textSize: TextSize;
   motionLevel: MotionLevel;
+  layoutDensity?: LayoutDensity;
+  fontFamily?: string;
 }
 
 export interface GlobalSettings {
@@ -755,6 +808,8 @@ export interface GlobalSettings {
   mcp?: McpSettings;
   outputChannels?: string[];
   storageTargets?: StorageTarget[];
+  autoCompileCppOnEditorLaunch?: boolean;
+  hasCompletedAutoDiscovery?: boolean;
 }
 
 export interface McpSettings {

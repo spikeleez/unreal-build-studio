@@ -21,19 +21,20 @@ export interface AccentMeta {
   label: string;
   labelEn: string;
   hex: string;
+  hexMid: string;
   hexEnd: string;
   darkTextOnAccent: boolean;
 }
 
 export const PROFILE_ACCENTS: AccentMeta[] = [
-  { id: "mint", label: "Esmeralda", labelEn: "Emerald", hex: "#10b981", hexEnd: "#059669", darkTextOnAccent: true },
-  { id: "blue", label: "Azul Safira", labelEn: "Sapphire", hex: "#2563eb", hexEnd: "#3b82f6", darkTextOnAccent: false },
-  { id: "purple", label: "Violeta", labelEn: "Violet", hex: "#8b5cf6", hexEnd: "#7c3aed", darkTextOnAccent: false },
-  { id: "pink", label: "Magenta", labelEn: "Magenta", hex: "#ec4899", hexEnd: "#db2777", darkTextOnAccent: false },
-  { id: "ruby", label: "Rubi", labelEn: "Ruby", hex: "#ef4444", hexEnd: "#dc2626", darkTextOnAccent: false },
-  { id: "orange", label: "Laranja", labelEn: "Orange", hex: "#f97316", hexEnd: "#ea580c", darkTextOnAccent: false },
-  { id: "yellow", label: "Dourado", labelEn: "Gold", hex: "#eab308", hexEnd: "#ca8a04", darkTextOnAccent: true },
-  { id: "titanium", label: "Titânio", labelEn: "Titanium", hex: "#94a3b8", hexEnd: "#64748b", darkTextOnAccent: true },
+  { id: "mint", label: "Esmeralda Aurora", labelEn: "Aurora Emerald", hex: "#10b981", hexMid: "#14b8a6", hexEnd: "#38bdf8", darkTextOnAccent: true },
+  { id: "blue", label: "Oceano Safira", labelEn: "Sapphire Ocean", hex: "#06b6d4", hexMid: "#3b82f6", hexEnd: "#6366f1", darkTextOnAccent: false },
+  { id: "purple", label: "Violeta Cósmico", labelEn: "Cosmic Violet", hex: "#8b5cf6", hexMid: "#c026d3", hexEnd: "#f472b6", darkTextOnAccent: false },
+  { id: "pink", label: "Espectro Neon", labelEn: "Neon Spectrum", hex: "#ec4899", hexMid: "#f43f5e", hexEnd: "#fb923c", darkTextOnAccent: false },
+  { id: "orange", label: "Âmbar Solar", labelEn: "Solar Amber", hex: "#f97316", hexMid: "#fb923c", hexEnd: "#facc15", darkTextOnAccent: true },
+  { id: "yellow", label: "Ouro Estelar", labelEn: "Stellar Gold", hex: "#eab308", hexMid: "#f59e0b", hexEnd: "#fde047", darkTextOnAccent: true },
+  { id: "ruby", label: "Rubi Carmim", labelEn: "Crimson Ruby", hex: "#ef4444", hexMid: "#e11d48", hexEnd: "#fb7185", darkTextOnAccent: false },
+  { id: "titanium", label: "Titânio Prisma", labelEn: "Prism Titanium", hex: "#94a3b8", hexMid: "#cbd5e1", hexEnd: "#38bdf8", darkTextOnAccent: true },
 ];
 
 export function getAccentMeta(id?: ProfileAccentColor): AccentMeta {

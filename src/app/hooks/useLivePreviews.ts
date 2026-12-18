@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/tauri";
 import type { ScreenId } from "../../components/ForgeUI";
+import type { ProjectOverlayTab } from "./useProjectOverlay";
 import type {
   BuildProfile,
   GitHubRepoSummary,
@@ -40,7 +41,8 @@ export function useLivePreviews(
   inspection: ProjectInspection | null,
   gitStatus: GitRepoStatus | null,
   ghSummary: GitHubRepoSummary | null,
-  screen: ScreenId
+  screen: ScreenId,
+  overlayTab: ProjectOverlayTab | null = null
 ): LivePreviews {
   const [previewRootDir, setPreviewRootDir] = useState("");
   const [previewGroupDir, setPreviewGroupDir] = useState<string | null>(null);
@@ -66,7 +68,7 @@ export function useLivePreviews(
         })
         .catch(() => {});
 
-      if (UNREAL_PREVIEW_SCREENS.has(screen)) {
+      if (UNREAL_PREVIEW_SCREENS.has(screen) || overlayTab === "build") {
         api
           .previewUnrealCommand(
             activeProfile,
@@ -79,7 +81,7 @@ export function useLivePreviews(
           .catch(() => {});
       }
 
-      if (STEAM_PREVIEW_SCREENS.has(screen)) {
+      if (STEAM_PREVIEW_SCREENS.has(screen) || overlayTab === "steam") {
         api
           .previewSteamVdf(activeProfile, projName, branch, shortSha)
           .then(setVdfPreview)
@@ -88,7 +90,7 @@ export function useLivePreviews(
     }, PREVIEW_DEBOUNCE_MS);
 
     return () => clearTimeout(timer);
-  }, [activeProfile, inspection, gitStatus, ghSummary, screen]);
+  }, [activeProfile, inspection, gitStatus, ghSummary, screen, overlayTab]);
 
   return {
     previewRootDir,

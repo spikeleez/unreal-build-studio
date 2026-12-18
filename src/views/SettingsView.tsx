@@ -1,18 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
+  AppWindow,
   Bell,
   BellOff,
+  Bot,
+  Cpu,
+  Download,
+  KeyRound,
+  LayoutGrid,
   MessageSquare,
+  Palette,
   Play,
   SearchX,
+  SlidersHorizontal,
   Sparkles,
   Volume2,
 } from "lucide-react";
 import {
   ActiveIndicator,
   ElasticScrollArea,
-  scrollChildIntoContainer,
 } from "../components/MotionPrimitives";
 import type {
   AppLanguage,
@@ -74,6 +81,8 @@ type CategoryId =
   | "mcp"
   | "updates";
 
+type RailCategoryId = "all" | CategoryId;
+
 function normalizeText(raw: string): string {
   return raw
     .toLowerCase()
@@ -126,6 +135,10 @@ export const SettingsView: React.FC<{
 }) => {
   const { lang, t } = useI18n();
   const [searchQuery, setSearchQuery] = useState("");
+  const [activeCategory, setActiveCategory] = useState<RailCategoryId>(() => {
+    if (!requestedTab) return "appearance";
+    return requestedTab === "security" ? "integrations" : requestedTab;
+  });
   const [patInput, setPatInput] = useState("");
   const [customIdeName, setCustomIdeName] = useState("");
   const [customIdeExe, setCustomIdeExe] = useState("");
@@ -152,10 +165,10 @@ export const SettingsView: React.FC<{
     const mapped: CategoryId =
       requestedTab === "security" ? "integrations" : requestedTab;
     setSearchQuery("");
-    const timer = window.setTimeout(() => {
-      scrollChildIntoContainer(scrollAreaRef.current, sectionRefs.current[mapped]);
-    }, 60);
-    return () => window.clearTimeout(timer);
+    setActiveCategory(mapped);
+    if (scrollAreaRef.current) {
+      scrollAreaRef.current.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }, [requestedTab]);
 
   const patchSettings = (partial: Partial<GlobalSettings>) => {
@@ -337,6 +350,9 @@ export const SettingsView: React.FC<{
       prefsLangLogs: check(
         "idioma portugues english linguagem logs console rolagem automatica compacto limite historico language scroll history"
       ),
+      appearanceDensity: check(
+        "aparencia cores paleta tema light dark black espacamento densidade compacto elegante espacoso particulas fundo fonte font inter tipografia brilho topo appearance colors palette theme spacing density compact elegant spacious particles font typography glow"
+      ),
       appearanceScale: check(
         "aparencia escala zoom interface tamanho fonte texto letra aumentar diminuir ctrl acessibilidade appearance scale font text size accessibility"
       ),
@@ -354,6 +370,9 @@ export const SettingsView: React.FC<{
       ),
       trayStartup: check(
         "inicializacao iniciar windows segundo plano bandeja atalhos startup launch background"
+      ),
+      envCppAuto: check(
+        "compilar c++ cpp automatico unreal editor build.bat ubt modulos binarios compile auto"
       ),
       envEngines: check(
         "ambiente unreal engine instalacoes detectar manual versao launcher registro engines scan"
@@ -382,23 +401,110 @@ export const SettingsView: React.FC<{
     };
   }, [normalizedQuery]);
 
-  const categoryVisibility = {
+  const rawCategoryVisibility: Record<CategoryId, boolean> = {
     prefs: cardMatches.prefsSidebar || cardMatches.prefsLangLogs,
     appearance:
       Boolean(appearanceControls) &&
-      (cardMatches.appearanceScale || cardMatches.appearanceMotion),
+      (cardMatches.appearanceDensity ||
+        cardMatches.appearanceScale ||
+        cardMatches.appearanceMotion),
     notifications: cardMatches.notifMode || cardMatches.notifSoundTriggers,
     tray: cardMatches.trayClose || cardMatches.trayStartup,
-    env: cardMatches.envEngines || cardMatches.envIdes,
+    env: cardMatches.envCppAuto || cardMatches.envEngines || cardMatches.envIdes,
     integrations: cardMatches.integPaths || cardMatches.integSecurity,
     mcp: cardMatches.mcpServer || cardMatches.mcpClients,
     updates: cardMatches.updatesAuto || cardMatches.updatesDiagnostics,
   };
 
-  const matchedCardsCount = Object.values(cardMatches).filter(Boolean).length;
-  const categoryCount = Object.keys(categoryVisibility).length - (appearanceControls ? 0 : 1);
+  const showCategory = (id: CategoryId): boolean => {
+    if (!rawCategoryVisibility[id]) return false;
+    if (normalizedQuery) return true;
+    return activeCategory === "all" || activeCategory === id;
+  };
+
+  const categoryVisibility = {
+    prefs: showCategory("prefs"),
+    appearance: showCategory("appearance"),
+    notifications: showCategory("notifications"),
+    tray: showCategory("tray"),
+    env: showCategory("env"),
+    integrations: showCategory("integrations"),
+    mcp: showCategory("mcp"),
+    updates: showCategory("updates"),
+  };
+
   const matchedCategoriesCount =
-    Object.values(categoryVisibility).filter(Boolean).length;
+    Object.values(rawCategoryVisibility).filter(Boolean).length;
+
+  const railItems: {
+    id: RailCategoryId;
+    title: string;
+    subtitle: string;
+    icon: React.FC<{ className?: string }>;
+  }[] = [
+    {
+      id: "all",
+      title: t("Visão Geral", "Overview"),
+      subtitle: t("Todas as opções", "All settings"),
+      icon: LayoutGrid,
+    },
+    {
+      id: "appearance",
+      title: t("Aparência & Cores", "Appearance & Colors"),
+      subtitle: t("Tema, paleta e densidade", "Theme, palette & density"),
+      icon: Palette,
+    },
+    {
+      id: "prefs",
+      title: t("Geral & Interface", "General & Interface"),
+      subtitle: t("Idioma, barra lateral e logs", "Language, sidebar & logs"),
+      icon: SlidersHorizontal,
+    },
+    {
+      id: "env",
+      title: t("Ambiente & C++", "Environment & C++"),
+      subtitle: t("Unreal, C++ auto e IDEs", "Unreal, auto C++ & IDEs"),
+      icon: Cpu,
+    },
+    {
+      id: "integrations",
+      title: t("Integrações & Cofre", "Integrations & Vault"),
+      subtitle: t("Steam SDK, GitHub e pastas", "Steam SDK, GitHub & paths"),
+      icon: KeyRound,
+    },
+    {
+      id: "notifications",
+      title: t("Notificações & Som", "Notifications & Sound"),
+      subtitle: t("Alertas, volume e timbre", "Alerts, volume & sound"),
+      icon: Bell,
+    },
+    {
+      id: "tray",
+      title: t("Bandeja & Janela", "Tray & Window"),
+      subtitle: t("Fechar e inicialização", "Close & startup"),
+      icon: AppWindow,
+    },
+    {
+      id: "mcp",
+      title: t("MCP & IA", "MCP & AI"),
+      subtitle: t("Servidor e assistentes", "Local server & agents"),
+      icon: Bot,
+    },
+    {
+      id: "updates",
+      title: t("Atualizações", "Updates"),
+      subtitle: t("Versão e novidades", "Version & release notes"),
+      icon: Download,
+    },
+  ];
+
+  const handleSelectRailCategory = (id: RailCategoryId) => {
+    setActiveCategory(id);
+    if (searchQuery.trim()) setSearchQuery("");
+    if (scrollAreaRef.current) {
+      scrollAreaRef.current.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
 
   const currentRepoUrl =
     updaterSnapshot?.repoUrl ||
@@ -418,65 +524,79 @@ export const SettingsView: React.FC<{
         )}`}
       />
 
-      {/* Search Bar Strip */}
-      <div className="px-[40px] pb-[18px] shrink-0 flex flex-col gap-[10px]">
-        <div className="flex items-center gap-[12px]">
+      {/* Split Settings Layout: Left Sticky Vertical Rail + Right Category Content */}
+      <div className="flex-1 min-h-0 flex gap-[20px] px-[var(--density-page-px)] pb-[20px] overflow-hidden">
+        {/* Left Navigation Rail */}
+        <aside className="w-[248px] shrink-0 hidden md:flex flex-col rounded-[16px] border border-[var(--divider)] bg-[var(--fill-secondary)] p-[12px] gap-[10px] self-stretch overflow-hidden">
           <ForgeSearchField
             value={searchQuery}
             onChange={setSearchQuery}
-            placeholder={t(
-              "Buscar configuração (ex: som, barra lateral, Steam SDK, bandeja, atualização)…",
-              "Search settings (e.g. sound, sidebar, Steam SDK, tray, updates)…"
-            )}
-            className="flex-1"
+            placeholder={t("Filtrar opções…", "Filter options…")}
+            className="h-[36px] px-[11px]"
           />
-          {searchQuery.trim() && (
-            <ForgeButton
-              variant="secondary"
-              onClick={() => setSearchQuery("")}
-            >
-              {t("Limpar busca", "Clear search")}
-            </ForgeButton>
-          )}
-        </div>
 
-        <div className="flex items-center justify-between gap-[12px] text-[12px] leading-[15px] text-[var(--label-secondary)]">
-          <span>
-            {normalizedQuery
-              ? t(
-                  `${matchedCardsCount} ${
-                    matchedCardsCount === 1 ? "bloco encontrado" : "blocos encontrados"
-                  } em ${matchedCategoriesCount} ${
-                    matchedCategoriesCount === 1 ? "categoria" : "categorias"
-                  }`,
-                  `${matchedCardsCount} ${
-                    matchedCardsCount === 1 ? "section match" : "section matches"
-                  } across ${matchedCategoriesCount} ${
-                    matchedCategoriesCount === 1 ? "category" : "categories"
-                  }`
-                )
-              : t(
-                  `${categoryCount} categorias disponíveis · alterações rápidas são aplicadas imediatamente`,
-                  `${categoryCount} categories available · quick toggles apply immediately`
-                )}
-          </span>
-          {!normalizedQuery && (
-            <span className="hidden xl:inline text-[var(--label-secondary)]">
-              {t(
-                "Dica: o tema Claro / Cinza / Escuro fica sempre acessível na barra lateral.",
-                "Tip: Light / Gray / Dark theme stays accessible right in the sidebar."
-              )}
-            </span>
-          )}
-        </div>
-      </div>
+          <nav className="flex-1 min-h-0 overflow-y-auto flex flex-col gap-[3px] pr-[2px]">
+            {railItems.map((item) => {
+              if (item.id === "appearance" && !appearanceControls) return null;
+              const IconComp = item.icon;
+              const active = !normalizedQuery && activeCategory === item.id;
+              const matchesSearch =
+                item.id === "all" ? true : rawCategoryVisibility[item.id];
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelectRailCategory(item.id)}
+                  className={`relative w-full rounded-[11px] px-[10px] py-[9px] flex items-center gap-[10px] text-left cursor-pointer transition-colors ${
+                    active
+                      ? ""
+                      : matchesSearch
+                      ? "hover:bg-[var(--fill-hover)]/70"
+                      : "opacity-45 hover:opacity-75"
+                  }`}
+                >
+                  {active && (
+                    <ActiveIndicator
+                      layoutId="settings-rail-pill"
+                      className="absolute inset-0 rounded-[11px] forge-tab-active"
+                    />
+                  )}
+                  <span
+                    className={`relative z-10 h-[30px] w-[30px] rounded-[8px] flex items-center justify-center shrink-0 transition-colors ${
+                      active
+                        ? "bg-[var(--profile-tint)] text-[var(--profile-ink)]"
+                        : "bg-[var(--fill-primary)] text-[var(--label-secondary)]"
+                    }`}
+                  >
+                    <IconComp className="w-[15px] h-[15px]" />
+                  </span>
+                  <div className="relative z-10 flex flex-col min-w-0">
+                    <span
+                      className={`text-[12.5px] leading-[16px] truncate ${
+                        active
+                          ? "font-semibold text-[var(--profile-ink)]"
+                          : "font-medium text-[var(--label-primary)]"
+                      }`}
+                    >
+                      {item.title}
+                    </span>
+                    <span className="text-[10.5px] leading-[14px] text-[var(--label-secondary)] truncate">
+                      {item.subtitle}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
 
-      <ElasticScrollArea
-        ref={scrollAreaRef}
-        wrapperClassName="flex-1 min-h-0"
-        className="px-[40px] pb-[32px]"
-        contentClassName="flex flex-col gap-[32px]"
-      >
+        {/* Right Scrollable Category Content */}
+        <ElasticScrollArea
+          ref={scrollAreaRef}
+          wrapperClassName="flex-1 min-h-0 min-w-0"
+          className="pr-[4px] pb-[16px]"
+          contentClassName="flex flex-col gap-[var(--density-section-gap)]"
+        >
         {/* Empty Search State */}
         {matchedCategoriesCount === 0 && (
           <ForgeCard className="py-[48px] flex flex-col items-center justify-center text-center gap-[14px]">
@@ -672,6 +792,7 @@ export const SettingsView: React.FC<{
             </div>
             <AppearanceSettingsSection
               controls={appearanceControls}
+              showDensityCard={cardMatches.appearanceDensity}
               showScaleCard={cardMatches.appearanceScale}
               showMotionCard={cardMatches.appearanceMotion}
             />
@@ -1131,15 +1252,40 @@ export const SettingsView: React.FC<{
           >
             <div className="border-b border-[var(--divider)] pb-[10px]">
               <h2 className="text-[17px] leading-[22px] font-bold text-[var(--label-primary)] m-0">
-                {t("Ambiente Unreal e IDEs", "Unreal environment & IDEs")}
+                {t("Ambiente Unreal, C++ e IDEs", "Unreal environment, C++ & IDEs")}
               </h2>
               <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0 mt-[2px]">
                 {t(
-                  "Instalações da Unreal Engine e editores de código disponíveis nesta estação.",
-                  "Unreal Engine installations and code editors detected on this workstation."
+                  "Compilação automática de módulos C++, instalações da Unreal Engine e editores de código nesta estação.",
+                  "Automatic C++ module compilation, Unreal Engine installations, and code editors on this workstation."
                 )}
               </p>
             </div>
+
+            {cardMatches.envCppAuto && (
+              <ForgeCard className="flex items-center justify-between gap-[16px]">
+                <div className="flex flex-col gap-[4px] min-w-0">
+                  <h3 className="text-[15px] leading-[20px] font-semibold text-[var(--label-primary)] m-0">
+                    {t(
+                      "Compilar C++ automaticamente ao abrir no Unreal Editor",
+                      "Auto-compile C++ when launching Unreal Editor"
+                    )}
+                  </h3>
+                  <p className="text-[12px] leading-[17px] text-[var(--label-secondary)] m-0">
+                    {t(
+                      "Ideal para quem não usa Visual Studio ou Rider: ao clicar no ícone da Unreal no Hub, verifica se há alterações em Source/ mais recentes que os binários do Editor e compila via Build.bat automaticamente mostrando o progresso no card.",
+                      "Ideal for teammates without Visual Studio or Rider: clicking the Unreal icon on the Hub checks for Source/ changes newer than Editor binaries and compiles via Build.bat automatically with inline card progress."
+                    )}
+                  </p>
+                </div>
+                <ForgeSwitch
+                  checked={settings.autoCompileCppOnEditorLaunch !== false}
+                  onChange={(v) =>
+                    patchAndPersist({ autoCompileCppOnEditorLaunch: v })
+                  }
+                />
+              </ForgeCard>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
               {cardMatches.envEngines && (
@@ -1390,25 +1536,16 @@ export const SettingsView: React.FC<{
                     />
                   </ForgeFieldLabel>
 
-                  <div className="flex flex-wrap items-center gap-[10px] pt-[2px]">
-                    {globalSecretsStatus.hasGithubPat && (
+                  {globalSecretsStatus.hasGithubPat && (
+                    <div className="flex flex-wrap items-center gap-[10px] pt-[2px]">
                       <ForgeButton
                         size="sm"
                         onClick={() => onSaveGithubPat("")}
                       >
                         {t("Remover token GitHub", "Remove GitHub token")}
                       </ForgeButton>
-                    )}
-                    <ForgeButton
-                      size="sm"
-                      onClick={() => onNavigate("steam")}
-                    >
-                      {t(
-                        "Credenciais Steam do perfil ativo →",
-                        "Active profile Steam credentials →"
-                      )}
-                    </ForgeButton>
-                  </div>
+                    </div>
+                  )}
                 </ForgeCard>
               )}
             </div>
@@ -1782,6 +1919,7 @@ export const SettingsView: React.FC<{
             );
           })()}
       </ElasticScrollArea>
+      </div>
 
       <ForgeFooterBar
         leftMeta={`${profile.name.toUpperCase()}     ·     ${t(

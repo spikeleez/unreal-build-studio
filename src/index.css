@@ -1,25 +1,36 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "SF Pro", "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+  --font-sans: var(--ui-font-family, "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif);
+  --font-mono: var(--ui-font-family, "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif);
+}
+
+:root {
+  --ui-font-family: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-code-terminal: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
 }
 
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
   --window-background: #1e1e1e;
-  --fill-tertiary: rgba(255, 255, 255, 0.05);
+  --fill-tertiary: rgba(255, 255, 255, 0.045);
+  --fill-secondary: rgba(255, 255, 255, 0.06);
   --fill-primary: rgba(255, 255, 255, 0.085);
   --fill-hover: rgba(255, 255, 255, 0.13);
   --surface-control: rgba(255, 255, 255, 0.08);
   --surface-control-hover: rgba(255, 255, 255, 0.13);
   --surface-input: rgba(255, 255, 255, 0.065);
   --surface-code: #141518;
-  --label-primary: rgba(255, 255, 255, 0.88);
-  --label-secondary: rgba(255, 255, 255, 0.56);
+  --modal-surface: #18191e;
+  --modal-panel: #202229;
+  --label-primary: rgba(255, 255, 255, 0.90);
+  --label-secondary: rgba(255, 255, 255, 0.58);
+  --label-tertiary: rgba(255, 255, 255, 0.38);
   --divider: rgba(255, 255, 255, 0.10);
+  --divider-strong: rgba(255, 255, 255, 0.16);
   --border-control: rgba(255, 255, 255, 0.12);
+  --shadow-card: 0 8px 24px rgba(0, 0, 0, 0.22);
   --segmented-bg: rgba(255, 255, 255, 0.06);
   --segmented-active-bg: rgba(255, 255, 255, 0.13);
   --glass-bg: rgba(32, 33, 37, 0.92);
@@ -51,17 +62,23 @@
 [data-theme="onyx"] {
   color-scheme: dark;
   --window-background: #050507;
-  --fill-tertiary: rgba(255, 255, 255, 0.03);
-  --fill-primary: rgba(255, 255, 255, 0.055);
-  --fill-hover: rgba(255, 255, 255, 0.095);
-  --surface-control: rgba(255, 255, 255, 0.06);
-  --surface-control-hover: rgba(255, 255, 255, 0.105);
-  --surface-input: rgba(255, 255, 255, 0.045);
+  --fill-tertiary: #08090c;
+  --fill-secondary: #0c0d11;
+  --fill-primary: #111319;
+  --fill-hover: #171a22;
+  --surface-control: #171a22;
+  --surface-control-hover: #1e222d;
+  --surface-input: #14171f;
   --surface-code: #08090c;
-  --label-primary: rgba(255, 255, 255, 0.91);
-  --label-secondary: rgba(255, 255, 255, 0.55);
+  --modal-surface: #0b0c11;
+  --modal-panel: #101218;
+  --label-primary: #f2f4f8;
+  --label-secondary: #9199a9;
+  --label-tertiary: #5d6575;
   --divider: rgba(255, 255, 255, 0.09);
+  --divider-strong: rgba(255, 255, 255, 0.15);
   --border-control: rgba(255, 255, 255, 0.115);
+  --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.55);
   --segmented-bg: rgba(255, 255, 255, 0.05);
   --segmented-active-bg: rgba(255, 255, 255, 0.125);
   --glass-bg: rgba(12, 12, 16, 0.94);
@@ -94,16 +111,22 @@
   color-scheme: light;
   --window-background: #ffffff;
   --fill-tertiary: rgba(15, 23, 42, 0.038);
+  --fill-secondary: #f8fafc;
   --fill-primary: rgba(15, 23, 42, 0.048);
   --fill-hover: rgba(15, 23, 42, 0.078);
   --surface-control: #ffffff;
   --surface-control-hover: #f4f6f9;
   --surface-input: #ffffff;
   --surface-code: #f5f7fa;
+  --modal-surface: #ffffff;
+  --modal-panel: #f8fafc;
   --label-primary: rgba(15, 20, 28, 0.88);
   --label-secondary: #5f6470;
+  --label-tertiary: #8c92a0;
   --divider: rgba(15, 23, 42, 0.095);
+  --divider-strong: rgba(15, 23, 42, 0.16);
   --border-control: rgba(15, 23, 42, 0.12);
+  --shadow-card: 0 4px 16px rgba(15, 23, 42, 0.06);
   --segmented-bg: rgba(15, 23, 42, 0.06);
   --segmented-active-bg: #ffffff;
   --glass-bg: rgba(252, 253, 255, 0.94);
@@ -132,59 +155,97 @@
   --switch-knob: #ffffff;
 }
 
-/* 8 Distinct Spectrum Accents (Zero overlapping Cyan/Teal clusters) */
+/* Layout Density presets: Compact (default), Elegant, Spacious */
+:root,
+[data-density="compact"] {
+  --density-card-pad: 14px;
+  --density-card-px: 14px;
+  --density-card-py: 10px;
+  --density-gap: 9px;
+  --density-section-gap: 12px;
+  --density-control-h: 32px;
+  --density-control-sm-h: 28px;
+  --density-control-px: 11px;
+  --density-control-sm-px: 10px;
+  --density-page-px: 22px;
+  --density-header-h: 56px;
+  --density-footer-h: 56px;
+}
+
+[data-density="elegant"] {
+  --density-card-pad: 22px;
+  --density-card-px: 20px;
+  --density-card-py: 16px;
+  --density-gap: 14px;
+  --density-section-gap: 20px;
+  --density-control-h: 38px;
+  --density-control-sm-h: 32px;
+  --density-control-px: 15px;
+  --density-control-sm-px: 12px;
+  --density-page-px: 34px;
+  --density-header-h: 72px;
+  --density-footer-h: 68px;
+}
+
+[data-density="spacious"] {
+  --density-card-pad: 28px;
+  --density-card-px: 26px;
+  --density-card-py: 20px;
+  --density-gap: 18px;
+  --density-section-gap: 28px;
+  --density-control-h: 44px;
+  --density-control-sm-h: 36px;
+  --density-control-px: 18px;
+  --density-control-sm-px: 15px;
+  --density-page-px: 46px;
+  --density-header-h: 84px;
+  --density-footer-h: 80px;
+}
+
+/* 8 Expressive Multi-Tone Studio Palettes */
 :root,
 [data-accent="mint"] {
   --profile-accent: #10b981;
-  --profile-accent-end: #059669;
+  --profile-accent-mid: #14b8a6;
+  --profile-accent-end: #38bdf8;
   --profile-ink: #34d399;
-  --profile-tint: rgba(16, 185, 129, 0.14);
-  --profile-on-accent: #071912;
+  --profile-tint: rgba(16, 185, 129, 0.16);
+  --profile-on-accent: #041b13;
 }
 [data-theme="light"][data-accent="mint"] {
   --profile-ink: #047857;
 }
 
 [data-accent="blue"] {
-  --profile-accent: #2563eb;
-  --profile-accent-end: #3b82f6;
+  --profile-accent: #06b6d4;
+  --profile-accent-mid: #3b82f6;
+  --profile-accent-end: #6366f1;
   --profile-ink: #60a5fa;
-  --profile-tint: rgba(37, 99, 235, 0.14);
+  --profile-tint: rgba(59, 130, 246, 0.16);
   --profile-on-accent: #ffffff;
 }
 [data-theme="light"][data-accent="blue"] {
   --profile-ink: #1d4ed8;
 }
 
-[data-accent="titanium"],
-[data-accent="indigo"] {
-  --profile-accent: #94a3b8;
-  --profile-accent-end: #64748b;
-  --profile-ink: #cbd5e1;
-  --profile-tint: rgba(148, 163, 184, 0.14);
-  --profile-on-accent: #0f172a;
-}
-[data-theme="light"][data-accent="titanium"],
-[data-theme="light"][data-accent="indigo"] {
-  --profile-ink: #475569;
-}
-
 [data-accent="purple"] {
   --profile-accent: #8b5cf6;
-  --profile-accent-end: #7c3aed;
-  --profile-ink: #a78bfa;
-  --profile-tint: rgba(139, 92, 246, 0.14);
+  --profile-accent-mid: #c026d3;
+  --profile-accent-end: #f472b6;
+  --profile-ink: #c084fc;
+  --profile-tint: rgba(168, 85, 247, 0.16);
   --profile-on-accent: #ffffff;
 }
 [data-theme="light"][data-accent="purple"] {
-  --profile-ink: #6d28d9;
+  --profile-ink: #7e22ce;
 }
 
 [data-accent="pink"] {
   --profile-accent: #ec4899;
-  --profile-accent-end: #db2777;
+  --profile-accent-mid: #f43f5e;
+  --profile-accent-end: #fb923c;
   --profile-ink: #f472b6;
-  --profile-tint: rgba(236, 72, 153, 0.14);
+  --profile-tint: rgba(236, 72, 153, 0.16);
   --profile-on-accent: #ffffff;
 }
 [data-theme="light"][data-accent="pink"] {
@@ -193,10 +254,11 @@
 
 [data-accent="orange"] {
   --profile-accent: #f97316;
-  --profile-accent-end: #ea580c;
+  --profile-accent-mid: #fb923c;
+  --profile-accent-end: #facc15;
   --profile-ink: #fb923c;
-  --profile-tint: rgba(249, 115, 22, 0.14);
-  --profile-on-accent: #ffffff;
+  --profile-tint: rgba(249, 115, 22, 0.16);
+  --profile-on-accent: #180d03;
 }
 [data-theme="light"][data-accent="orange"] {
   --profile-ink: #c2410c;
@@ -204,10 +266,11 @@
 
 [data-accent="yellow"] {
   --profile-accent: #eab308;
-  --profile-accent-end: #ca8a04;
-  --profile-ink: #facc15;
-  --profile-tint: rgba(234, 179, 8, 0.14);
-  --profile-on-accent: #101317;
+  --profile-accent-mid: #f59e0b;
+  --profile-accent-end: #fde047;
+  --profile-ink: #fde047;
+  --profile-tint: rgba(234, 179, 8, 0.16);
+  --profile-on-accent: #171203;
 }
 [data-theme="light"][data-accent="yellow"] {
   --profile-ink: #a16207;
@@ -216,14 +279,29 @@
 [data-accent="ruby"],
 [data-accent="cyan"] {
   --profile-accent: #ef4444;
-  --profile-accent-end: #dc2626;
-  --profile-ink: #f87171;
-  --profile-tint: rgba(239, 68, 68, 0.14);
+  --profile-accent-mid: #e11d48;
+  --profile-accent-end: #fb7185;
+  --profile-ink: #fb7185;
+  --profile-tint: rgba(239, 68, 68, 0.16);
   --profile-on-accent: #ffffff;
 }
 [data-theme="light"][data-accent="ruby"],
 [data-theme="light"][data-accent="cyan"] {
-  --profile-ink: #b91c1c;
+  --profile-ink: #be123c;
+}
+
+[data-accent="titanium"],
+[data-accent="indigo"] {
+  --profile-accent: #94a3b8;
+  --profile-accent-mid: #cbd5e1;
+  --profile-accent-end: #38bdf8;
+  --profile-ink: #cbd5e1;
+  --profile-tint: rgba(148, 163, 184, 0.16);
+  --profile-on-accent: #0f172a;
+}
+[data-theme="light"][data-accent="titanium"],
+[data-theme="light"][data-accent="indigo"] {
+  --profile-ink: #475569;
 }
 
 :root,
@@ -258,10 +336,67 @@
   --aura-overlay-opacity: 1;
 }
 
-/* Base Window Surface: pure theme color in idle (zero background tint) */
+/* Base Window Surface */
 .forge-ambient-window {
   background-color: var(--window-background);
   transition: background-color 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Expressive Top-of-Window Accent Halo: active in idle, fades out cleanly while building */
+.forge-top-accent-glow {
+  opacity: 1;
+  background-image:
+    radial-gradient(
+      68% 260px at 32% -10%,
+      color-mix(in srgb, var(--profile-accent) 22%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      56% 240px at 74% -12%,
+      color-mix(in srgb, var(--profile-accent-end) 18%, transparent),
+      transparent 74%
+    ),
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--profile-accent) 55%, transparent) 30%,
+      color-mix(in srgb, var(--profile-accent-mid, var(--profile-accent)) 65%, transparent) 55%,
+      color-mix(in srgb, var(--profile-accent-end) 55%, transparent) 80%,
+      transparent 100%
+    );
+  background-size: 100% 100%, 100% 100%, 100% 1.5px;
+  background-repeat: no-repeat;
+  background-position: top center, top center, top center;
+  transition: opacity 560ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="light"] .forge-top-accent-glow {
+  background-image:
+    radial-gradient(
+      66% 240px at 32% -14%,
+      color-mix(in srgb, var(--profile-accent) 13%, transparent),
+      transparent 72%
+    ),
+    radial-gradient(
+      54% 220px at 74% -14%,
+      color-mix(in srgb, var(--profile-accent-end) 10%, transparent),
+      transparent 74%
+    ),
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--profile-accent) 42%, transparent) 30%,
+      color-mix(in srgb, var(--profile-accent-end) 42%, transparent) 75%,
+      transparent 100%
+    );
+  background-size: 100% 100%, 100% 100%, 100% 1.5px;
+  background-repeat: no-repeat;
+  background-position: top center, top center, top center;
+}
+
+/* Hide top accent glow whenever a build aura is active, and restore it when idle */
+[data-aura]:not([data-aura="idle"]) .forge-top-accent-glow {
+  opacity: 0;
 }
 
 /* Smooth crossfading full-app build-state color aura overlay */
@@ -333,12 +468,13 @@
   background-image: linear-gradient(
     135deg,
     var(--profile-accent) 0%,
+    var(--profile-accent-mid, var(--profile-accent)) 52%,
     var(--profile-accent-end) 100%
   );
   color: var(--profile-on-accent);
   box-shadow:
-    0 6px 18px -6px color-mix(in srgb, var(--profile-accent) 46%, transparent),
-    inset 0 1px 0 rgba(255, 255, 255, 0.24);
+    0 8px 22px -6px color-mix(in srgb, var(--profile-accent) 52%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
 }
 
 .forge-tab-active {
@@ -348,7 +484,9 @@
     color-mix(in srgb, var(--profile-accent-end) var(--tab-grad-b), transparent) 100%
   );
   border: 1px solid color-mix(in srgb, var(--profile-accent) var(--tab-border-alpha), transparent);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 4px 14px -8px color-mix(in srgb, var(--profile-accent) 45%, transparent);
 }
 
 .forge-card-highlighted {
@@ -358,13 +496,14 @@
     color-mix(in srgb, var(--profile-accent-end) var(--card-grad-b), var(--fill-primary)) 65%,
     var(--fill-primary) 100%
   );
-  border-color: color-mix(in srgb, var(--profile-accent) 32%, var(--divider));
+  border-color: color-mix(in srgb, var(--profile-accent) 36%, var(--divider));
 }
 
 .forge-progress-gradient {
   background-image: linear-gradient(
     90deg,
     var(--profile-accent) 0%,
+    var(--profile-accent-mid, var(--profile-accent)) 50%,
     var(--profile-accent-end) 100%
   );
 }
@@ -372,10 +511,10 @@
 .forge-badge-accent {
   background-image: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--profile-accent) 18%, transparent) 0%,
-    color-mix(in srgb, var(--profile-accent-end) 10%, transparent) 100%
+    color-mix(in srgb, var(--profile-accent) 20%, transparent) 0%,
+    color-mix(in srgb, var(--profile-accent-end) 12%, transparent) 100%
   );
-  border: 1px solid color-mix(in srgb, var(--profile-accent) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--profile-accent) 28%, transparent);
   color: var(--profile-ink);
 }
 
@@ -392,9 +531,16 @@ body,
   padding: 0;
   background-color: var(--window-background);
   color: var(--label-primary);
-  font-family: var(--font-sans);
+  font-family: var(--ui-font-family);
   font-size: 13px;
   line-height: 16px;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: var(--ui-font-family);
 }
 
 html[data-window-role],
@@ -437,11 +583,19 @@ html[data-window-role] #root {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(128, 128, 136, 0.45);
+  background: color-mix(in srgb, var(--profile-accent) 55%, rgba(128, 128, 136, 0.45));
 }
 
+.font-mono,
 .font-mono-code {
-  font-family: var(--font-mono);
+  font-family: var(--ui-font-family);
+  font-variant-numeric: tabular-nums;
+}
+
+pre,
+pre code,
+.forge-terminal-mono {
+  font-family: var(--font-code-terminal);
 }
 
 .no-select {

@@ -9,6 +9,7 @@ import type {
   CloudLinkInfo,
   ConfigVariant,
   ConfigVariantFilePreview,
+  DiscoveredUnrealProject,
   DiskVolumeInfo,
   EngineInstallation,
   GitBranchPullResult,
@@ -98,6 +99,9 @@ export const api = {
 
   discoverEngines: () => invoke<EngineInstallation[]>("discover_engines"),
   discoverIdes: () => invoke<IdeInstallation[]>("discover_ides"),
+  discoverUnrealProjects: (extraRoots: string[] = []) =>
+    invoke<DiscoveredUnrealProject[]>("discover_unreal_projects", { extraRoots }),
+  listSystemFonts: () => invoke<string[]>("list_system_fonts"),
   rescanEnvironment: () => invoke<RescanResult>("rescan_environment"),
   inspectProject: (uprojectPath: string) =>
     invoke<ProjectInspection>("inspect_project", { uprojectPath }),
@@ -218,6 +222,20 @@ export const api = {
 
   openInUnrealEditor: (uprojectPath: string, engineIdOverride: string | null) =>
     invoke<void>("open_in_unreal_editor", { uprojectPath, engineIdOverride }),
+  compileProjectCpp: (
+    profileId: string,
+    uprojectPath: string,
+    engineIdOverride: string | null,
+    openAfterCompile = false,
+    onlyIfNeeded = false
+  ) =>
+    invoke<boolean>("compile_project_cpp", {
+      profileId,
+      uprojectPath,
+      engineIdOverride,
+      openAfterCompile,
+      onlyIfNeeded,
+    }),
   openInIde: (uprojectPath: string, ideId: string) =>
     invoke<void>("open_in_ide", { uprojectPath, ideId }),
   openFolderInExplorer: (path: string) =>

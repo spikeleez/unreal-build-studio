@@ -146,6 +146,8 @@ pub fn default_global_settings() -> GlobalSettings {
         mcp: crate::models::McpSettings::default(),
         output_channels: crate::models::default_output_channels(),
         storage_targets: Vec::new(),
+        auto_compile_cpp_on_editor_launch: true,
+        has_completed_auto_discovery: false,
     }
 }
 
@@ -249,6 +251,9 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             version_template: "{major}.{minor}.{patch}".to_string(),
             steam_desc_template: "v{version} (Build #{build}) | {branch}@{shortCommit}".to_string(),
             release_notes: String::new(),
+            smart_increment_mode: crate::models::SmartIncrementMode::AutoPatch,
+            skip_failed_builds: true,
+            version_ledger: None,
         },
         unreal_config: UnrealBuildConfig {
             enabled_in_pipeline: true,

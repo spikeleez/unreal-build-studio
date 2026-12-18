@@ -430,7 +430,7 @@ export const WelcomeView: React.FC<{
   }[] = [
     {
       id: "dark",
-      title: t("Cinza", "Gray"),
+      title: "Dark",
       desc: t(
         "Equilíbrio suave para longas sessões de build.",
         "Balanced dark gray for long build sessions."
@@ -444,7 +444,7 @@ export const WelcomeView: React.FC<{
     },
     {
       id: "light",
-      title: t("Claro", "Light"),
+      title: "Light",
       desc: t(
         "Superfícies claras e leitura limpa em ambientes iluminados.",
         "Bright surfaces and crisp contrast in well-lit rooms."
@@ -458,7 +458,7 @@ export const WelcomeView: React.FC<{
     },
     {
       id: "onyx",
-      title: t("Escuro", "Dark"),
+      title: "Black",
       desc: t(
         "Contraste profundo estilo OLED com brilho sutil.",
         "Deep OLED-style contrast with subtle ambient glow."

@@ -46,9 +46,13 @@ export const OnboardingScreen: React.FC = () => {
 export const OverviewScreen: React.FC = () => {
   const {
     changeProfile,
+    compileProjectCpp,
+    cppCompileByProfile,
     createHubGameProfile,
     deleteProfile,
+    dismissCppCompileStatus,
     diskInfo,
+    elapsedSecs,
     engines,
     gitStatus,
     history,
@@ -56,16 +60,20 @@ export const OverviewScreen: React.FC = () => {
     importProfileJson,
     inspection,
     isRunning,
+    openAutoDetectModal,
     openBuildDetails,
     openExportProfile,
-    openPlatformBuild,
+    openProjectOverlay,
     persistSettings,
     profile,
     profiles,
+    progress,
+    quickStartPlatformBuild,
     refreshProjectAndGit,
     rescanEnvironment,
     rescanning,
     resetProjectToRepo,
+    runningProfileId,
     saveProjectToRepo,
     saveSpecificProfile,
     selectProfile,
@@ -88,8 +96,15 @@ export const OverviewScreen: React.FC = () => {
       history={history}
       rescanning={rescanning}
       isRunning={isRunning}
+      runningProfileId={runningProfileId}
+      runProgress={progress}
+      elapsedSecs={elapsedSecs}
+      cppCompileByProfile={cppCompileByProfile}
       onPersistSettings={persistSettings}
       onRescanEnvironment={rescanEnvironment}
+      onOpenAutoDetect={() => void openAutoDetectModal(false)}
+      onCompileProjectCpp={compileProjectCpp}
+      onDismissCppCompile={dismissCppCompileStatus}
       onSelectProfile={selectProfile}
       onChangeProfile={changeProfile}
       onSaveSpecificProfile={async (updated) => {
@@ -111,7 +126,8 @@ export const OverviewScreen: React.FC = () => {
         await refreshProjectAndGit(profile, true);
       }}
       onNavigate={setScreen}
-      onOpenPlatformBuild={openPlatformBuild}
+      onOpenProjectOverlay={(p, tab) => void openProjectOverlay(p, tab)}
+      onQuickStartPlatformBuild={quickStartPlatformBuild}
       onOpenBuildDetails={openBuildDetails}
       onCancelPipeline={() => setCancelModalOpen(true)}
       onShowToast={showToast}

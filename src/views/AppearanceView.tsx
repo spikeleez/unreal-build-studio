@@ -44,7 +44,7 @@ const THEME_OPTIONS: {
 }[] = [
   {
     id: "light",
-    ptTitle: "Claro",
+    ptTitle: "Light",
     enTitle: "Light",
     ptDesc: "Superfície diurna nítida com contraste suave.",
     enDesc: "Crisp daylight surface with soft contrast.",
@@ -55,10 +55,10 @@ const THEME_OPTIONS: {
   },
   {
     id: "dark",
-    ptTitle: "Cinza (Studio)",
-    enTitle: "Gray (Studio)",
+    ptTitle: "Dark",
+    enTitle: "Dark",
     ptDesc: "Equilíbrio clássico para jornadas longas.",
-    enDesc: "Balanced studio gray for long build sessions.",
+    enDesc: "Balanced dark gray for long build sessions.",
     bg: "#1e1e1e",
     cardBg: "#2a2b2f",
     border: "rgba(255, 255, 255, 0.14)",
@@ -66,10 +66,10 @@ const THEME_OPTIONS: {
   },
   {
     id: "onyx",
-    ptTitle: "Escuro (Onyx)",
-    enTitle: "Dark (Onyx)",
+    ptTitle: "Black",
+    enTitle: "Black",
     ptDesc: "Contraste profundo que realça gradientes e partículas.",
-    enDesc: "Deep obsidian surface highlighting gradients and particles.",
+    enDesc: "Deep OLED black surface highlighting gradients and particles.",
     bg: "#050507",
     cardBg: "#111216",
     border: "rgba(255, 255, 255, 0.12)",
