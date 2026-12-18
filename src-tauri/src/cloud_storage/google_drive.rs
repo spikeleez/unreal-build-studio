@@ -225,22 +225,8 @@ pub(crate) fn format_content_range(start: u64, chunk_len: usize, total: u64) -> 
 }
 
 fn open_system_browser(url: &str) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        std::process::Command::new("cmd.exe")
-            .creation_flags(CREATE_NO_WINDOW)
-            .args(["/C", "start", "", url])
-            .spawn()
-            .map_err(|e| format!("Não foi possível abrir o navegador: {e}"))?;
-        Ok(())
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = url;
-        Err("Abertura de navegador OAuth suportada apenas no Windows.".to_string())
-    }
+    tauri_plugin_opener::open_url(url, None::<&str>)
+        .map_err(|e| format!("Não foi possível abrir o navegador: {e}"))
 }
 
 fn fetch_access_token_blocking(
