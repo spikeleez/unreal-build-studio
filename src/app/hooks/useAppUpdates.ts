@@ -1,6 +1,6 @@
 import { useState, type Dispatch, type SetStateAction } from "react";
 import type { AppUpdateStatus } from "../../api/tauri";
-import type { AppUpdaterSnapshot, GlobalSettings } from "../../types/models";
+import type { AppUpdaterSnapshot } from "../../types/models";
 import { useTauriEvent } from "../../hooks/useTauriEvent";
 import { FALLBACK_APP_VERSION } from "../types";
 
@@ -12,12 +12,16 @@ export interface AppUpdatesState {
   currentAppVersion: string;
   dismissedUpdateVersion: string | null;
   dismissUpdate: (version: string) => void;
+  updateModalOpen: boolean;
+  openUpdateModal: () => void;
+  closeUpdateModal: () => void;
 }
 
 export function useAppUpdates(): AppUpdatesState {
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
   const [updaterSnapshot, setUpdaterSnapshot] = useState<AppUpdaterSnapshot | null>(null);
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
 
   useTauriEvent<AppUpdaterSnapshot>("app-updater-changed", setUpdaterSnapshot);
 
@@ -30,18 +34,20 @@ export function useAppUpdates(): AppUpdatesState {
       updaterSnapshot?.currentVersion || updateStatus?.currentVersion || FALLBACK_APP_VERSION,
     dismissedUpdateVersion,
     dismissUpdate: setDismissedUpdateVersion,
+    updateModalOpen,
+    openUpdateModal: () => setUpdateModalOpen(true),
+    closeUpdateModal: () => setUpdateModalOpen(false),
   };
 }
 
-export function shouldShowUpdateBanner(
-  snapshot: AppUpdaterSnapshot | null,
-  settings: GlobalSettings,
-  dismissedVersion: string | null
+export function hasVisibleTitlebarUpdate(
+  snapshot: AppUpdaterSnapshot | null | undefined
 ): snapshot is AppUpdaterSnapshot {
   return Boolean(
     snapshot &&
-      (snapshot.phase === "ready" ||
-        (snapshot.phase === "available" && settings.autoDownloadUpdates === false)) &&
-      dismissedVersion !== snapshot.availableVersion
+      (snapshot.phase === "available" ||
+        snapshot.phase === "downloading" ||
+        snapshot.phase === "ready" ||
+        snapshot.phase === "installing")
   );
 }

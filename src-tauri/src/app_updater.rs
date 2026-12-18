@@ -15,8 +15,8 @@ pub const BUNDLED_CHANGELOG_MD: &str = include_str!("../../CHANGELOG.md");
 
 pub const REPO_URL: &str = "https://github.com/spikeleez/unreal-build-studio";
 pub const REPO_API_BASE: &str = "https://api.github.com/repos/spikeleez/unreal-build-studio";
-const REOPEN_CHECK_COOLDOWN: Duration = Duration::from_secs(15 * 60);
-const PERIODIC_CHECK_INTERVAL: Duration = Duration::from_secs(4 * 60 * 60);
+const REOPEN_CHECK_COOLDOWN: Duration = Duration::from_secs(2 * 60);
+const PERIODIC_CHECK_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -637,19 +637,28 @@ pub async fn check_and_maybe_download(
         return Ok(snap);
     }
 
-    update_snapshot_with(app, |snap| {
-        snap.updater_configured = true;
-        snap.channel = channel.clone();
-        snap.phase = AppUpdatePhase::Checking;
-        snap.progress_percent = 0;
-        if manual {
-            snap.message = Some(l10n(
-                &lang,
-                "Verificando atualizações no GitHub…".to_string(),
-                "Checking GitHub for updates…".to_string(),
-            ));
-        }
-    });
+    let had_available_update = updater_state
+        .available
+        .lock()
+        .ok()
+        .map(|g| g.is_some())
+        .unwrap_or(false);
+
+    if manual || !had_available_update {
+        update_snapshot_with(app, |snap| {
+            snap.updater_configured = true;
+            snap.channel = channel.clone();
+            snap.phase = AppUpdatePhase::Checking;
+            snap.progress_percent = 0;
+            if manual {
+                snap.message = Some(l10n(
+                    &lang,
+                    "Verificando atualizações no GitHub…".to_string(),
+                    "Checking GitHub for updates…".to_string(),
+                ));
+            }
+        });
+    }
 
     let mut builder = app.updater_builder().timeout(Duration::from_secs(15));
     let mut is_prerelease = false;
@@ -764,11 +773,11 @@ pub async fn check_and_maybe_download(
                 None
             };
             let snap = update_snapshot_with(app, |snap| {
-                snap.phase = if manual {
-                    AppUpdatePhase::Error
-                } else {
-                    AppUpdatePhase::Idle
-                };
+                if manual {
+                    snap.phase = AppUpdatePhase::Error;
+                } else if !had_available_update {
+                    snap.phase = AppUpdatePhase::Idle;
+                }
                 snap.last_checked_at = Some(now_iso);
                 snap.message = err_msg.clone();
             });

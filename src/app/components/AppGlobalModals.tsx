@@ -4,6 +4,7 @@ import { AutoDetectModal } from "../../components/AutoDetectModal";
 import { McpApprovalModal } from "../../components/McpApprovalModal";
 import { ProfileImportWizardModal } from "../../components/ProfileImportWizardModal";
 import { ProjectOverlayModal } from "../../components/projectOverlay/ProjectOverlayModal";
+import { UpdateAvailableModal } from "../../components/UpdateAvailableModal";
 import { ActiveTaskExitModal, CloseAppModal } from "../../components/TrayUI";
 import type { ArtifactCleanupResult } from "../../types/models";
 import { formatBytes } from "../../utils/format";
@@ -14,7 +15,7 @@ import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
 import { useMcpApprovals } from "../hooks/useMcpApprovals";
 
 export const AppGlobalModals: React.FC = () => {
-  const { modals, closeFlow, traySnapshot, actions, autoDetect, profileImport, projectOverlay } =
+  const { modals, closeFlow, traySnapshot, actions, autoDetect, profileImport, projectOverlay, updates } =
     useAppControllerContext();
   const mcpApprovals = useMcpApprovals();
   const {
@@ -23,6 +24,7 @@ export const AppGlobalModals: React.FC = () => {
     elapsedSecs,
     engines,
     history,
+    isRunning,
     language,
     profile,
     profiles,
@@ -127,6 +129,14 @@ export const AppGlobalModals: React.FC = () => {
         appVersion={currentAppVersion}
         repoUrl={updaterSnapshot?.repoUrl || updateStatus?.repoUrl}
         onDismiss={actions.dismissPatchNotes}
+      />
+
+      <UpdateAvailableModal
+        open={updates.updateModalOpen}
+        snapshot={updaterSnapshot}
+        isRunning={isRunning}
+        onClose={updates.closeUpdateModal}
+        onError={(msg) => showToast(msg)}
       />
     </>
   );
