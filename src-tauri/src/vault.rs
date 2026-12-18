@@ -1,6 +1,6 @@
 use crate::models::{
-    GlobalSecretsStatus, ProfileSecrets, ProfileSecretsInput, ProfileSecretsStatus,
-    WebhookSecretStatus,
+    CloudAccountSecret, GlobalSecretsStatus, ProfileSecrets, ProfileSecretsInput,
+    ProfileSecretsStatus, WebhookSecretStatus,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -17,6 +17,8 @@ const ENTROPY_BYTES: &[u8] = b"UnrealSteamStudio-DPAPI-Vault-v1";
 struct VaultPayload {
     github_pat: String,
     profiles: HashMap<String, ProfileSecrets>,
+    #[serde(default)]
+    cloud_accounts: HashMap<String, CloudAccountSecret>,
 }
 
 fn dpapi_encrypt(plaintext: &[u8]) -> Result<Vec<u8>, String> {
@@ -289,4 +291,32 @@ pub fn set_github_pat(data_dir: &Path, pat: String) -> Result<GlobalSecretsStatu
     Ok(GlobalSecretsStatus {
         has_github_pat: !payload.github_pat.is_empty(),
     })
+}
+
+pub fn get_cloud_account_secret(
+    data_dir: &Path,
+    account_id: &str,
+) -> Result<Option<CloudAccountSecret>, String> {
+    let payload = load_vault(data_dir)?;
+    Ok(payload.cloud_accounts.get(account_id).cloned())
+}
+
+pub fn set_cloud_account_secret(
+    data_dir: &Path,
+    account_id: &str,
+    secret: CloudAccountSecret,
+) -> Result<(), String> {
+    let mut payload = load_vault(data_dir)?;
+    payload
+        .cloud_accounts
+        .insert(account_id.to_string(), secret);
+    save_vault(data_dir, &payload)
+}
+
+pub fn delete_cloud_account_secret(data_dir: &Path, account_id: &str) -> Result<(), String> {
+    let mut payload = load_vault(data_dir)?;
+    if payload.cloud_accounts.remove(account_id).is_some() {
+        save_vault(data_dir, &payload)?;
+    }
+    Ok(())
 }

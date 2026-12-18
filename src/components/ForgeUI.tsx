@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, SunMoon, X } from "lucide-react";
+import { Check, ChevronDown, Cloud, SunMoon, X } from "lucide-react";
 import { useLatestRef } from "../hooks/useLatestRef";
 import { useMotionTokens } from "./motion/MotionPreference";
 import {
@@ -39,6 +39,7 @@ export type ScreenId =
   | "depots"
   | "steam_guard"
   | "notifications"
+  | "cloud"
   | "appearance"
   | "review"
   | "run"
@@ -508,6 +509,7 @@ const PRIMARY_NAV: NavEntry[] = [
   { id: "overview", pt: "Hub", en: "Hub", icon: ForgeIconOverview },
   { id: "history", pt: "Histórico de builds", en: "Build history", icon: ForgeIconHistory },
   { id: "automation", pt: "Fila & agendamento", en: "Queue & schedule", icon: ForgeIconAutomation },
+  { id: "cloud", pt: "Nuvem", en: "Cloud", icon: Cloud },
   { id: "notifications", pt: "Notificações", en: "Notifications", icon: ForgeIconBell },
 ];
 

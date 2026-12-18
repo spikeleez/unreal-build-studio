@@ -2,6 +2,7 @@ import React from "react";
 import { api } from "../../api/tauri";
 import { AutoDetectModal } from "../../components/AutoDetectModal";
 import { McpApprovalModal } from "../../components/McpApprovalModal";
+import { ProfileImportWizardModal } from "../../components/ProfileImportWizardModal";
 import { ProjectOverlayModal } from "../../components/projectOverlay/ProjectOverlayModal";
 import { ActiveTaskExitModal, CloseAppModal } from "../../components/TrayUI";
 import type { ArtifactCleanupResult } from "../../types/models";
@@ -13,7 +14,8 @@ import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
 import { useMcpApprovals } from "../hooks/useMcpApprovals";
 
 export const AppGlobalModals: React.FC = () => {
-  const { modals, closeFlow, traySnapshot, actions, autoDetect } = useAppControllerContext();
+  const { modals, closeFlow, traySnapshot, actions, autoDetect, profileImport, projectOverlay } =
+    useAppControllerContext();
   const mcpApprovals = useMcpApprovals();
   const {
     currentAppVersion,
@@ -26,6 +28,7 @@ export const AppGlobalModals: React.FC = () => {
     profiles,
     refreshDiskAndSdk,
     setHistory,
+    setScreen,
     settings,
     showToast,
     t,
@@ -48,6 +51,21 @@ export const AppGlobalModals: React.FC = () => {
   return (
     <>
       <ProjectOverlayModal />
+
+      <ProfileImportWizardModal
+        open={profileImport.open}
+        applying={profileImport.applying}
+        preview={profileImport.preview}
+        cloudAccounts={settings.cloudAccounts ?? []}
+        defaultBuildsRoot={settings.defaultBuildsRoot}
+        onClose={profileImport.dismiss}
+        onApply={profileImport.apply}
+        onOpenCloudTab={() => {
+          profileImport.dismiss();
+          projectOverlay.closeOverlay();
+          setScreen("cloud");
+        }}
+      />
 
       <AutoDetectModal
         open={autoDetect.open}

@@ -10,6 +10,7 @@ import { useNavigationDirection } from "../hooks/useNavigationDirection";
 import { useAppControllerContext } from "./AppControllerContext";
 import { AutomationScreen } from "./screens/AutomationScreen";
 import { AppearanceScreen } from "./screens/AppearanceScreen";
+import { CloudScreen } from "./screens/CloudScreen";
 import { NotificationsScreen } from "./screens/NotificationsScreen";
 import { HistoryScreen, BuildDetailsScreen } from "./screens/HistoryAndDetailsScreens";
 import { OnboardingScreen, OverviewScreen } from "./screens/OnboardingAndOverviewScreens";
@@ -50,6 +51,7 @@ const STATIC_SCREENS: Partial<Record<ScreenId, React.FC>> = {
   failure: FailureScreen,
   history: HistoryScreen,
   automation: AutomationScreen,
+  cloud: CloudScreen,
   settings: SettingsScreen,
 };
 

@@ -1,23 +1,15 @@
-## [v2.4.0] — Hub Centralizado, Overlays de Projeto, Build 1-Clique e Versionamento Inteligente
+## [v2.5.0] — Upload Nativo para Google Drive (Shared Drives), Staging Temporário e Importação Guiada de Perfis
 
 ### Novidades
 
-- **Navegação centralizada por cima do Hub (zero duplicação)**: clicar em **Configurar projeto** no menu **`···`** abre uma janela overlay de tamanho padronizado com scroll interno e transições suaves entre abas diretamente sobre o Hub (fechamento imediato por `ESC` ou `×`), eliminando abas repetidas e menus espalhados.
-  - **Info da Build**: resume a última build (versão, duração, tamanho, commit, Steam BuildID), pré-voo do pipeline e exportação/importação portátil.
-  - **Build & Unreal**: unifica presets por plataforma (`Win64`, `Android`, `Linux`), workflow do disparo direto (`Build + Steam` ou `Somente Build Local`), estrutura de saída/ZIP e bloco retrátil de **Mapas e Flags UAT**.
-  - **Git & GitHub**: centraliza conexão do repositório, `Fetch / Pull`, branch/commit fixo, Git Worktree, LFS, tags automáticas e referência única ao Token PAT Global DPAPI.
-  - **Steam & Depots**: unifica AppID, Branch Steam (*Set Live*), lista interativa de Depots, prévia do `.vdf`, Steam Guard e credenciais DPAPI em um único painel.
-- **Compilação C++ (Editor) automática e sob demanda**:
-  - Opção dedicada **Compilar C++ (Editor)** no menu **`···`** de cada projeto para atualizar módulos C++ via `Build.bat` sem precisar abrir Visual Studio ou Rider.
-  - Ativado por padrão ao clicar no ícone do **Unreal Editor** no Hub: detecta automaticamente quando há código C++ mais recente que os binários do Editor, compila exibindo a barra de progresso ao vivo logo abaixo do card do projeto e abre a Unreal automaticamente ao concluir (configurável em *Configurações → Ambiente & C++*).
-- **Detecção automática de Engines e Projetos (.uproject)**: clicar em **Detectar no PC** (ou na primeira abertura do aplicativo) escaneia instalações da Unreal Engine e projetos `.uproject` do computador, exibindo um popup interativo para escolher quais adicionar ao Hub em lote — além de eliminar botões duplicados de *Adicionar Engine / Adicionar Jogo* na barra inferior do Hub.
-- **Disparo de build em 1 clique direto no Hub**: clicar nos ícones **Windows**, **Android** ou **Linux** no card do projeto inicia a build imediatamente com o preset configurado, exibindo uma **barra de progresso ao vivo direto no card** com atalhos rápidos para **Ver Console** e **Cancelar**.
-- **Versionamento Inteligente & Portabilidade em Equipe (`versionLedger`)**:
-  - Calcula automaticamente a próxima versão e o próximo número de build a partir da última build válida do histórico, com modos **Auto Patch (`+0.0.1`)**, **Auto Minor (`+0.1.0`)**, **Auto Major (`+1.0.0`)**, **Só Build #** ou **Manual**, e opção para ignorar builds com falha/canceladas na sequência.
-  - Ao exportar o perfil (`.json`) ou salvar o padrão no repositório (`unreal-build.config.json`), a âncora da última build (`versionLedger`) vai gravada junto. Quando outra pessoa importar o perfil, o aplicativo reconcilia automaticamente `max(local, importado) + 1` para continuar a sequência sem colisões.
-- **Configurações redesenhadas, Densidade de Layout, Fonte Inter/PC e Paletas Expressivas (`Light` / `Dark` / `Black`)**:
-  - Tela de Configurações reorganizada com **barra vertical fixa de categorias** e busca integrada (*Visão Geral*, *Aparência & Cores*, *Geral & Interface*, *Ambiente & C++*, *Integrações & Cofre*, *Notificações & Som*, *Bandeja & Janela*, *MCP & IA* e *Atualizações*).
-  - **Fonte padrão `Inter`** em todo o aplicativo com seletor para escolher qualquer fonte instalada no Windows, além de novo padrão de fábrica otimizado (**Compacto**, **Escala 100%** e **Texto Grande**).
-  - **Paletas multi-tom expressivas e brilho ambiente no topo da janela**: as 8 paletas agora aplicam gradientes ricos nos botões, abas, partículas e em um halo luminoso no topo da janela que desaparece suavemente ao iniciar uma build e retorna quando ela termina.
-  - Novo ajuste de **Espaçamento & Densidade** (**Compacto**, **Elegante** e **Espaçoso**) que adapta margens, paddings, espaçamento de cards e altura dos controles em todo o aplicativo.
-  - Temas renomeados para **Light**, **Dark** e **Black**, e cabeçalho da barra lateral expandida rebalanceado com identidade do Studio e versão.
+- **Nova aba Nuvem (Google Drive & Drives Compartilhados com 0 GB pessoal)**:
+  - Upload direto para a **Google Drive API v3** sem precisar instalar o *Google Drive for Desktop* no PC, com envio resumível em chunks de 8 MiB e barra de progresso em tempo real.
+  - Suporte completo a **3 fluxos para não gastar a cota pessoal**: **Gmail pessoal via OAuth 2.0 PKCE + Drive Compartilhado (Shared Drive)** do Google Workspace da empresa, **Service Account (`.json` com assinatura JWT RS256)** sem login individual, ou **Conta Google dedicada da empresa**.
+  - Todas as credenciais (refresh tokens e chaves privadas RSA) ficam criptografadas no **Cofre DPAPI do Windows** e nunca são exportadas nos perfis.
+- **Destino de saída em abas no Overlay (`Manual (PC)` | `Google Drive`)**:
+  - Seletor direto em *Build & Unreal* para escolher a conta conectada, o Drive Compartilhado (com destaque verde **Cota da empresa · 0 GB pessoal**) e navegar/criar pastas remotas (`+ Nova pasta`) ao vivo.
+  - **Staging temporário automático (`%TEMP%\UnrealBuildStudio\CloudStaging`)**: ao ativar a limpeza local após o upload (padrão no modo Google Drive), o aplicativo gerencia automaticamente uma pasta temporária segura no Windows, envia o `.zip` ao Google Drive, gera o link compartilhável automaticamente para os **Webhooks (Discord / Slack)** e apaga os arquivos locais ao concluir — sem exigir configuração de caminho local.
+- **Assistente Inteligente de Importação de Perfis (`.json`)**:
+  - Novo botão **Importar Perfil** direto no topo do Hub (além do menu `···` e *Info da Build*) que abre uma tela de revisão antes de salvar qualquer alteração.
+  - Preenche automaticamente tudo o que existe no PC da pessoa (vincula a projetos já cadastrados no Hub ou localiza o `.uproject` no disco, casa a Unreal Engine instalada, conecta automaticamente à conta Google Drive local, ativa o staging temporário e reconcilia o versionamento inteligente sem colisões).
+  - Mostra claramente o que já está pronto, o que foi omitido por segurança e oferece **campos diretos na mesma tela** (`.uproject`, conta Google Drive, login Steam, URLs de Webhooks e GitHub PAT opcional) para salvar direto no perfil e no Cofre DPAPI sem precisar navegar por várias abas.

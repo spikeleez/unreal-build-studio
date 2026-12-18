@@ -80,6 +80,16 @@ pub fn resolve_root_dir(root_path: &str) -> PathBuf {
     }
 }
 
+/// Resolves the effective build output root, automatically using the OS temporary staging folder
+/// when direct cloud upload with automatic local cleanup is enabled.
+pub fn resolve_effective_root_dir(cfg: &OutputConfig) -> PathBuf {
+    if crate::cloud_storage::uses_auto_cloud_staging(cfg) {
+        crate::cloud_storage::resolve_auto_cloud_staging_root()
+    } else {
+        resolve_root_dir(&cfg.output_root_dir)
+    }
+}
+
 fn is_windows_reserved_name(segment: &str) -> bool {
     let stem = segment.split('.').next().unwrap_or(segment);
     matches!(
@@ -312,7 +322,7 @@ pub fn resolve_output_layout_with_now(
     ctx: &OutputRenderContext<'_>,
     now: DateTime<Local>,
 ) -> ResolvedOutputLayout {
-    let root_dir = resolve_root_dir(&cfg.output_root_dir);
+    let root_dir = resolve_effective_root_dir(cfg);
 
     let group_dir = if cfg.organize_builds {
         let org_tpl = if cfg.organization_pattern.trim().is_empty() {
@@ -396,7 +406,9 @@ pub fn resolve_zip_path_with_now(
         .and_then(|s| s.to_str())
         .unwrap_or(folder_name);
 
-    let zip_dir = if !cfg.zip_output_dir.trim().is_empty() {
+    let zip_dir = if !crate::cloud_storage::uses_auto_cloud_staging(cfg)
+        && !cfg.zip_output_dir.trim().is_empty()
+    {
         PathBuf::from(cfg.zip_output_dir.trim())
     } else if let Some(gd) = group_dir {
         gd.to_path_buf()
@@ -467,7 +479,7 @@ struct RetainedArtifact {
     zip_path: Option<PathBuf>,
 }
 
-fn prune_empty_ancestor_dirs(start: Option<&Path>, stop_roots: &[PathBuf]) {
+pub(crate) fn prune_empty_ancestor_dirs(start: Option<&Path>, stop_roots: &[PathBuf]) {
     let stop_keys: HashSet<String> = stop_roots
         .iter()
         .map(|p| normalize_path_key(&p.to_string_lossy()))
@@ -538,7 +550,7 @@ pub fn enforce_retention_policy<F>(
     F: FnMut(&str, &str),
 {
     let cur_norm = normalize_path_key(&current_output.to_string_lossy());
-    let stop_roots = vec![resolve_root_dir(&cfg.output_root_dir)];
+    let stop_roots = vec![resolve_effective_root_dir(cfg)];
 
     let mut past_artifacts: Vec<RetainedArtifact> = Vec::new();
     let mut seen_keys = HashSet::new();
@@ -893,6 +905,7 @@ mod tests {
             platform_format: OutputPlatformFormat::Friendly,
             channel: String::new(),
             storage_target_ids: Vec::new(),
+            cloud_target: Default::default(),
         }
     }
 
@@ -1132,6 +1145,7 @@ mod tests {
             trigger: BuildTrigger::default(),
             config_variant: None,
             copies: Vec::new(),
+            cloud_uploads: Vec::new(),
         }];
 
         enforce_retention_policy(&cfg, &cur_build, "p1", &history, |_, _| {});
@@ -1142,5 +1156,21 @@ mod tests {
         assert!(root.exists());
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn auto_cloud_staging_uses_os_temp_and_ignores_foreign_paths() {
+        let mut cfg = sample_output_config(Path::new("Z:\\TeammateNonExistentDrive\\Builds"));
+        cfg.zip_output_dir = "Z:\\TeammateNonExistentDrive\\Zips".to_string();
+        cfg.cloud_target.mode = crate::models::OutputDestinationMode::GoogleDrive;
+        cfg.cloud_target.delete_local_after_upload = true;
+
+        let now = Local.with_ymd_and_hms(2026, 12, 18, 18, 30, 0).unwrap();
+        let layout = resolve_output_layout_with_now(&cfg, &sample_context(), now);
+        let expected_root = crate::cloud_storage::resolve_auto_cloud_staging_root();
+
+        assert_eq!(layout.root_dir, expected_root);
+        assert!(layout.output_dir.starts_with(&expected_root));
+        assert!(layout.zip_path.starts_with(&expected_root));
     }
 }

@@ -783,6 +783,117 @@ pub struct OutputConfig {
     /// Extra destinations (`GlobalSettings::storage_targets`) the build is copied to after packaging.
     #[serde(default)]
     pub storage_target_ids: Vec<String>,
+    /// Cloud direct upload configuration (e.g. Google Drive / Workspace Shared Drive).
+    #[serde(default)]
+    pub cloud_target: CloudUploadTarget,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputDestinationMode {
+    #[default]
+    Manual,
+    GoogleDrive,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum CloudAuthKind {
+    #[default]
+    GoogleOAuth,
+    GoogleServiceAccount,
+}
+
+/// Non-secret metadata for a connected cloud storage account (stored in GlobalSettings).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudAccount {
+    pub id: String,
+    pub provider: CloudProviderKind,
+    #[serde(default)]
+    pub auth_kind: CloudAuthKind,
+    pub label: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub quota_used_bytes: Option<u64>,
+    #[serde(default)]
+    pub quota_limit_bytes: Option<u64>,
+    #[serde(default)]
+    pub shared_drives_count: usize,
+    pub connected_at: String,
+    #[serde(default)]
+    pub last_verified_at: Option<String>,
+}
+
+/// Secret material for a connected cloud account (encrypted inside DPAPI vault only).
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct CloudAccountSecret {
+    #[serde(default)]
+    pub client_id: String,
+    #[serde(default)]
+    pub client_secret: String,
+    #[serde(default)]
+    pub refresh_token: String,
+    #[serde(default)]
+    pub service_account_json: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudDriveRoot {
+    pub id: String,
+    pub name: String,
+    pub is_shared_drive: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudRemoteFolder {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub drive_id: Option<String>,
+    #[serde(default)]
+    pub web_view_link: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudUploadTarget {
+    #[serde(default)]
+    pub mode: OutputDestinationMode,
+    #[serde(default)]
+    pub account_id: String,
+    #[serde(default)]
+    pub drive_id: String,
+    #[serde(default)]
+    pub drive_name: String,
+    #[serde(default)]
+    pub is_shared_drive: bool,
+    #[serde(default)]
+    pub folder_id: String,
+    #[serde(default)]
+    pub folder_name: String,
+    #[serde(default)]
+    pub folder_path_label: String,
+    #[serde(default)]
+    pub delete_local_after_upload: bool,
+    #[serde(default = "default_true")]
+    pub share_anyone_with_link: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudUploadRecord {
+    pub provider: CloudProviderKind,
+    pub account_label: String,
+    pub drive_name: String,
+    pub is_shared_drive: bool,
+    pub file_id: String,
+    pub file_name: String,
+    pub web_view_link: String,
+    pub size_bytes: u64,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -1209,6 +1320,10 @@ pub struct GlobalSettings {
     pub auto_compile_cpp_on_editor_launch: bool,
     #[serde(default)]
     pub has_completed_auto_discovery: bool,
+    #[serde(default)]
+    pub cloud_accounts: Vec<CloudAccount>,
+    #[serde(default)]
+    pub google_oauth_client_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1288,6 +1403,8 @@ pub struct BuildHistoryEntry {
     pub config_variant: Option<String>,
     #[serde(default)]
     pub copies: Vec<StoredBuildCopy>,
+    #[serde(default)]
+    pub cloud_uploads: Vec<CloudUploadRecord>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1381,6 +1498,73 @@ pub struct ExportedProfileEnvelope {
     pub note: String,
     pub required_local_secrets: Vec<String>,
     pub profile: BuildProfile,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ImportItemStatus {
+    AutoFilled,
+    NeedsInput,
+    SecurityOmitted,
+    OptionalChoice,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileImportReviewItem {
+    pub id: String,
+    pub category: String,
+    pub status: ImportItemStatus,
+    pub title_pt: String,
+    pub title_en: String,
+    pub detail_pt: String,
+    pub detail_en: String,
+    #[serde(default)]
+    pub value_preview: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportWebhookPrompt {
+    pub target_id: String,
+    pub label: String,
+    pub provider: WebhookProvider,
+    pub already_configured: bool,
+    #[serde(default)]
+    pub masked_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileImportPreview {
+    pub resolved_profile: BuildProfile,
+    pub source_name: String,
+    #[serde(default)]
+    pub source_project_file: Option<String>,
+    #[serde(default)]
+    pub exported_by: Option<String>,
+    #[serde(default)]
+    pub exported_by_role: Option<String>,
+    #[serde(default)]
+    pub exported_at: Option<String>,
+    #[serde(default)]
+    pub matched_profile_id: Option<String>,
+    #[serde(default)]
+    pub matched_profile_name: Option<String>,
+    pub uproject_resolution: String,
+    #[serde(default)]
+    pub matched_engine_label: Option<String>,
+    pub uses_auto_cloud_staging: bool,
+    pub needs_uproject_path: bool,
+    pub needs_output_root_dir: bool,
+    pub cloud_account_state: String,
+    pub needs_steam_credentials: bool,
+    pub has_steam_credentials_locally: bool,
+    pub has_github_pat_locally: bool,
+    #[serde(default)]
+    pub webhook_prompts: Vec<ImportWebhookPrompt>,
+    #[serde(default)]
+    pub items: Vec<ProfileImportReviewItem>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

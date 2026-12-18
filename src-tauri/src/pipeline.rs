@@ -130,27 +130,41 @@ pub fn execute_pipeline(
             let _ = append_history_entry(&data_dir, entry.clone(), max_hist);
             if let Some(n) = &notifier {
                 let cloud_link = if entry.status == BuildStatus::Success {
-                    let copy_paths: Vec<&str> =
-                        entry.copies.iter().map(|c| c.path.as_str()).collect();
-                    let resolved = crate::cloud_links::resolve_build_cloud_link(
-                        Some(&entry.output_path),
-                        entry.zip_path.as_deref(),
-                        Some(&profile.output_config.output_root_dir),
-                        &copy_paths,
-                        None,
-                        true,
-                    );
-                    if let Some(ref info) = resolved {
-                        sink.emit(
-                            "notify",
-                            "info",
-                            &format!(
-                                "Link de nuvem detectado ({}): {}",
-                                info.provider_name, info.url
+                    if let Some(first_upload) = entry.cloud_uploads.first() {
+                        Some(crate::models::CloudLinkInfo {
+                            provider: first_upload.provider,
+                            provider_name: "Google Drive".to_string(),
+                            url: first_upload.web_view_link.clone(),
+                            display_label: format!(
+                                "{} · {}",
+                                first_upload.drive_name, first_upload.file_name
                             ),
+                            relative_path: None,
+                            match_scope: crate::models::CloudLinkMatchScope::Exact,
+                        })
+                    } else {
+                        let copy_paths: Vec<&str> =
+                            entry.copies.iter().map(|c| c.path.as_str()).collect();
+                        let resolved = crate::cloud_links::resolve_build_cloud_link(
+                            Some(&entry.output_path),
+                            entry.zip_path.as_deref(),
+                            Some(&profile.output_config.output_root_dir),
+                            &copy_paths,
+                            None,
+                            true,
                         );
+                        if let Some(ref info) = resolved {
+                            sink.emit(
+                                "notify",
+                                "info",
+                                &format!(
+                                    "Link de nuvem detectado ({}): {}",
+                                    info.provider_name, info.url
+                                ),
+                            );
+                        }
+                        resolved
                     }
-                    resolved
                 } else {
                     None
                 };
@@ -267,6 +281,7 @@ pub fn execute_pipeline(
                         .selected_config_variant()
                         .map(str::to_string),
                     copies: Vec::new(),
+                    cloud_uploads: Vec::new(),
                 };
                 if let Some(n) = &notifier {
                     let finished = BuildNotification::finished(&fail_entry, settings.language.clone());
@@ -752,6 +767,16 @@ fn execute_inner(
         effective_commit,
     );
     let resolved_layout = resolve_output_layout(&profile.output_config, &out_ctx);
+    if crate::cloud_storage::uses_auto_cloud_staging(&profile.output_config) {
+        sink.emit(
+            "output",
+            "info",
+            &format!(
+                "Staging temporário automático ativo: empacotando em {} e removendo após o envio para a nuvem.",
+                resolved_layout.output_dir.display()
+            ),
+        );
+    }
     let (output_dir, group_dir_opt) = match existing_output_override
         .map(str::trim)
         .filter(|ov| !ov.is_empty())
@@ -993,6 +1018,66 @@ fn execute_inner(
         }
     }
 
+    // 3.5 DIRECT CLOUD UPLOAD (Google Drive / Workspace)
+    let mut cloud_uploads = Vec::new();
+    if plan.run_cloud_upload {
+        stage_idx += 1;
+        emit_progress(
+            app,
+            run_id,
+            "Upload Nuvem",
+            stage_idx,
+            total_stages,
+            82,
+            "Preparando envio direto para Google Drive...",
+            true,
+            None,
+        );
+        match crate::cloud_storage::run_cloud_upload_stage(
+            data_dir,
+            profile,
+            settings,
+            &output_dir,
+            zip_path_result.as_deref().map(Path::new),
+            |l, m| sink.emit("cloud", l, m),
+            |pct, msg| {
+                let scaled = 82 + ((pct as f64 / 100.0) * 14.0).round() as u8;
+                emit_progress(
+                    app,
+                    run_id,
+                    "Upload Nuvem",
+                    stage_idx,
+                    total_stages,
+                    scaled.min(96),
+                    &msg,
+                    true,
+                    None,
+                );
+            },
+        ) {
+            Ok(rec) => {
+                artifacts
+                    .hook_context
+                    .set("CLOUD_LINK", rec.web_view_link.clone());
+                cloud_uploads.push(rec);
+                stages_executed.push("Google Drive".to_string());
+                if total_stages > 1 && stage_idx < total_stages {
+                    emit_stage_completed(
+                        app,
+                        run_id,
+                        "Upload Nuvem",
+                        stage_idx,
+                        total_stages,
+                        "Build enviada ao Google Drive com sucesso.",
+                    );
+                }
+            }
+            Err(err) => {
+                return Err(format!("Falha enviando build para Google Drive: {err}"));
+            }
+        }
+    }
+
     // 4. STEAMPIPE UPLOAD
     let mut steam_uploaded = false;
     let mut steam_build_id: Option<String> = None;
@@ -1120,6 +1205,7 @@ fn execute_inner(
         trigger: BuildTrigger::default(),
         config_variant: applied_config_variant,
         copies,
+        cloud_uploads,
     };
 
     if run_unreal {

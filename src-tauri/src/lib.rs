@@ -4,6 +4,7 @@ mod build_queue;
 mod build_scheduler;
 mod changelog;
 mod cloud_links;
+mod cloud_storage;
 mod config_variants;
 mod discovery;
 mod git_ops;
@@ -18,6 +19,7 @@ mod output_presets;
 mod pipeline;
 mod plan;
 mod preflight;
+mod profile_import;
 mod queue_dispatcher;
 mod repo_config;
 mod run_launcher;
@@ -35,12 +37,14 @@ mod versioning;
 mod window_state;
 
 use models::{
-    ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, CloudLinkInfo,
-    DiscoveredUnrealProject, DiskVolumeInfo, EngineInstallation, GitBranchPullResult,
-    GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary,
+    ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, CloudAccount,
+    CloudAccountSecret, CloudAuthKind, CloudDriveRoot, CloudLinkInfo, CloudProviderKind,
+    CloudRemoteFolder, DiscoveredUnrealProject, DiskVolumeInfo, EngineInstallation,
+    GitBranchPullResult, GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary,
     GitRepoStatus, GlobalSecretsStatus, GlobalSettings, HubProjectQuickInfo, IdeInstallation,
-    OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileSecretsInput,
-    ProfileSecretsStatus, ProjectInspection, ProjectRepoConfigStatus, SteamSdkInfo, VdfPreview,
+    OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileImportPreview,
+    ProfileSecretsInput, ProfileSecretsStatus, ProjectInspection, ProjectRepoConfigStatus,
+    SteamSdkInfo, VdfPreview,
     WebhookMessagePreview, WebhookSecretStatus, WebhookTarget, WebhookTestResult,
 };
 use runner::ActiveRunControl;
@@ -418,6 +422,15 @@ async fn import_profile_json(
 }
 
 #[tauri::command]
+async fn preview_profile_import(
+    state: State<'_, AppState>,
+    raw_json: String,
+) -> Result<ProfileImportPreview, String> {
+    let data_dir = state.data_dir.clone();
+    run_blocking(move || profile_import::preview_import(&data_dir, &raw_json)).await
+}
+
+#[tauri::command]
 async fn write_text_file(path: String, content: String) -> Result<(), String> {
     run_blocking(move || {
         fs::write(&path, content).map_err(|e| format!("Erro gravando arquivo {path}: {e}"))
@@ -589,6 +602,239 @@ async fn discover_unreal_projects(
 ) -> Result<Vec<DiscoveredUnrealProject>, String> {
     let engines = state.environment.engines().await?;
     run_blocking(move || Ok(discovery::discover_unreal_projects(&engines, &extra_roots))).await
+}
+
+#[tauri::command]
+async fn connect_google_drive_oauth(
+    state: State<'_, AppState>,
+    label: String,
+    client_id: String,
+    client_secret: String,
+) -> Result<CloudAccount, String> {
+    let data_dir = state.data_dir.clone();
+    let settings_service = state.settings();
+    run_blocking(move || {
+        let (secret, probe) =
+            cloud_storage::google_drive::run_google_oauth_flow(&client_id, &client_secret)?;
+        let now = chrono::Utc::now().to_rfc3339();
+        let id = uuid::Uuid::new_v4().to_string();
+        let display_label = if label.trim().is_empty() {
+            if !probe.email.is_empty() {
+                format!("Google Drive ({})", probe.email)
+            } else {
+                "Google Drive".to_string()
+            }
+        } else {
+            label.trim().to_string()
+        };
+        let account = CloudAccount {
+            id: id.clone(),
+            provider: CloudProviderKind::GoogleDrive,
+            auth_kind: CloudAuthKind::GoogleOAuth,
+            label: display_label,
+            email: probe.email,
+            quota_used_bytes: probe.quota_used_bytes,
+            quota_limit_bytes: probe.quota_limit_bytes,
+            shared_drives_count: probe.shared_drives_count,
+            connected_at: now.clone(),
+            last_verified_at: Some(now),
+        };
+        vault::set_cloud_account_secret(&data_dir, &id, secret)?;
+        let mut settings = settings_service.load()?;
+        if !client_id.trim().is_empty() {
+            settings.google_oauth_client_id = client_id.trim().to_string();
+        }
+        settings.cloud_accounts.push(account.clone());
+        settings_service.persist(&settings)?;
+        Ok(account)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn connect_google_drive_service_account(
+    state: State<'_, AppState>,
+    label: String,
+    raw_json: String,
+) -> Result<CloudAccount, String> {
+    let data_dir = state.data_dir.clone();
+    let settings_service = state.settings();
+    run_blocking(move || {
+        let email_hint = cloud_storage::google_drive::parse_service_account_email(&raw_json)?;
+        let secret = CloudAccountSecret {
+            client_id: String::new(),
+            client_secret: String::new(),
+            refresh_token: String::new(),
+            service_account_json: raw_json.trim().to_string(),
+        };
+        let provider = cloud_storage::google_drive::GoogleDriveStorageProvider;
+        let probe = provider.probe_with_kind(CloudAuthKind::GoogleServiceAccount, &secret)?;
+        let now = chrono::Utc::now().to_rfc3339();
+        let id = uuid::Uuid::new_v4().to_string();
+        let email = if probe.email.is_empty() {
+            email_hint
+        } else {
+            probe.email
+        };
+        let display_label = if label.trim().is_empty() {
+            "Google Workspace (Service Account)".to_string()
+        } else {
+            label.trim().to_string()
+        };
+        let account = CloudAccount {
+            id: id.clone(),
+            provider: CloudProviderKind::GoogleDrive,
+            auth_kind: CloudAuthKind::GoogleServiceAccount,
+            label: display_label,
+            email,
+            quota_used_bytes: probe.quota_used_bytes,
+            quota_limit_bytes: probe.quota_limit_bytes,
+            shared_drives_count: probe.shared_drives_count,
+            connected_at: now.clone(),
+            last_verified_at: Some(now),
+        };
+        vault::set_cloud_account_secret(&data_dir, &id, secret)?;
+        let mut settings = settings_service.load()?;
+        settings.cloud_accounts.push(account.clone());
+        settings_service.persist(&settings)?;
+        Ok(account)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn test_cloud_account(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> Result<CloudAccount, String> {
+    let data_dir = state.data_dir.clone();
+    let settings_service = state.settings();
+    run_blocking(move || {
+        let mut settings = settings_service.load()?;
+        let idx = settings
+            .cloud_accounts
+            .iter()
+            .position(|a| a.id == account_id)
+            .ok_or_else(|| "Conta de nuvem não encontrada.".to_string())?;
+        let account = settings.cloud_accounts[idx].clone();
+        let secret = vault::get_cloud_account_secret(&data_dir, &account.id)?
+            .ok_or_else(|| "Credenciais da conta não encontradas no Cofre DPAPI.".to_string())?;
+        let provider = cloud_storage::provider_for(account.provider)?;
+        let probe = provider.probe_account(&account, &secret)?;
+        let updated = CloudAccount {
+            email: if probe.email.is_empty() {
+                account.email
+            } else {
+                probe.email
+            },
+            quota_used_bytes: probe.quota_used_bytes,
+            quota_limit_bytes: probe.quota_limit_bytes,
+            shared_drives_count: probe.shared_drives_count,
+            last_verified_at: Some(chrono::Utc::now().to_rfc3339()),
+            ..account
+        };
+        settings.cloud_accounts[idx] = updated.clone();
+        settings_service.persist(&settings)?;
+        Ok(updated)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn remove_cloud_account(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> Result<GlobalSettings, String> {
+    let data_dir = state.data_dir.clone();
+    let settings_service = state.settings();
+    run_blocking(move || {
+        let _ = vault::delete_cloud_account_secret(&data_dir, &account_id);
+        let mut settings = settings_service.load()?;
+        settings.cloud_accounts.retain(|a| a.id != account_id);
+        settings_service.persist(&settings)?;
+        Ok(settings)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn list_cloud_drives(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> Result<Vec<CloudDriveRoot>, String> {
+    let data_dir = state.data_dir.clone();
+    let settings_service = state.settings();
+    run_blocking(move || {
+        let settings = settings_service.load()?;
+        let account = settings
+            .cloud_accounts
+            .iter()
+            .find(|a| a.id == account_id)
+            .ok_or_else(|| "Conta de nuvem não encontrada.".to_string())?
+            .clone();
+        let secret = vault::get_cloud_account_secret(&data_dir, &account.id)?
+            .ok_or_else(|| "Credenciais da conta não encontradas no Cofre DPAPI.".to_string())?;
+        let provider = cloud_storage::provider_for(account.provider)?;
+        provider.list_drives(&account, &secret)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn list_cloud_folders(
+    state: State<'_, AppState>,
+    account_id: String,
+    drive_id: Option<String>,
+    parent_folder_id: String,
+) -> Result<Vec<CloudRemoteFolder>, String> {
+    let data_dir = state.data_dir.clone();
+    let settings_service = state.settings();
+    run_blocking(move || {
+        let settings = settings_service.load()?;
+        let account = settings
+            .cloud_accounts
+            .iter()
+            .find(|a| a.id == account_id)
+            .ok_or_else(|| "Conta de nuvem não encontrada.".to_string())?
+            .clone();
+        let secret = vault::get_cloud_account_secret(&data_dir, &account.id)?
+            .ok_or_else(|| "Credenciais da conta não encontradas no Cofre DPAPI.".to_string())?;
+        let provider = cloud_storage::provider_for(account.provider)?;
+        provider.list_folders(&account, &secret, drive_id.as_deref(), &parent_folder_id)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn create_cloud_folder(
+    state: State<'_, AppState>,
+    account_id: String,
+    drive_id: Option<String>,
+    parent_folder_id: String,
+    name: String,
+) -> Result<CloudRemoteFolder, String> {
+    let data_dir = state.data_dir.clone();
+    let settings_service = state.settings();
+    run_blocking(move || {
+        let settings = settings_service.load()?;
+        let account = settings
+            .cloud_accounts
+            .iter()
+            .find(|a| a.id == account_id)
+            .ok_or_else(|| "Conta de nuvem não encontrada.".to_string())?
+            .clone();
+        let secret = vault::get_cloud_account_secret(&data_dir, &account.id)?
+            .ok_or_else(|| "Credenciais da conta não encontradas no Cofre DPAPI.".to_string())?;
+        let provider = cloud_storage::provider_for(account.provider)?;
+        provider.create_folder(
+            &account,
+            &secret,
+            drive_id.as_deref(),
+            &parent_folder_id,
+            &name,
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -943,6 +1189,13 @@ pub fn run() {
             discover_ides,
             discover_unreal_projects,
             list_system_fonts,
+            connect_google_drive_oauth,
+            connect_google_drive_service_account,
+            test_cloud_account,
+            remove_cloud_account,
+            list_cloud_drives,
+            list_cloud_folders,
+            create_cloud_folder,
             rescan_environment,
             inspect_project,
             inspect_hub_project_quick,
@@ -957,6 +1210,7 @@ pub fn run() {
             delete_profile,
             export_profile_json,
             import_profile_json,
+            preview_profile_import,
             write_text_file,
             read_text_file,
             git_inspect_repo,
@@ -1502,6 +1756,7 @@ mod tests {
             },
             config_variant: None,
             copies: Vec::new(),
+            cloud_uploads: Vec::new(),
         }
     }
 

@@ -429,6 +429,7 @@ mod tests {
             trigger: crate::models::BuildTrigger::default(),
             config_variant: None,
             copies: Vec::new(),
+            cloud_uploads: Vec::new(),
         }
     }
 
