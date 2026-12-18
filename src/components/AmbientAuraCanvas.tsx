@@ -1,8 +1,9 @@
 import React, { useEffect, useRef } from "react";
-import type { AppAuraState, ThemeMode } from "../types/models";
+import type { AppAuraState, ProfileAccentColor, ThemeMode } from "../types/models";
 
 interface AmbientAuraCanvasProps {
   theme: ThemeMode;
+  accent?: ProfileAccentColor;
   auraState: AppAuraState;
   progressPercent: number;
   particlesEnabled: boolean;
@@ -63,7 +64,22 @@ interface StateVisualTarget {
   auroraOpacity: number;
 }
 
-function resolveVisualTarget(state: AppAuraState, theme: ThemeMode): StateVisualTarget {
+const IDLE_ACCENT_PAIR: Record<ProfileAccentColor, [string, string]> = {
+  mint: ["#34d399", "#38bdf8"],
+  blue: ["#38bdf8", "#818cf8"],
+  purple: ["#a78bfa", "#f472b6"],
+  pink: ["#f472b6", "#fb923c"],
+  orange: ["#fb923c", "#facc15"],
+  yellow: ["#fde047", "#f59e0b"],
+  ruby: ["#fb7185", "#ef4444"],
+  titanium: ["#cbd5e1", "#38bdf8"],
+};
+
+function resolveVisualTarget(
+  state: AppAuraState,
+  theme: ThemeMode,
+  accent: ProfileAccentColor = "mint"
+): StateVisualTarget {
   const isLight = theme === "light";
 
   switch (state) {
@@ -101,23 +117,18 @@ function resolveVisualTarget(state: AppAuraState, theme: ThemeMode): StateVisual
         auroraOpacity: 1,
       };
     case "idle":
-    default:
-      // Pure theme monochrome atoms — subtle zero-tint atmosphere
-      return isLight
-        ? {
-            primary: hexToRgb("#334155"),
-            secondary: hexToRgb("#64748b"),
-            speedMultiplier: 0.65,
-            alphaMultiplier: 0.78,
-            auroraOpacity: 0,
-          }
-        : {
-            primary: hexToRgb("#e4e7ee"),
-            secondary: hexToRgb("#94a3b8"),
-            speedMultiplier: 0.65,
-            alphaMultiplier: 0.82,
-            auroraOpacity: 0,
-          };
+    default: {
+      const [accPrimary, accSecondary] = IDLE_ACCENT_PAIR[accent] ?? IDLE_ACCENT_PAIR.mint;
+      const basePrimary = hexToRgb(isLight ? "#334155" : "#e4e7ee");
+      const baseSecondary = hexToRgb(isLight ? "#64748b" : "#94a3b8");
+      return {
+        primary: lerpRgb(basePrimary, hexToRgb(accPrimary), isLight ? 0.55 : 0.48),
+        secondary: lerpRgb(baseSecondary, hexToRgb(accSecondary), isLight ? 0.5 : 0.45),
+        speedMultiplier: 0.68,
+        alphaMultiplier: isLight ? 0.84 : 0.88,
+        auroraOpacity: 0,
+      };
+    }
   }
 }
 
@@ -125,6 +136,7 @@ const ATOM_COUNT = 320;
 
 export const AmbientAuraCanvas: React.FC<AmbientAuraCanvasProps> = ({
   theme,
+  accent = "mint",
   auraState,
   progressPercent,
   particlesEnabled,
@@ -132,6 +144,7 @@ export const AmbientAuraCanvas: React.FC<AmbientAuraCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef({
     theme,
+    accent,
     auraState,
     progressPercent,
     particlesEnabled,
@@ -139,6 +152,7 @@ export const AmbientAuraCanvas: React.FC<AmbientAuraCanvasProps> = ({
 
   stateRef.current = {
     theme,
+    accent,
     auraState,
     progressPercent,
     particlesEnabled,
@@ -210,7 +224,11 @@ export const AmbientAuraCanvas: React.FC<AmbientAuraCanvasProps> = ({
     window.addEventListener("mouseleave", onMouseLeave, { passive: true });
     window.addEventListener("resize", resize);
 
-    const initial = resolveVisualTarget(stateRef.current.auraState, stateRef.current.theme);
+    const initial = resolveVisualTarget(
+      stateRef.current.auraState,
+      stateRef.current.theme,
+      stateRef.current.accent
+    );
     let currentPrimary = initial.primary;
     let currentSecondary = initial.secondary;
     let currentSpeed = initial.speedMultiplier;
@@ -233,7 +251,7 @@ export const AmbientAuraCanvas: React.FC<AmbientAuraCanvasProps> = ({
       const timeSec = now * 0.001;
 
       const cur = stateRef.current;
-      const target = resolveVisualTarget(cur.auraState, cur.theme);
+      const target = resolveVisualTarget(cur.auraState, cur.theme, cur.accent);
       const isLight = cur.theme === "light";
 
       const smooth = 0.055 * dt;

@@ -762,6 +762,7 @@ export interface AppearanceSettings {
   textSize: TextSize;
   motionLevel: MotionLevel;
   layoutDensity?: LayoutDensity;
+  fontFamily?: string;
 }
 
 export interface GlobalSettings {

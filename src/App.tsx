@@ -55,9 +55,14 @@ export const App: React.FC = () => {
         <div className="h-screen w-screen overflow-hidden flex flex-col forge-ambient-window text-[var(--label-primary)] relative">
           <AmbientAuraCanvas
             theme={normalizeThemeMode(settings?.theme)}
+            accent={settings?.appAccent ?? "mint"}
             auraState="idle"
             progressPercent={0}
             particlesEnabled={settings?.ambientParticles !== false}
+          />
+          <div
+            aria-hidden="true"
+            className="forge-top-accent-glow fixed inset-x-0 top-0 h-[360px] pointer-events-none z-0"
           />
           <div className="relative z-10 h-full w-full flex flex-col overflow-hidden">
             <ForgeTitleBar
@@ -91,9 +96,14 @@ export const App: React.FC = () => {
           <div className="h-screen w-screen overflow-hidden flex flex-col forge-ambient-window text-[var(--label-primary)] relative">
             <AmbientAuraCanvas
               theme={settings.theme ?? "dark"}
+              accent={settings.appAccent ?? "mint"}
               auraState={aura.state}
               progressPercent={aura.progressPercent}
               particlesEnabled={aura.particlesEnabled}
+            />
+            <div
+              aria-hidden="true"
+              className="forge-top-accent-glow fixed inset-x-0 top-0 h-[360px] pointer-events-none z-0"
             />
             <div
               aria-hidden="true"

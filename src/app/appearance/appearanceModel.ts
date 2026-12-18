@@ -2,6 +2,8 @@ import type { ResolvedMotionLevel } from "../../components/motion/motionTokens";
 import type { AppearanceSettings, LayoutDensity, MotionLevel, TextSize } from "../../types/models";
 
 export const TEXT_SCALE_CSS_VARIABLE = "--ui-text-scale";
+export const FONT_FAMILY_CSS_VARIABLE = "--ui-font-family";
+export const DEFAULT_FONT_FAMILY = "Inter";
 
 export const DEFAULT_UI_SCALE_PERCENT = 100;
 export const UI_SCALE_STEPS: readonly number[] = [75, 80, 90, 100, 110, 125, 150];
@@ -33,10 +35,25 @@ export const LAYOUT_DENSITY_ORDER: readonly LayoutDensity[] = [
 
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
   uiScalePercent: DEFAULT_UI_SCALE_PERCENT,
-  textSize: "default",
+  textSize: "large",
   motionLevel: "standard",
-  layoutDensity: "elegant",
+  layoutDensity: "compact",
+  fontFamily: DEFAULT_FONT_FAMILY,
 };
+
+export function normalizeFontFamily(raw: unknown): string {
+  if (typeof raw !== "string") return DEFAULT_FONT_FAMILY;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : DEFAULT_FONT_FAMILY;
+}
+
+export function buildFontFamilyStack(fontFamily: string): string {
+  const clean = normalizeFontFamily(fontFamily).replace(/["\\]/g, "");
+  if (clean.toLowerCase() === "inter") {
+    return `"Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif`;
+  }
+  return `"${clean}", "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif`;
+}
 
 export type UiScaleDirection = "in" | "out";
 
@@ -76,6 +93,7 @@ export function normalizeAppearance(raw: Partial<AppearanceSettings> | null | un
     layoutDensity: isLayoutDensity(raw?.layoutDensity)
       ? raw.layoutDensity
       : DEFAULT_APPEARANCE.layoutDensity,
+    fontFamily: normalizeFontFamily(raw?.fontFamily),
   };
 }
 

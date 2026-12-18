@@ -351,7 +351,7 @@ export const SettingsView: React.FC<{
         "idioma portugues english linguagem logs console rolagem automatica compacto limite historico language scroll history"
       ),
       appearanceDensity: check(
-        "aparencia cores paleta tema light dark black espacamento densidade compacto elegante espacoso particulas fundo appearance colors palette theme spacing density compact elegant spacious particles"
+        "aparencia cores paleta tema light dark black espacamento densidade compacto elegante espacoso particulas fundo fonte font inter tipografia brilho topo appearance colors palette theme spacing density compact elegant spacious particles font typography glow"
       ),
       appearanceScale: check(
         "aparencia escala zoom interface tamanho fonte texto letra aumentar diminuir ctrl acessibilidade appearance scale font text size accessibility"

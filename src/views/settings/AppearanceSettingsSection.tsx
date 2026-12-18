@@ -1,8 +1,11 @@
-import React from "react";
-import { Check, Minus, Plus, RotateCcw } from "lucide-react";
-import { ForgeButton, ForgeCard, ForgeRadio, ForgeSwitch } from "../../components/ForgeUI";
+import React, { useEffect, useMemo, useState } from "react";
+import { Check, Minus, Plus, RotateCcw, Type } from "lucide-react";
+import { api } from "../../api/tauri";
+import { DEFAULT_FONT_FAMILY } from "../../app/appearance/appearanceModel";
+import { ForgeButton, ForgeCard, ForgeRadio, ForgeSelect, ForgeSwitch } from "../../components/ForgeUI";
 import { ForgeSegmentedControl, type ForgeSegmentedOption } from "../../components/ForgeSegmentedControl";
 import { useI18n } from "../../i18n";
+import { PROFILE_ACCENTS } from "../../utils/format";
 import type {
   AppearanceSettings,
   LayoutDensity,
@@ -52,22 +55,6 @@ const DENSITY_OPTIONS: readonly LabeledOption<LayoutDensity>[] = [
     descriptionPt: "Mais respiro",
     descriptionEn: "More breathing room",
   },
-];
-
-const ACCENT_PALETTES: readonly {
-  id: ProfileAccentColor;
-  pt: string;
-  en: string;
-  grad: string;
-}[] = [
-  { id: "mint", pt: "Esmeralda Aurora", en: "Aurora Emerald", grad: "linear-gradient(90deg, #10b981, #34d399)" },
-  { id: "blue", pt: "Oceano Safira", en: "Sapphire Ocean", grad: "linear-gradient(90deg, #2563eb, #60a5fa)" },
-  { id: "purple", pt: "Violeta Cósmico", en: "Cosmic Violet", grad: "linear-gradient(90deg, #7c3aed, #a78bfa)" },
-  { id: "pink", pt: "Rosa Quartzo", en: "Rose Quartz", grad: "linear-gradient(90deg, #db2777, #f472b6)" },
-  { id: "orange", pt: "Âmbar Solar", en: "Solar Amber", grad: "linear-gradient(90deg, #ea580c, #fb923c)" },
-  { id: "yellow", pt: "Ouro Estelar", en: "Stellar Gold", grad: "linear-gradient(90deg, #ca8a04, #facc15)" },
-  { id: "ruby", pt: "Rubi Carmim", en: "Crimson Ruby", grad: "linear-gradient(90deg, #dc2626, #f87171)" },
-  { id: "titanium", pt: "Grafite Prata", en: "Silver Graphite", grad: "linear-gradient(90deg, #64748b, #cbd5e1)" },
 ];
 
 const THEME_OPTIONS: readonly { id: ThemeMode; label: string }[] = [
@@ -155,7 +142,37 @@ export const AppearanceSettingsSection: React.FC<{
   } = controls;
   const percent = appearance.uiScalePercent;
   const isDefaultScale = percent === defaultScalePercent;
-  const currentDensity: LayoutDensity = appearance.layoutDensity ?? "elegant";
+  const currentDensity: LayoutDensity = appearance.layoutDensity ?? "compact";
+  const currentFontFamily = (appearance.fontFamily || DEFAULT_FONT_FAMILY).trim() || DEFAULT_FONT_FAMILY;
+
+  const [systemFonts, setSystemFonts] = useState<string[]>([DEFAULT_FONT_FAMILY]);
+  const [fontFilter, setFontFilter] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    api
+      .listSystemFonts()
+      .then((list) => {
+        if (!alive || !Array.isArray(list) || list.length === 0) return;
+        setSystemFonts(list);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const availableFonts = useMemo(() => {
+    const query = fontFilter.trim().toLowerCase();
+    const base = systemFonts.includes(currentFontFamily)
+      ? systemFonts
+      : [currentFontFamily, ...systemFonts];
+    const withoutDefault = base.filter((f) => f.toLowerCase() !== "inter");
+    const filtered = query
+      ? withoutDefault.filter((f) => f.toLowerCase().includes(query))
+      : withoutDefault;
+    return [DEFAULT_FONT_FAMILY, ...filtered];
+  }, [systemFonts, currentFontFamily, fontFilter]);
 
   const scaleOptions: ForgeSegmentedOption<number>[] = scaleSteps.map((step) => ({
     id: step,
@@ -178,8 +195,8 @@ export const AppearanceSettingsSection: React.FC<{
               </h3>
               <p className="text-[12px] leading-[16px] text-[var(--label-secondary)] m-0">
                 {t(
-                  "Escolha o tema (Light, Dark ou Black), a paleta de destaque e a densidade dos cartões e controles.",
-                  "Choose theme (Light, Dark, or Black), accent palette, and card/control spacing density."
+                  "A cor selecionada ilumina o topo da janela (some durante a build e volta ao concluir), botões, abas, partículas e destaques.",
+                  "The selected palette illuminates the top window glow (fading out during builds and returning when finished), buttons, tabs, particles, and highlights."
                 )}
               </p>
             </div>
@@ -188,10 +205,11 @@ export const AppearanceSettingsSection: React.FC<{
               variant="secondary"
               onClick={() => {
                 onChange({
-                  layoutDensity: "elegant",
-                  textSize: "default",
+                  layoutDensity: "compact",
+                  textSize: "large",
                   uiScalePercent: defaultScalePercent,
                   motionLevel: "standard",
+                  fontFamily: DEFAULT_FONT_FAMILY,
                 });
               }}
             >
@@ -200,35 +218,46 @@ export const AppearanceSettingsSection: React.FC<{
             </ForgeButton>
           </div>
 
-          {/* Paleta de Cores */}
+          {/* Paleta de Cores Expressiva */}
           <div className="flex flex-col gap-[8px]">
             <span className="text-[10.5px] font-bold uppercase tracking-[0.06em] text-[var(--label-secondary)]">
               {t("Paleta de Cores", "Color Palette")}
             </span>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-[8px]">
-              {ACCENT_PALETTES.map((pal) => {
+              {PROFILE_ACCENTS.map((pal) => {
                 const active = appAccent === pal.id;
+                const grad = `linear-gradient(90deg, ${pal.hex} 0%, ${pal.hexMid} 52%, ${pal.hexEnd} 100%)`;
                 return (
                   <button
                     key={pal.id}
                     type="button"
                     onClick={(e) => onChangeAppAccent(pal.id, e)}
-                    className={`rounded-[11px] border p-[9px] flex flex-col gap-[7px] text-left cursor-pointer transition-all ${
+                    style={
                       active
-                        ? "border-[var(--profile-accent)] bg-[var(--profile-tint)]/55"
+                        ? {
+                            boxShadow: `0 0 0 1px ${pal.hex}, 0 8px 20px -10px ${pal.hex}`,
+                          }
+                        : undefined
+                    }
+                    className={`rounded-[11px] border p-[9px] flex flex-col gap-[8px] text-left cursor-pointer transition-all ${
+                      active
+                        ? "border-transparent bg-[var(--profile-tint)]/65"
                         : "border-[var(--divider)] bg-[var(--fill-secondary)] hover:bg-[var(--fill-hover)]"
                     }`}
                   >
                     <span
-                      className="h-[10px] w-full rounded-full block"
-                      style={{ background: pal.grad }}
+                      className="h-[13px] w-full rounded-full block shadow-inner"
+                      style={{
+                        background: grad,
+                        boxShadow: `0 2px 10px -2px ${pal.hex}66`,
+                      }}
                     />
                     <div className="flex items-center justify-between gap-[6px]">
-                      <span className="text-[11.5px] font-medium text-[var(--label-primary)] truncate">
-                        {t(pal.pt, pal.en)}
+                      <span className="text-[11.5px] font-semibold text-[var(--label-primary)] truncate">
+                        {t(pal.label, pal.labelEn)}
                       </span>
                       {active && (
-                        <Check className="w-[12px] h-[12px] text-[var(--profile-ink)] shrink-0" />
+                        <Check className="w-[12.5px] h-[12.5px] text-[var(--profile-ink)] shrink-0" />
                       )}
                     </div>
                   </button>
@@ -299,6 +328,66 @@ export const AppearanceSettingsSection: React.FC<{
                   );
                 })}
               </div>
+            </div>
+          </div>
+
+          {/* Fonte do Aplicativo (Inter padrão + fontes instaladas no PC) */}
+          <div className="border-t border-[var(--divider)] pt-[14px] flex flex-col gap-[10px]">
+            <div className="flex items-center justify-between gap-[10px] flex-wrap">
+              <div className="flex items-center gap-[8px] min-w-0">
+                <Type className="w-[15px] h-[15px] text-[var(--profile-ink)] shrink-0" />
+                <div className="flex flex-col gap-[1px]">
+                  <span className="text-[13px] font-semibold text-[var(--label-primary)]">
+                    {t("Fonte do aplicativo", "Application font")}
+                  </span>
+                  <span className="text-[11.5px] text-[var(--label-secondary)]">
+                    {t(
+                      "Padrão Inter em todo o app, ou selecione qualquer fonte instalada neste PC.",
+                      "Inter by default across the app, or choose any font installed on this PC."
+                    )}
+                  </span>
+                </div>
+              </div>
+              {currentFontFamily.toLowerCase() !== "inter" && (
+                <ForgeButton
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setFontFilter("");
+                    onChange({ fontFamily: DEFAULT_FONT_FAMILY });
+                  }}
+                >
+                  <RotateCcw className="w-[12.5px] h-[12.5px]" />
+                  {t("Usar Inter (padrão)", "Use Inter (default)")}
+                </ForgeButton>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-[10px] items-center">
+              <ForgeSelect
+                value={currentFontFamily}
+                onChange={(e) => onChange({ fontFamily: e.target.value })}
+                aria-label={t("Fonte do aplicativo", "Application font")}
+              >
+                {availableFonts.map((fontName) => (
+                  <option key={fontName} value={fontName}>
+                    {fontName === DEFAULT_FONT_FAMILY
+                      ? t("Inter (Padrão do Studio)", "Inter (Studio Default)")
+                      : fontName}
+                  </option>
+                ))}
+              </ForgeSelect>
+
+              <input
+                type="text"
+                value={fontFilter}
+                onChange={(e) => setFontFilter(e.target.value)}
+                placeholder={t(
+                  `Filtrar ${systemFonts.length} fontes instaladas no PC…`,
+                  `Filter ${systemFonts.length} installed PC fonts…`
+                )}
+                className="h-[var(--density-control-h)] w-full rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[var(--density-control-px)] text-[12.5px] text-[var(--label-primary)] placeholder:text-[var(--label-secondary)]/70 outline-none focus:border-[var(--profile-accent)] transition-colors"
+              />
             </div>
           </div>
 

@@ -1051,6 +1051,99 @@ pub fn discover_unreal_projects(
     results
 }
 
+const FONT_STYLE_SUFFIXES: &[&str] = &[
+    "regular",
+    "bold",
+    "italic",
+    "oblique",
+    "light",
+    "extralight",
+    "extra light",
+    "ultralight",
+    "thin",
+    "medium",
+    "semibold",
+    "semi bold",
+    "demibold",
+    "demi bold",
+    "extrabold",
+    "extra bold",
+    "ultrabold",
+    "black",
+    "heavy",
+    "book",
+    "roman",
+    "condensed",
+    "semicondensed",
+    "narrow",
+    "wide",
+    "extended",
+    "slanted",
+    "variable",
+];
+
+pub fn parse_registry_font_family(value_name: &str) -> Option<String> {
+    // Strip trailing "(TrueType)", "(OpenType)", "(All res)" markers
+    let base = match value_name.find('(') {
+        Some(idx) => value_name[..idx].trim(),
+        None => value_name.trim(),
+    };
+    if base.is_empty() || base.contains('&') {
+        return None;
+    }
+
+    let mut current = base.to_string();
+    loop {
+        let lower = current.to_ascii_lowercase();
+        let mut trimmed = None;
+        for suffix in FONT_STYLE_SUFFIXES {
+            if lower.ends_with(suffix) && current.len() > suffix.len() {
+                let cut = current.len() - suffix.len();
+                let before = &current[..cut];
+                if before.ends_with(' ') || before.ends_with('-') {
+                    let candidate = before.trim_end_matches([' ', '-']).trim();
+                    if !candidate.is_empty() {
+                        trimmed = Some(candidate.to_string());
+                        break;
+                    }
+                }
+            }
+        }
+        match trimmed {
+            Some(next) => current = next,
+            None => break,
+        }
+    }
+
+    let clean = current.trim();
+    if clean.is_empty() || clean.starts_with('@') {
+        return None;
+    }
+    Some(clean.to_string())
+}
+
+pub fn discover_system_fonts() -> Vec<String> {
+    let mut seen: HashMap<String, String> = HashMap::new();
+    seen.insert("inter".to_string(), "Inter".to_string());
+
+    for root in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
+        if let Ok(key) = RegKey::predef(root)
+            .open_subkey("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts")
+        {
+            for (name, _) in key.enum_values().flatten() {
+                if let Some(family) = parse_registry_font_family(&name) {
+                    let key_lower = family.to_ascii_lowercase();
+                    seen.entry(key_lower).or_insert(family);
+                }
+            }
+        }
+    }
+
+    let mut families: Vec<String> = seen.into_values().collect();
+    families.sort_by_key(|a| a.to_ascii_lowercase());
+    families
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1156,5 +1249,25 @@ CreatedProjectPaths=F:/Unreal Projects
         assert_eq!(beta.unwrap().matched_engine_id, None);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn parses_windows_registry_font_family_names_cleanly() {
+        assert_eq!(
+            parse_registry_font_family("Segoe UI Semibold Italic (TrueType)").as_deref(),
+            Some("Segoe UI")
+        );
+        assert_eq!(
+            parse_registry_font_family("JetBrains Mono Bold (TrueType)").as_deref(),
+            Some("JetBrains Mono")
+        );
+        assert_eq!(
+            parse_registry_font_family("Inter Regular (OpenType)").as_deref(),
+            Some("Inter")
+        );
+        assert_eq!(
+            parse_registry_font_family("Arial & Arial Narrow (TrueType)"),
+            None
+        );
     }
 }

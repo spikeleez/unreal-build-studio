@@ -101,6 +101,7 @@ export const api = {
   discoverIdes: () => invoke<IdeInstallation[]>("discover_ides"),
   discoverUnrealProjects: (extraRoots: string[] = []) =>
     invoke<DiscoveredUnrealProject[]>("discover_unreal_projects", { extraRoots }),
+  listSystemFonts: () => invoke<string[]>("list_system_fonts"),
   rescanEnvironment: () => invoke<RescanResult>("rescan_environment"),
   inspectProject: (uprojectPath: string) =>
     invoke<ProjectInspection>("inspect_project", { uprojectPath }),

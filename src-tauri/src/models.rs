@@ -195,8 +195,8 @@ fn default_ui_scale_percent() -> u16 {
 #[serde(rename_all = "snake_case")]
 pub enum TextSize {
     Small,
-    #[default]
     Default,
+    #[default]
     Large,
     ExtraLarge,
 }
@@ -215,10 +215,16 @@ pub enum MotionLevel {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum LayoutDensity {
-    Compact,
     #[default]
+    Compact,
     Elegant,
     Spacious,
+}
+
+pub const DEFAULT_FONT_FAMILY: &str = "Inter";
+
+fn default_font_family() -> String {
+    DEFAULT_FONT_FAMILY.to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -232,6 +238,8 @@ pub struct AppearanceSettings {
     pub motion_level: MotionLevel,
     #[serde(default)]
     pub layout_density: LayoutDensity,
+    #[serde(default = "default_font_family")]
+    pub font_family: String,
 }
 
 impl Default for AppearanceSettings {
@@ -241,6 +249,7 @@ impl Default for AppearanceSettings {
             text_size: TextSize::default(),
             motion_level: MotionLevel::default(),
             layout_density: LayoutDensity::default(),
+            font_family: default_font_family(),
         }
     }
 }

@@ -592,6 +592,11 @@ async fn discover_unreal_projects(
 }
 
 #[tauri::command]
+async fn list_system_fonts() -> Result<Vec<String>, String> {
+    run_blocking(move || Ok(discovery::discover_system_fonts())).await
+}
+
+#[tauri::command]
 async fn open_in_unreal_editor(
     state: State<'_, AppState>,
     uproject_path: String,
@@ -937,6 +942,7 @@ pub fn run() {
             discover_engines,
             discover_ides,
             discover_unreal_projects,
+            list_system_fonts,
             rescan_environment,
             inspect_project,
             inspect_hub_project_quick,

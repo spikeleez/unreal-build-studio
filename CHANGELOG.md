@@ -23,8 +23,10 @@ Seções marcadas como **Hotfix** são correções pequenas publicadas sem uma r
 - **Versionamento Inteligente & Portabilidade em Equipe (`versionLedger`)**:
   - Calcula automaticamente a próxima versão e o próximo número de build a partir da última build válida do histórico, com modos **Auto Patch (`+0.0.1`)**, **Auto Minor (`+0.1.0`)**, **Auto Major (`+1.0.0`)**, **Só Build #** ou **Manual**, e opção para ignorar builds com falha/canceladas na sequência.
   - Ao exportar o perfil (`.json`) ou salvar o padrão no repositório (`unreal-build.config.json`), a âncora da última build (`versionLedger`) vai gravada junto. Quando outra pessoa importar o perfil, o aplicativo reconcilia automaticamente `max(local, importado) + 1` para continuar a sequência sem colisões.
-- **Configurações redesenhadas, Densidade de Layout e temas Light / Dark / Black**:
+- **Configurações redesenhadas, Densidade de Layout, Fonte Inter/PC e Paletas Expressivas (`Light` / `Dark` / `Black`)**:
   - Tela de Configurações reorganizada com **barra vertical fixa de categorias** e busca integrada (*Visão Geral*, *Aparência & Cores*, *Geral & Interface*, *Ambiente & C++*, *Integrações & Cofre*, *Notificações & Som*, *Bandeja & Janela*, *MCP & IA* e *Atualizações*).
+  - **Fonte padrão `Inter`** em todo o aplicativo com seletor para escolher qualquer fonte instalada no Windows, além de novo padrão de fábrica otimizado (**Compacto**, **Escala 100%** e **Texto Grande**).
+  - **Paletas multi-tom expressivas e brilho ambiente no topo da janela**: as 8 paletas agora aplicam gradientes ricos nos botões, abas, partículas e em um halo luminoso no topo da janela que desaparece suavemente ao iniciar uma build e retorna quando ela termina.
   - Novo ajuste de **Espaçamento & Densidade** (**Compacto**, **Elegante** e **Espaçoso**) que adapta margens, paddings, espaçamento de cards e altura dos controles em todo o aplicativo.
   - Temas renomeados para **Light**, **Dark** e **Black**, e cabeçalho da barra lateral expandida rebalanceado com identidade do Studio e versão.
 
