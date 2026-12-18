@@ -12,6 +12,9 @@ export interface SmartVersionSummary {
   skipFailed: boolean;
   lastBuildNumber: number | null;
   lastVersion: string | null;
+  lastMajor: number | null;
+  lastMinor: number | null;
+  lastPatch: number | null;
   lastCommitSha: string | null;
   lastAuthor: string | null;
   lastBuildAtIso: string | null;
@@ -117,11 +120,18 @@ export function computeSmartVersionSummary(
   const nextVersion = formatVersionFromParts(vc, nextMajor, nextMinor, nextPatch, nextBuildNumber);
 
   if (ledgerAhead && ledger) {
+    const parsedLedger =
+      ledger.lastMajor > 0 || ledger.lastMinor > 0 || ledger.lastPatch > 0
+        ? ([ledger.lastMajor, ledger.lastMinor, ledger.lastPatch] as [number, number, number])
+        : parseSemverTriplet(ledger.lastVersion) ?? [vc.major, vc.minor, vc.patch];
     return {
       mode,
       skipFailed,
       lastBuildNumber: ledger.lastBuildNumber,
-      lastVersion: ledger.lastVersion || `${ledger.lastMajor}.${ledger.lastMinor}.${ledger.lastPatch}`,
+      lastVersion: ledger.lastVersion || `${parsedLedger[0]}.${parsedLedger[1]}.${parsedLedger[2]}`,
+      lastMajor: parsedLedger[0],
+      lastMinor: parsedLedger[1],
+      lastPatch: parsedLedger[2],
       lastCommitSha: ledger.lastCommitSha || null,
       lastAuthor: ledger.lastAuthor || null,
       lastBuildAtIso: ledger.lastBuildAtIso || null,
@@ -139,11 +149,19 @@ export function computeSmartVersionSummary(
   }
 
   if (bestHistory) {
+    const parsedHistory = parseSemverTriplet(bestHistory.version) ?? [
+      vc.major,
+      vc.minor,
+      vc.patch,
+    ];
     return {
       mode,
       skipFailed,
       lastBuildNumber: bestHistory.buildNumber,
       lastVersion: bestHistory.version,
+      lastMajor: parsedHistory[0],
+      lastMinor: parsedHistory[1],
+      lastPatch: parsedHistory[2],
       lastCommitSha: bestHistory.gitCommit ? bestHistory.gitCommit.slice(0, 7) : null,
       lastAuthor: bestHistory.author || ledger?.lastAuthor || null,
       lastBuildAtIso: bestHistory.finishedAt || bestHistory.startedAt,
@@ -165,6 +183,9 @@ export function computeSmartVersionSummary(
     skipFailed,
     lastBuildNumber: null,
     lastVersion: null,
+    lastMajor: null,
+    lastMinor: null,
+    lastPatch: null,
     lastCommitSha: null,
     lastAuthor: null,
     lastBuildAtIso: null,

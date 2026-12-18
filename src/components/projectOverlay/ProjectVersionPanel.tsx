@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, CheckCircle2, Download, Package, Save, XCircle } from "lucide-react";
 import { api } from "../../api/tauri";
 import {
@@ -56,6 +56,36 @@ export const ProjectVersionPanel: React.FC<ProjectVersionPanelProps> = ({
     [profile, history]
   );
 
+  // Immutable fallback anchor for brand-new profiles with no build history yet,
+  // preventing repeated mode switches from accumulating on top of mutated inputs.
+  const initialBaseRef = useRef({
+    profileId: profile.id,
+    major: vc.major,
+    minor: vc.minor,
+    patch: vc.patch,
+    buildNumber: vc.buildNumber,
+  });
+
+  useEffect(() => {
+    if (initialBaseRef.current.profileId !== profile.id) {
+      initialBaseRef.current = {
+        profileId: profile.id,
+        major: vc.major,
+        minor: vc.minor,
+        patch: vc.patch,
+        buildNumber: vc.buildNumber,
+      };
+    }
+  }, [profile.id, vc.major, vc.minor, vc.patch, vc.buildNumber]);
+
+  const anchorMajor = summary.lastMajor ?? initialBaseRef.current.major;
+  const anchorMinor = summary.lastMinor ?? initialBaseRef.current.minor;
+  const anchorPatch = summary.lastPatch ?? initialBaseRef.current.patch;
+  const anchorNextBuild =
+    summary.lastBuildNumber !== null
+      ? summary.lastBuildNumber + 1
+      : initialBaseRef.current.buildNumber;
+
   const activeBranch = resolveTargetBranchDisplay(profile, gitStatus);
   const shortSha = resolveTargetCommitDisplay(profile, gitStatus);
   const fullId = `${summary.nextVersion}+build.${summary.nextBuildNumber}.${shortSha}`;
@@ -67,29 +97,45 @@ export const ProjectVersionPanel: React.FC<ProjectVersionPanelProps> = ({
     });
   };
 
-  const handleSelectMode = (nextMode: SmartIncrementMode) => {
-    const baseMajor = vc.versionLedger?.lastMajor ?? vc.major;
-    const baseMinor = vc.versionLedger?.lastMinor ?? vc.minor;
-    const basePatch = vc.versionLedger?.lastPatch ?? vc.patch;
-    const hasAnchor = summary.lastBuildNumber !== null;
+  const patchManualField = (partial: Partial<BuildProfile["versionConfig"]>) => {
+    if (summary.lastMajor === null) {
+      initialBaseRef.current = {
+        profileId: profile.id,
+        major: partial.major ?? vc.major,
+        minor: partial.minor ?? vc.minor,
+        patch: partial.patch ?? vc.patch,
+        buildNumber: partial.buildNumber ?? vc.buildNumber,
+      };
+    }
+    patchVc(partial);
+  };
 
-    if (hasAnchor && nextMode !== "manual") {
-      const [nm, nmi, np] = advanceSemverTriplet(baseMajor, baseMinor, basePatch, nextMode);
-      const nextBuild = Math.max(vc.buildNumber, (summary.lastBuildNumber ?? 0) + 1);
+  const handleSelectMode = (nextMode: SmartIncrementMode) => {
+    if (nextMode === "manual") {
       patchVc({
-        smartIncrementMode: nextMode,
-        autoIncrementBuild: true,
-        major: nm,
-        minor: nmi,
-        patch: np,
-        buildNumber: nextBuild,
+        smartIncrementMode: "manual",
+        autoIncrementBuild: false,
+        major: anchorMajor,
+        minor: anchorMinor,
+        patch: anchorPatch,
+        buildNumber: anchorNextBuild,
       });
       return;
     }
 
+    const [nm, nmi, np] = advanceSemverTriplet(
+      anchorMajor,
+      anchorMinor,
+      anchorPatch,
+      nextMode
+    );
     patchVc({
       smartIncrementMode: nextMode,
-      autoIncrementBuild: nextMode !== "manual",
+      autoIncrementBuild: true,
+      major: nm,
+      minor: nmi,
+      patch: np,
+      buildNumber: anchorNextBuild,
     });
   };
 
@@ -125,44 +171,56 @@ export const ProjectVersionPanel: React.FC<ProjectVersionPanelProps> = ({
     }
   };
 
-  const modeCards: { id: SmartIncrementMode; title: string; preview: string }[] = useMemo(() => {
-    const baseMajor = vc.versionLedger?.lastMajor ?? vc.major;
-    const baseMinor = vc.versionLedger?.lastMinor ?? vc.minor;
-    const basePatch = vc.versionLedger?.lastPatch ?? vc.patch;
-    const nextB = summary.lastBuildNumber !== null ? summary.lastBuildNumber + 1 : vc.buildNumber;
+  const modeCards: { id: SmartIncrementMode; title: string; preview: string; tooltip: string }[] =
+    useMemo(() => {
+      const pPatch = advanceSemverTriplet(anchorMajor, anchorMinor, anchorPatch, "auto_patch");
+      const pMinor = advanceSemverTriplet(anchorMajor, anchorMinor, anchorPatch, "auto_minor");
+      const pMajor = advanceSemverTriplet(anchorMajor, anchorMinor, anchorPatch, "auto_major");
 
-    const pPatch = advanceSemverTriplet(baseMajor, baseMinor, basePatch, "auto_patch");
-    const pMinor = advanceSemverTriplet(baseMajor, baseMinor, basePatch, "auto_minor");
-    const pMajor = advanceSemverTriplet(baseMajor, baseMinor, basePatch, "auto_major");
+      const fullPatch = formatVersionFromParts(vc, pPatch[0], pPatch[1], pPatch[2], anchorNextBuild);
+      const fullMinor = formatVersionFromParts(vc, pMinor[0], pMinor[1], pMinor[2], anchorNextBuild);
+      const fullMajor = formatVersionFromParts(vc, pMajor[0], pMajor[1], pMajor[2], anchorNextBuild);
+      const fullBuildOnly = formatVersionFromParts(
+        vc,
+        anchorMajor,
+        anchorMinor,
+        anchorPatch,
+        anchorNextBuild
+      );
 
-    return [
-      {
-        id: "auto_patch",
-        title: t("Auto Patch", "Auto Patch"),
-        preview: `+0.0.1 · v${formatVersionFromParts(vc, pPatch[0], pPatch[1], pPatch[2], nextB)}`,
-      },
-      {
-        id: "auto_minor",
-        title: t("Auto Minor", "Auto Minor"),
-        preview: `+0.1.0 · v${formatVersionFromParts(vc, pMinor[0], pMinor[1], pMinor[2], nextB)}`,
-      },
-      {
-        id: "auto_major",
-        title: t("Auto Major", "Auto Major"),
-        preview: `+1.0.0 · v${formatVersionFromParts(vc, pMajor[0], pMajor[1], pMajor[2], nextB)}`,
-      },
-      {
-        id: "build_only",
-        title: t("Só Build #", "Build # Only"),
-        preview: `v${baseMajor}.${baseMinor}.${basePatch} #${nextB}`,
-      },
-      {
-        id: "manual",
-        title: t("Manual", "Manual"),
-        preview: t("Sem incremento", "No auto bump"),
-      },
-    ];
-  }, [vc, summary.lastBuildNumber, t]);
+      return [
+        {
+          id: "auto_patch",
+          title: t("Auto Patch", "Auto Patch"),
+          preview: `v${pPatch[0]}.${pPatch[1]}.${pPatch[2]}`,
+          tooltip: `v${fullPatch} (#${anchorNextBuild})`,
+        },
+        {
+          id: "auto_minor",
+          title: t("Auto Minor", "Auto Minor"),
+          preview: `v${pMinor[0]}.${pMinor[1]}.${pMinor[2]}`,
+          tooltip: `v${fullMinor} (#${anchorNextBuild})`,
+        },
+        {
+          id: "auto_major",
+          title: t("Auto Major", "Auto Major"),
+          preview: `v${pMajor[0]}.${pMajor[1]}.${pMajor[2]}`,
+          tooltip: `v${fullMajor} (#${anchorNextBuild})`,
+        },
+        {
+          id: "build_only",
+          title: t("Só Build #", "Build # Only"),
+          preview: `v${anchorMajor}.${anchorMinor}.${anchorPatch} #${anchorNextBuild}`,
+          tooltip: `v${fullBuildOnly} (#${anchorNextBuild})`,
+        },
+        {
+          id: "manual",
+          title: t("Manual", "Manual"),
+          preview: t("Fixo", "Manual"),
+          tooltip: t("Controle manual de Major, Minor, Patch e Build #", "Manual control of Major, Minor, Patch and Build #"),
+        },
+      ];
+    }, [vc, anchorMajor, anchorMinor, anchorPatch, anchorNextBuild, t]);
 
   return (
     <div className="flex flex-col gap-[16px]">
@@ -273,6 +331,7 @@ export const ProjectVersionPanel: React.FC<ProjectVersionPanelProps> = ({
                   <button
                     key={m.id}
                     type="button"
+                    title={m.tooltip}
                     onClick={() => handleSelectMode(m.id)}
                     className={`rounded-[9px] border px-[9px] py-[8px] text-left flex flex-col gap-[2px] cursor-pointer transition-all ${
                       active
@@ -302,7 +361,9 @@ export const ProjectVersionPanel: React.FC<ProjectVersionPanelProps> = ({
                   type="number"
                   min={0}
                   value={vc.major}
-                  onChange={(e) => patchVc({ major: Math.max(0, Number(e.target.value) || 0) })}
+                  onChange={(e) =>
+                    patchManualField({ major: Math.max(0, Number(e.target.value) || 0) })
+                  }
                 />
               </ForgeFieldLabel>
               <ForgeFieldLabel label="Minor">
@@ -310,7 +371,9 @@ export const ProjectVersionPanel: React.FC<ProjectVersionPanelProps> = ({
                   type="number"
                   min={0}
                   value={vc.minor}
-                  onChange={(e) => patchVc({ minor: Math.max(0, Number(e.target.value) || 0) })}
+                  onChange={(e) =>
+                    patchManualField({ minor: Math.max(0, Number(e.target.value) || 0) })
+                  }
                 />
               </ForgeFieldLabel>
               <ForgeFieldLabel label="Patch">
@@ -318,7 +381,9 @@ export const ProjectVersionPanel: React.FC<ProjectVersionPanelProps> = ({
                   type="number"
                   min={0}
                   value={vc.patch}
-                  onChange={(e) => patchVc({ patch: Math.max(0, Number(e.target.value) || 0) })}
+                  onChange={(e) =>
+                    patchManualField({ patch: Math.max(0, Number(e.target.value) || 0) })
+                  }
                 />
               </ForgeFieldLabel>
               <ForgeFieldLabel label={t("Próxima Build #", "Next Build #")}>
@@ -327,7 +392,7 @@ export const ProjectVersionPanel: React.FC<ProjectVersionPanelProps> = ({
                   min={1}
                   value={vc.buildNumber}
                   onChange={(e) =>
-                    patchVc({ buildNumber: Math.max(1, Number(e.target.value) || 1) })
+                    patchManualField({ buildNumber: Math.max(1, Number(e.target.value) || 1) })
                   }
                 />
               </ForgeFieldLabel>
