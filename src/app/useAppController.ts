@@ -16,6 +16,7 @@ import type {
   ThemeMode,
 } from "../types/models";
 import { formatPullBranchMessage, normalizeThemeMode } from "../utils/format";
+import { mergeImportedVersionConfig } from "../utils/smartVersioning";
 import { resolveUploadSourceDir } from "../utils/uploadSource";
 import { useLatestRef } from "../hooks/useLatestRef";
 import { useAutomationRunEvents } from "../hooks/useAutomationRunEvents";
@@ -30,6 +31,7 @@ import { useLivePreviews } from "./hooks/useLivePreviews";
 import { usePipelineRun } from "./hooks/usePipelineRun";
 import { EMPTY_PROFILE_SECRETS, useProfilesState } from "./hooks/useProfilesState";
 import { useProjectInspection } from "./hooks/useProjectInspection";
+import { useProjectOverlay, type ProjectOverlayTab } from "./hooks/useProjectOverlay";
 import { useScreenNavigation } from "./hooks/useScreenNavigation";
 import { useSettingsState } from "./hooks/useSettingsState";
 import { useTraySnapshotSync } from "./hooks/useTraySnapshotSync";
@@ -124,10 +126,12 @@ export function useAppController() {
 
   const project = useProjectInspection(setProfiles);
   const { refreshProjectAndGit } = project;
+  const projectOverlay = useProjectOverlay();
   const environment = useEnvironmentStatus();
   const { refreshDiskAndSdk } = environment;
   const updates = useAppUpdates();
   const pipeline = usePipelineRun(setScreen);
+  const [runningProfileId, setRunningProfileId] = useState<string | null>(null);
 
   const [history, setHistory] = useState<BuildHistoryEntry[]>([]);
   const [selectedHistoryEntry, setSelectedHistoryEntry] = useState<BuildHistoryEntry | null>(null);
@@ -146,7 +150,8 @@ export function useAppController() {
     project.inspection,
     project.gitStatus,
     project.ghSummary,
-    navigation.screen
+    navigation.screen,
+    projectOverlay.overlayTab
   );
 
   const closeFlow = useAppCloseFlow(settings, pipeline.isRunning, persistSettings);
@@ -752,6 +757,62 @@ export function useAppController() {
     }
   };
 
+  const openProjectOverlay = async (targetProfile: BuildProfile, tab: ProjectOverlayTab) => {
+    if (targetProfile.id !== activeProfileId) {
+      await selectProfile(targetProfile.id);
+    }
+    projectOverlay.openOverlay(tab);
+  };
+
+  const quickStartPlatformBuild = async (
+    targetProfile: BuildProfile,
+    platform: "Win64" | "Android" | "Linux"
+  ) => {
+    if (pipeline.isRunning) {
+      showToast(
+        t(
+          "Já existe uma build em execução. Acompanhe pelo Console ou adicione à Fila.",
+          "A build is already running. Check the Console or add to the Queue."
+        )
+      );
+      return;
+    }
+    const updated: BuildProfile = {
+      ...targetProfile,
+      unrealConfig: {
+        ...targetProfile.unrealConfig,
+        platform,
+      },
+    };
+    const canSteam =
+      platform !== "Android" &&
+      updated.steamConfig.enabledInPipeline &&
+      Boolean(updated.steamConfig.appId.trim());
+    const mode: PipelineActionMode = canSteam ? "full_pipeline" : "unreal_only";
+    try {
+      const saved = await api.saveProfile(updated);
+      replaceProfile(saved);
+      if (saved.id !== activeProfileId) {
+        setActiveProfileId(saved.id);
+      }
+      setDirtyDraft(false);
+      setRunningProfileId(saved.id);
+      pipeline.beginRun(mode, t);
+      await api.startPipeline(saved, mode, null, null);
+      const platLabel = platform === "Win64" ? "Windows" : platform;
+      showToast(
+        t(
+          `Build ${platLabel} iniciada para ${saved.name} (${saved.unrealConfig.configuration}).`,
+          `${platLabel} build started for ${saved.name} (${saved.unrealConfig.configuration}).`
+        )
+      );
+    } catch (e) {
+      setIsRunning(false);
+      setRunningProfileId(null);
+      showToast(t(`Não foi possível iniciar: ${String(e)}`, `Unable to start: ${String(e)}`));
+    }
+  };
+
   const startPipeline = async (
     mode: PipelineActionMode,
     overrideDir: string | null = null,
@@ -764,11 +825,13 @@ export function useAppController() {
       const saved = await api.saveProfile(target);
       replaceProfile(saved);
       setDirtyDraft(false);
+      setRunningProfileId(saved.id);
       pipeline.beginRun(mode, t);
       setScreen("run");
       await api.startPipeline(saved, mode, overrideDir, runOverrides ?? null);
     } catch (e) {
       setIsRunning(false);
+      setRunningProfileId(null);
       showToast(t(`Não foi possível iniciar: ${String(e)}`, `Unable to start: ${String(e)}`));
     }
   };
@@ -788,7 +851,11 @@ export function useAppController() {
           ? {
               ...activeProfile,
               gitConfig: imported.gitConfig,
-              versionConfig: imported.versionConfig,
+              versionConfig: mergeImportedVersionConfig(
+                activeProfile,
+                imported.versionConfig,
+                history
+              ),
               unrealConfig: {
                 ...imported.unrealConfig,
                 signPakKeyFile: activeProfile.unrealConfig.signPakKeyFile,
@@ -957,6 +1024,7 @@ export function useAppController() {
   const handlePipelineFinished = async (payload: PipelineFinishedEvent) => {
     const stageAtEnd = pipeline.progress?.stage || "build";
     pipeline.markStopped();
+    setRunningProfileId(null);
     setCancelModalOpen(false);
     closeFlow.dismissActiveTaskExit();
 
@@ -1128,6 +1196,8 @@ export function useAppController() {
     appearance,
     profilesState,
     project,
+    projectOverlay,
+    runningProfileId,
     environment,
     updates,
     pipeline,
@@ -1181,6 +1251,8 @@ export function useAppController() {
       dismissPatchNotes,
       saveSpecificProfile,
       openPlatformBuild,
+      openProjectOverlay,
+      quickStartPlatformBuild,
       createHubGameProfile,
       resetProjectToRepo,
       saveProjectToRepo,

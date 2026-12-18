@@ -63,14 +63,20 @@ impl ProfileService {
     }
 
     pub(crate) fn export_json(&self, profile_id: &str) -> Result<String, String> {
-        let profile = self.get(profile_id)?;
+        let mut profile = self.get(profile_id)?;
+        let history = storage::load_history(&self.data_dir).unwrap_or_default();
+        if let Some(ledger) = crate::versioning::build_ledger_from_history(&profile, &history) {
+            profile.version_config.version_ledger = Some(ledger);
+        }
         let settings = storage::load_settings(&self.data_dir).ok();
         let envelope = storage::build_export_envelope_signed(&profile, settings.as_ref());
         serde_json::to_string_pretty(&envelope).map_err(|e| format!("Erro exportando JSON: {e}"))
     }
 
     pub(crate) fn import_json(&self, raw_json: &str) -> Result<BuildProfile, String> {
-        let imported = storage::parse_imported_profile(raw_json)?;
+        let mut imported = storage::parse_imported_profile(raw_json)?;
+        let history = storage::load_history(&self.data_dir).unwrap_or_default();
+        crate::versioning::reconcile_imported_versioning(None, &mut imported, &history);
         storage::save_profile(&self.data_dir, imported)
     }
 }

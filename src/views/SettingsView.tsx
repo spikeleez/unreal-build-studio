@@ -1390,25 +1390,16 @@ export const SettingsView: React.FC<{
                     />
                   </ForgeFieldLabel>
 
-                  <div className="flex flex-wrap items-center gap-[10px] pt-[2px]">
-                    {globalSecretsStatus.hasGithubPat && (
+                  {globalSecretsStatus.hasGithubPat && (
+                    <div className="flex flex-wrap items-center gap-[10px] pt-[2px]">
                       <ForgeButton
                         size="sm"
                         onClick={() => onSaveGithubPat("")}
                       >
                         {t("Remover token GitHub", "Remove GitHub token")}
                       </ForgeButton>
-                    )}
-                    <ForgeButton
-                      size="sm"
-                      onClick={() => onNavigate("steam")}
-                    >
-                      {t(
-                        "Credenciais Steam do perfil ativo →",
-                        "Active profile Steam credentials →"
-                      )}
-                    </ForgeButton>
-                  </div>
+                    </div>
+                  )}
                 </ForgeCard>
               )}
             </div>

@@ -350,6 +350,30 @@ export interface BuildLogSummary {
   warnings: LogIssue[];
 }
 
+export type SmartIncrementMode =
+  | "build_only"
+  | "auto_patch"
+  | "auto_minor"
+  | "auto_major"
+  | "manual";
+
+export interface VersionLedger {
+  lastBuildNumber: number;
+  lastVersion: string;
+  lastMajor: number;
+  lastMinor: number;
+  lastPatch: number;
+  lastBuildStatus?: BuildStatus | null;
+  lastCommitSha: string;
+  lastAuthor: string;
+  lastBuildAtIso: string;
+  lastPlatform: string;
+  lastConfiguration: string;
+  lastSteamBuildId?: string | null;
+  nextSuggestedBuildNumber: number;
+  nextSuggestedVersion: string;
+}
+
 export interface VersionConfig {
   major: number;
   minor: number;
@@ -361,6 +385,9 @@ export interface VersionConfig {
   versionTemplate: string;
   steamDescTemplate: string;
   releaseNotes?: string;
+  smartIncrementMode?: SmartIncrementMode;
+  skipFailedBuilds?: boolean;
+  versionLedger?: VersionLedger | null;
 }
 
 export interface UnrealBuildConfig {

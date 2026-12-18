@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, Palette, SunMoon, X } from "lucide-react";
+import { Check, ChevronDown, SunMoon, X } from "lucide-react";
 import { useLatestRef } from "../hooks/useLatestRef";
 import { useMotionTokens } from "./motion/MotionPreference";
 import {
@@ -509,7 +509,6 @@ const PRIMARY_NAV: NavEntry[] = [
   { id: "history", pt: "Histórico de builds", en: "Build history", icon: ForgeIconHistory },
   { id: "automation", pt: "Fila & agendamento", en: "Queue & schedule", icon: ForgeIconAutomation },
   { id: "notifications", pt: "Notificações", en: "Notifications", icon: ForgeIconBell },
-  { id: "appearance", pt: "Aparência", en: "Appearance", icon: Palette },
 ];
 
 export const ForgeSidebar: React.FC<{
@@ -648,7 +647,7 @@ export const ForgeSidebar: React.FC<{
   const themeLabelMap: Record<ThemeMode, string> = {
     light: t("Claro", "Light"),
     dark: t("Cinza", "Gray"),
-    onyx: t("Escuro", "Dark"),
+    onyx: "Blackout",
   };
 
   return (
@@ -756,7 +755,7 @@ export const ForgeSidebar: React.FC<{
                 [
                   { id: "light" as ThemeMode, pt: "Claro", en: "Light" },
                   { id: "dark" as ThemeMode, pt: "Cinza", en: "Gray" },
-                  { id: "onyx" as ThemeMode, pt: "Escuro", en: "Dark" },
+                  { id: "onyx" as ThemeMode, pt: "Blackout", en: "Blackout" },
                 ] as const
               ).map((opt) => {
                 const active = theme === opt.id;
@@ -832,7 +831,7 @@ export const ForgeSidebar: React.FC<{
         {!isCompact && (
           <button
             type="button"
-            onClick={() => onNavigate("output")}
+            onClick={() => onNavigate("settings")}
             className="flex flex-col gap-[2px] pt-[6px] border-t border-[var(--divider)] text-left cursor-pointer"
           >
             <span

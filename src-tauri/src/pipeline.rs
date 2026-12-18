@@ -473,14 +473,18 @@ fn restore_config_variant(session: Option<ConfigVariantSession>, sink: &LogSink)
     }
 }
 
-fn persist_next_build_number(data_dir: &Path, profile: &mut BuildProfile, used_build_number: u32) {
-    let next = used_build_number.saturating_add(1);
+fn persist_post_build_versioning(
+    data_dir: &Path,
+    profile: &mut BuildProfile,
+    entry: &BuildHistoryEntry,
+    author: &str,
+) {
     let mut latest = get_profile(data_dir, &profile.id).unwrap_or_else(|_| profile.clone());
-    latest.version_config.build_number = latest.version_config.build_number.max(next);
+    crate::versioning::record_build_in_ledger(&mut latest.version_config, entry, author);
     if let Ok(saved) = save_profile(data_dir, latest) {
         *profile = saved;
     } else {
-        profile.version_config.build_number = next;
+        crate::versioning::record_build_in_ledger(&mut profile.version_config, entry, author);
     }
 }
 
@@ -1042,9 +1046,6 @@ fn execute_inner(
     }
 
     let used_build_number = profile.version_config.build_number;
-    if run_unreal && profile.version_config.auto_increment_build {
-        persist_next_build_number(data_dir, profile, used_build_number);
-    }
 
     if run_git && profile.git_config.tag_on_success && !commit_hash.is_empty() {
         let tag_name = render_tag_name(
@@ -1120,6 +1121,10 @@ fn execute_inner(
         config_variant: applied_config_variant,
         copies,
     };
+
+    if run_unreal {
+        persist_post_build_versioning(data_dir, profile, &entry, &settings.author_display_name);
+    }
 
     Ok(Some(entry))
 }

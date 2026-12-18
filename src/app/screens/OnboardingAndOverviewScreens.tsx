@@ -49,6 +49,7 @@ export const OverviewScreen: React.FC = () => {
     createHubGameProfile,
     deleteProfile,
     diskInfo,
+    elapsedSecs,
     engines,
     gitStatus,
     history,
@@ -58,14 +59,17 @@ export const OverviewScreen: React.FC = () => {
     isRunning,
     openBuildDetails,
     openExportProfile,
-    openPlatformBuild,
+    openProjectOverlay,
     persistSettings,
     profile,
     profiles,
+    progress,
+    quickStartPlatformBuild,
     refreshProjectAndGit,
     rescanEnvironment,
     rescanning,
     resetProjectToRepo,
+    runningProfileId,
     saveProjectToRepo,
     saveSpecificProfile,
     selectProfile,
@@ -88,6 +92,9 @@ export const OverviewScreen: React.FC = () => {
       history={history}
       rescanning={rescanning}
       isRunning={isRunning}
+      runningProfileId={runningProfileId}
+      runProgress={progress}
+      elapsedSecs={elapsedSecs}
       onPersistSettings={persistSettings}
       onRescanEnvironment={rescanEnvironment}
       onSelectProfile={selectProfile}
@@ -111,7 +118,8 @@ export const OverviewScreen: React.FC = () => {
         await refreshProjectAndGit(profile, true);
       }}
       onNavigate={setScreen}
-      onOpenPlatformBuild={openPlatformBuild}
+      onOpenProjectOverlay={(p, tab) => void openProjectOverlay(p, tab)}
+      onQuickStartPlatformBuild={quickStartPlatformBuild}
       onOpenBuildDetails={openBuildDetails}
       onCancelPipeline={() => setCancelModalOpen(true)}
       onShowToast={showToast}

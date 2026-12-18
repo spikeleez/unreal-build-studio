@@ -254,6 +254,7 @@ pub fn apply_repo_config_to_profile(
         }
     }
 
+    let existing_snapshot = profile.clone();
     profile.git_config = next_git;
     profile.version_config = repo_cfg.version_config.clone();
     profile.unreal_config = next_unreal;
@@ -261,6 +262,7 @@ pub fn apply_repo_config_to_profile(
     profile.steam_config = next_steam;
     profile.automation = repo_cfg.automation.clone();
     profile.notification_config = repo_cfg.notification_config.clone();
+    crate::versioning::reconcile_imported_versioning(Some(&existing_snapshot), profile, &[]);
 }
 
 pub fn inspect_repo_config_status(profile: &BuildProfile) -> ProjectRepoConfigStatus {

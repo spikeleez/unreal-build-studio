@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { AnimatePresence, motion } from "motion/react";
 import {
   AlertTriangle,
@@ -7,25 +6,26 @@ import {
   ArrowUp,
   Check,
   ChevronDown,
+  ChevronRight,
   Download,
   FileCode2,
   FolderOpen,
   GitBranch,
+  History,
   Loader2,
   Lock,
   MoreHorizontal,
-  Play,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
-  Settings2,
   Terminal,
   Trash2,
   Upload,
   XCircle,
 } from "lucide-react";
 import { api } from "../api/tauri";
+import type { ProjectOverlayTab } from "../app/hooks/useProjectOverlay";
 import {
   getCachedHubQuick,
   invalidateBranchesCache,
@@ -63,17 +63,19 @@ import type {
   GlobalSettings,
   HubProjectQuickInfo,
   IdeInstallation,
+  PipelineProgressEvent,
   ProjectInspection,
   ProjectRepoConfigStatus,
 } from "../types/models";
 import {
   findLocalBranchInfo,
   formatBytes,
+  formatDurationSecs,
   formatPullBranchMessage,
-  formatVersionString,
   resolveEngineForProfile,
 } from "../utils/format";
 import { resolveSingleProjectCoverPalette, resolveUniqueProjectCoverMap } from "../utils/projectCover";
+import { computeSmartVersionSummary } from "../utils/smartVersioning";
 
 function normalizePathKey(p: string): string {
   return p.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
@@ -139,6 +141,9 @@ export interface HubOverviewViewProps {
   history: BuildHistoryEntry[];
   rescanning: boolean;
   isRunning: boolean;
+  runningProfileId: string | null;
+  runProgress: PipelineProgressEvent | null;
+  elapsedSecs: number;
   onPersistSettings: (next: GlobalSettings) => Promise<void>;
   onRescanEnvironment: () => Promise<void>;
   onSelectProfile: (id: string) => void;
@@ -158,7 +163,8 @@ export interface HubOverviewViewProps {
   onDeleteProfile: (p: BuildProfile) => Promise<void>;
   onRefreshActiveGit: () => Promise<void>;
   onNavigate: (s: ScreenId) => void;
-  onOpenPlatformBuild: (profile: BuildProfile, platform: "Win64" | "Android" | "Linux") => Promise<void>;
+  onOpenProjectOverlay: (profile: BuildProfile, tab: ProjectOverlayTab) => void;
+  onQuickStartPlatformBuild: (profile: BuildProfile, platform: "Win64" | "Android" | "Linux") => Promise<void>;
   onOpenBuildDetails: (entry: BuildHistoryEntry) => void;
   onCancelPipeline: () => void;
   onShowToast: (msg: string) => void;
@@ -182,6 +188,9 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
   history,
   rescanning,
   isRunning,
+  runningProfileId,
+  runProgress,
+  elapsedSecs,
   onPersistSettings,
   onRescanEnvironment,
   onSelectProfile,
@@ -194,7 +203,8 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
   onDeleteProfile,
   onRefreshActiveGit,
   onNavigate,
-  onOpenPlatformBuild,
+  onOpenProjectOverlay,
+  onQuickStartPlatformBuild,
   onOpenBuildDetails,
   onCancelPipeline,
   onShowToast,
@@ -828,6 +838,9 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                     ) : (
                       engineProjects.map((proj) => {
                         const isActive = proj.id === activeProfile.id;
+                        const isLiveRunning =
+                          isRunning &&
+                          (runningProfileId ? runningProfileId === proj.id : isActive);
                         const q = quickMap[normalizePathKey(proj.uprojectPath)] ?? null;
                         const projDir =
                           (isActive ? inspection?.projectDir : q?.projectDir) ||
@@ -837,10 +850,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                         const dispName =
                           (isActive ? inspection?.displayName : q?.displayName) ||
                           proj.name;
-                        const verStr =
-                          (isActive
-                            ? inspection?.iniProjectVersion
-                            : q?.iniProjectVersion) || formatVersionString(proj);
+                        const smartVer = computeSmartVersionSummary(proj, history);
                         const thumbUrl =
                           (isActive
                             ? inspection?.thumbnailDataUrl
@@ -855,34 +865,31 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                         const dirty = isActive
                           ? Boolean(gitStatus?.isDirty)
                           : Boolean(q?.gitDirty);
-                        const ghRepo =
-                          (isActive ? gitStatus?.githubOwnerRepo : q?.githubOwnerRepo) ||
-                          null;
-                        const activePlat =
-                          proj.unrealConfig.platform === "Android" ||
-                          proj.unrealConfig.platform === "Linux"
-                            ? proj.unrealConfig.platform
-                            : "Win64";
                         const lastProjBuild =
                           history.find((h) => h.profileId === proj.id) ?? null;
 
                         const switchingTargetBranch = switchingBranchByProfile[proj.id] ?? null;
                         const justSwitchedBranch = justSwitchedBranchByProfile[proj.id] ?? null;
+                        const livePercent = Math.max(4, Math.min(100, runProgress?.percent ?? 12));
 
                         return (
                           <div
                             key={proj.id}
-                            className="rounded-[13px] border border-[var(--divider)] bg-[var(--fill-primary)]/45 hover:bg-[var(--fill-hover)]/55 transition-all duration-200 ease-out px-[16px] py-[13px] flex items-center justify-between gap-[14px] flex-wrap xl:flex-nowrap"
+                            className={`rounded-[13px] border transition-all duration-200 ease-out px-[16px] py-[13px] flex flex-col gap-[12px] ${
+                              isLiveRunning
+                                ? "border-[var(--cyan)]/45 bg-[var(--tint-cyan)]/35"
+                                : openProjectMenuId === proj.id
+                                ? "border-[var(--profile-accent)]/45 bg-[var(--fill-hover)]/65"
+                                : "border-[var(--divider)] bg-[var(--fill-primary)]/45 hover:bg-[var(--fill-hover)]/55"
+                            }`}
                           >
+                            <div className="flex items-center justify-between gap-[14px] flex-wrap xl:flex-nowrap">
                             {/* Left: Cover + Info + Direct Monochrome Tool Icons */}
                             <div className="flex items-center gap-[14px] min-w-0 flex-1">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  onSelectProfile(proj.id);
-                                  onNavigate("unreal");
-                                }}
-                                title={t("Configurar este projeto", "Configure this project")}
+                                onClick={() => onOpenProjectOverlay(proj, "info")}
+                                title={t("Abrir painel do projeto sobre o Hub", "Open project panel over Hub")}
                                 className="cursor-pointer shrink-0 group focus:outline-none"
                               >
                                 <ProjectCoverCard
@@ -895,52 +902,78 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                               </button>
 
                               <div className="min-w-0 flex-1 flex flex-col gap-[7px]">
-                                {/* Top line: Name + Version + Last Build Status + Monochrome Action Buttons */}
+                                {/* Top line: Name + Smart Version Pill + Last Build Status + External Tool Icons + (···) */}
                                 <div className="flex items-center gap-[8px] flex-wrap">
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      onSelectProfile(proj.id);
-                                      onNavigate("unreal");
-                                    }}
-                                    title={t("Abrir configurações do projeto", "Open project settings")}
+                                    onClick={() => onOpenProjectOverlay(proj, "info")}
+                                    title={t("Abrir informações e configurações do projeto", "Open project info & settings")}
                                     className="text-[14.5px] leading-[19px] font-bold text-[var(--label-primary)] hover:text-[var(--profile-ink)] transition-colors cursor-pointer truncate max-w-[230px] text-left"
                                   >
                                     {dispName}
                                   </button>
 
-                                  <span className="text-[12px] font-mono text-[var(--label-secondary)]">
-                                    {verStr}
-                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenProjectOverlay(proj, "version")}
+                                    title={t(
+                                      "Versionamento Inteligente — clique para ajustar incremento",
+                                      "Smart Versioning — click to adjust increment"
+                                    )}
+                                    className="cursor-pointer hover:brightness-110 transition-all"
+                                  >
+                                    <ForgeStatusBadge tone="accent" className="font-mono-code">
+                                      {smartVer.lastBuildNumber !== null
+                                        ? `v${smartVer.lastVersion} · #${smartVer.lastBuildNumber} → #${smartVer.nextBuildNumber}`
+                                        : `v${smartVer.nextVersion} · #${smartVer.nextBuildNumber}`}
+                                    </ForgeStatusBadge>
+                                  </button>
 
-                                  {lastProjBuild && (
+                                  {isLiveRunning ? (
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        onSelectProfile(proj.id);
-                                        onOpenBuildDetails(lastProjBuild);
-                                      }}
+                                      onClick={() => onNavigate("run")}
                                       className="cursor-pointer hover:brightness-110 transition-all"
-                                      title={t(
-                                        "Ver detalhes da última build",
-                                        "View last build details"
-                                      )}
                                     >
-                                      <ForgeStatusBadge
-                                        tone={
-                                          lastProjBuild.status === "success"
-                                            ? "green"
-                                            : lastProjBuild.status === "failed"
-                                            ? "red"
-                                            : "yellow"
-                                        }
-                                      >
-                                        ● #{lastProjBuild.buildNumber}
+                                      <ForgeStatusBadge tone="cyan">
+                                        ● {t("Compilando", "Building")} {proj.unrealConfig.platform}
                                       </ForgeStatusBadge>
                                     </button>
+                                  ) : (
+                                    lastProjBuild && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          onSelectProfile(proj.id);
+                                          onOpenBuildDetails(lastProjBuild);
+                                        }}
+                                        className="cursor-pointer hover:brightness-110 transition-all"
+                                        title={t(
+                                          "Ver detalhes da última build",
+                                          "View last build details"
+                                        )}
+                                      >
+                                        <ForgeStatusBadge
+                                          tone={
+                                            lastProjBuild.status === "success"
+                                              ? "green"
+                                              : lastProjBuild.status === "failed"
+                                              ? "red"
+                                              : "yellow"
+                                          }
+                                        >
+                                          ●{" "}
+                                          {lastProjBuild.status === "success"
+                                            ? t("Sucesso", "Success")
+                                            : lastProjBuild.status === "failed"
+                                            ? t("Falha", "Failed")
+                                            : t("Cancelada", "Cancelled")}
+                                        </ForgeStatusBadge>
+                                      </button>
+                                    )
                                   )}
 
-                                  {/* Monochrome Tool Icon Buttons (Explorer → Unreal → Rider → Visual Studio → Git Bash → GitHub) */}
+                                  {/* External Quick Launchers ONLY + Centralized (···) */}
                                   <div className="flex items-center gap-[6px] pl-[4px] flex-wrap">
                                     <HubToolIconButton
                                       title={t("Abrir pasta do projeto no Explorer", "Open project folder in Explorer")}
@@ -1008,23 +1041,12 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                       <BrandIconGitBash className="w-[16px] h-[16px] text-[var(--label-primary)]" />
                                     </HubToolIconButton>
 
-                                    {ghRepo && (
-                                      <HubToolIconButton
-                                        title={`GitHub (${ghRepo})`}
-                                        onClick={() =>
-                                          void openUrl(`https://github.com/${ghRepo}`)
-                                        }
-                                      >
-                                        <BrandIconGitHub className="w-[16px] h-[16px] text-[var(--label-primary)]" />
-                                      </HubToolIconButton>
-                                    )}
-
-                                    {/* Project Configuration & More Menu (···) */}
+                                    {/* Centralized Project Overlay Menu (···) */}
                                     <div className="relative">
                                       <HubToolIconButton
                                         title={t(
-                                          "Configurar projeto (Steam, Branch, Depots, Build, Exportar)",
-                                          "Configure project (Steam, Branch, Depots, Build, Export)"
+                                          "Painéis do projeto (Info, Build, Git, Steam, Versionamento)",
+                                          "Project panels (Info, Build, Git, Steam, Versioning)"
                                         )}
                                         onClick={() =>
                                           setOpenProjectMenuId(
@@ -1037,16 +1059,29 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                       <AnimatePresence>
                                         {openProjectMenuId === proj.id && (
                                           <ProjectMoreMenu
+                                            projectName={dispName}
+                                            branchText={branchText}
+                                            steamSummary={
+                                              proj.steamConfig.appId.trim()
+                                                ? `App ${proj.steamConfig.appId.trim()}${
+                                                    proj.steamConfig.setLiveBranch
+                                                      ? ` · ${proj.steamConfig.setLiveBranch}`
+                                                      : ""
+                                                  }`
+                                                : t("Não configurado", "Not configured")
+                                            }
+                                            buildSummary={`${proj.unrealConfig.platform} ${proj.unrealConfig.configuration}`}
+                                            versionSummary={
+                                              smartVer.lastBuildNumber !== null
+                                                ? `v${smartVer.lastVersion} → v${smartVer.nextVersion} (#${smartVer.nextBuildNumber})`
+                                                : `v${smartVer.nextVersion} (#${smartVer.nextBuildNumber})`
+                                            }
+                                            lastBuildNum={lastProjBuild?.buildNumber ?? null}
                                             hasRepoConfig={Boolean(q?.hasRepoConfig)}
                                             onClose={() => setOpenProjectMenuId(null)}
-                                            onOpenBuildOptions={() => {
+                                            onOpenPanel={(tab) => {
                                               setOpenProjectMenuId(null);
-                                              void onOpenPlatformBuild(proj, activePlat);
-                                            }}
-                                            onOpenSection={(sec) => {
-                                              setOpenProjectMenuId(null);
-                                              onSelectProfile(proj.id);
-                                              onNavigate(sec);
+                                              onOpenProjectOverlay(proj, tab);
                                             }}
                                             onResetToRepo={() => {
                                               setOpenProjectMenuId(null);
@@ -1109,7 +1144,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                               </div>
                             </div>
 
-                            {/* Right: Branch Switcher Pill + Platform Quick-Build Capsule */}
+                            {/* Right: Branch Switcher Pill + 1-Click Direct Platform Build Capsule */}
                             <div className="flex flex-col items-end gap-[8px] shrink-0">
                               {/* Branch Pill + Popover */}
                               <div className="relative">
@@ -1136,7 +1171,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                   }
                                   className={`h-[30px] max-w-[235px] px-[10px] rounded-[9px] border flex items-center gap-[6px] text-[12px] font-mono cursor-pointer transition-all duration-200 active:scale-[0.98] ${
                                     switchingTargetBranch
-                                      ? "border-[var(--profile-border)] bg-[var(--profile-soft)] text-[var(--label-primary)]"
+                                      ? "border-[var(--profile-accent)] bg-[var(--profile-tint)] text-[var(--label-primary)]"
                                       : justSwitchedBranch
                                       ? "border-[rgba(48,209,88,0.45)] bg-[rgba(48,209,88,0.12)] text-[var(--label-primary)]"
                                       : "border-[var(--divider)] bg-[var(--fill-secondary)] hover:bg-[var(--fill-hover)] text-[var(--label-primary)]"
@@ -1197,32 +1232,110 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                 </AnimatePresence>
                               </div>
 
-                              {/* Platform Quick-Build Icons (no pre-selected relief) */}
-                              <div className="h-[36px] rounded-[11px] border border-[var(--divider)] bg-[var(--fill-secondary)] px-[8px] flex items-center gap-[4px]">
-                                <span className="text-[11px] font-medium text-[var(--label-secondary)] pr-[4px]">
-                                  Build:
+                              {/* 1-Click Direct Platform Build Icons */}
+                              <div
+                                className={`h-[36px] rounded-[11px] border px-[8px] flex items-center gap-[4px] ${
+                                  isLiveRunning
+                                    ? "border-[var(--cyan)]/45 bg-[var(--tint-cyan)]/40"
+                                    : "border-[var(--divider)] bg-[var(--fill-secondary)]"
+                                }`}
+                              >
+                                <span
+                                  className={`text-[11px] font-semibold pr-[4px] ${
+                                    isLiveRunning
+                                      ? "text-[var(--cyan)]"
+                                      : "text-[var(--label-secondary)]"
+                                  }`}
+                                >
+                                  {isLiveRunning ? "Building:" : "Build:"}
                                 </span>
-                                {PLATFORM_PILLS.map((plat) => (
-                                  <button
-                                    key={plat.id}
-                                    type="button"
-                                    onClick={() =>
-                                      void onOpenPlatformBuild(proj, plat.id)
-                                    }
-                                    title={t(
-                                      `Abrir Opções de Build para ${plat.label}`,
-                                      `Open Build Options for ${plat.label}`
-                                    )}
-                                    className="h-[28px] w-[30px] rounded-[7px] flex items-center justify-center cursor-pointer transition-colors hover:bg-[var(--fill-hover)] text-[var(--label-primary)]"
-                                  >
-                                    <PlatformBrandIcon
-                                      platform={plat.id}
-                                      className="w-[16px] h-[16px] text-[var(--label-primary)]"
-                                    />
-                                  </button>
-                                ))}
+                                {PLATFORM_PILLS.map((plat) => {
+                                  const isActiveRunningPlat =
+                                    isLiveRunning && proj.unrealConfig.platform === plat.id;
+                                  const willSteam =
+                                    plat.id !== "Android" &&
+                                    proj.steamConfig.enabledInPipeline &&
+                                    Boolean(proj.steamConfig.appId.trim());
+                                  const tip = t(
+                                    `Clique para iniciar Build ${plat.label} · ${proj.unrealConfig.configuration} · v${smartVer.nextVersion} (#${smartVer.nextBuildNumber})${
+                                      willSteam
+                                        ? ` · Steam (${proj.steamConfig.setLiveBranch || "upload"})`
+                                        : " · Build Local"
+                                    }`,
+                                    `Click to start ${plat.label} Build · ${proj.unrealConfig.configuration} · v${smartVer.nextVersion} (#${smartVer.nextBuildNumber})${
+                                      willSteam
+                                        ? ` · Steam (${proj.steamConfig.setLiveBranch || "upload"})`
+                                        : " · Local Build"
+                                    }`
+                                  );
+                                  return (
+                                    <button
+                                      key={plat.id}
+                                      type="button"
+                                      disabled={isRunning}
+                                      onClick={() => void onQuickStartPlatformBuild(proj, plat.id)}
+                                      title={tip}
+                                      className={`h-[28px] w-[30px] rounded-[7px] flex items-center justify-center transition-colors disabled:cursor-not-allowed ${
+                                        isActiveRunningPlat
+                                          ? "bg-[var(--cyan)]/25 border border-[var(--cyan)]/60 text-[var(--cyan)]"
+                                          : "cursor-pointer hover:bg-[var(--fill-hover)] text-[var(--label-primary)] disabled:opacity-45"
+                                      }`}
+                                    >
+                                      <PlatformBrandIcon
+                                        platform={plat.id}
+                                        className="w-[16px] h-[16px] text-[var(--label-primary)]"
+                                      />
+                                    </button>
+                                  );
+                                })}
                               </div>
                             </div>
+                            </div>
+
+                            {/* Inline Live Build Progress Bar right inside the Hub card */}
+                            {isLiveRunning && (
+                              <div className="rounded-[10px] border border-[var(--cyan)]/30 bg-[var(--tint-cyan)]/45 px-[12px] py-[9px] flex items-center justify-between gap-[12px] flex-wrap">
+                                <div className="flex flex-col gap-[6px] flex-1 min-w-[240px]">
+                                  <div className="flex items-center justify-between gap-[10px] flex-wrap text-[12px]">
+                                    <span className="font-semibold text-[var(--label-primary)] truncate">
+                                      {runProgress?.message ||
+                                        t(
+                                          `Executando ${proj.unrealConfig.platform} ${proj.unrealConfig.configuration}…`,
+                                          `Running ${proj.unrealConfig.platform} ${proj.unrealConfig.configuration}…`
+                                        )}
+                                    </span>
+                                    <span className="font-mono-code text-[11.5px] font-medium text-[var(--cyan)] shrink-0">
+                                      {Math.round(livePercent)}% · {formatDurationSecs(elapsedSecs)} · #
+                                      {smartVer.nextBuildNumber} v{smartVer.nextVersion}
+                                    </span>
+                                  </div>
+                                  <div className="h-[5px] w-full rounded-full bg-[var(--fill-hover)] overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full forge-reactive-progress transition-[width] duration-500 ease-out"
+                                      style={{ width: `${livePercent}%` }}
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center gap-[6px] shrink-0">
+                                  <ForgeButton
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => onNavigate("run")}
+                                  >
+                                    <Terminal className="w-[13px] h-[13px]" />
+                                    {t("Ver Console", "Open Console")}
+                                  </ForgeButton>
+                                  <button
+                                    type="button"
+                                    onClick={onCancelPipeline}
+                                    className="h-[32px] px-[11px] rounded-[9px] border border-[var(--red)]/35 bg-[var(--tint-red)] text-[12px] font-semibold text-[var(--red)] hover:brightness-110 cursor-pointer transition-all"
+                                  >
+                                    {t("Cancelar", "Cancel")}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
                         );
                       })
@@ -1459,20 +1572,30 @@ const EngineContextMenu: React.FC<{
 };
 
 const ProjectMoreMenu: React.FC<{
+  projectName: string;
+  branchText: string;
+  steamSummary: string;
+  buildSummary: string;
+  versionSummary: string;
+  lastBuildNum: number | null;
   hasRepoConfig: boolean;
   onClose: () => void;
-  onOpenBuildOptions: () => void;
-  onOpenSection: (screen: ScreenId) => void;
+  onOpenPanel: (tab: ProjectOverlayTab) => void;
   onResetToRepo: () => void;
   onSaveToRepo: () => void;
   onExportConfig: () => void;
   onImportConfig: () => void;
   onDelete: () => void;
 }> = ({
+  projectName,
+  branchText,
+  steamSummary,
+  buildSummary,
+  versionSummary,
+  lastBuildNum,
   hasRepoConfig,
   onClose,
-  onOpenBuildOptions,
-  onOpenSection,
+  onOpenPanel,
   onResetToRepo,
   onSaveToRepo,
   onExportConfig,
@@ -1493,70 +1616,128 @@ const ProjectMoreMenu: React.FC<{
     return () => document.removeEventListener("mousedown", onDown);
   }, [onClose]);
 
-  const itemCls =
-    "w-full px-[10px] py-[7px] rounded-[8px] flex items-center gap-[8px] text-[12.5px] leading-[16px] text-[var(--label-primary)] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors text-left disabled:opacity-40";
+  const panelItemCls =
+    "w-full px-[10px] py-[7px] rounded-[9px] flex items-center justify-between gap-[10px] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors text-left";
+  const actionItemCls =
+    "w-full px-[10px] py-[7px] rounded-[8px] flex items-center gap-[8px] text-[12px] leading-[16px] text-[var(--label-primary)] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors text-left";
 
   return (
     <motion.div
       ref={ref}
       {...motionTokens.popover}
-      className="absolute left-0 top-[calc(100%+6px)] z-50 w-[268px] rounded-[13px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[6px] flex flex-col gap-[2px]"
-      style={{ backdropFilter: "blur(8px)" }}
+      className="absolute left-0 top-[calc(100%+6px)] z-50 w-[300px] rounded-[14px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[7px] flex flex-col gap-[2px]"
+      style={{ backdropFilter: "blur(12px)" }}
     >
-      <button type="button" onClick={onOpenBuildOptions} className={itemCls}>
-        <Play className="w-[14px] h-[14px] text-[var(--profile-ink)]" />
-        {t("Opções de Build & Workflow", "Build Options & Workflow")}
+      <div className="px-[10px] pt-[3px] pb-[5px] flex items-center justify-between gap-[8px]">
+        <span className="text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--label-tertiary)] truncate">
+          {projectName} · {t("PAINÉIS", "PANELS")}
+        </span>
+        <span className="px-[6px] py-[1px] rounded-[5px] bg-[var(--profile-tint)] border border-[var(--profile-accent)]/25 text-[9.5px] font-semibold text-[var(--profile-ink)] shrink-0">
+          Overlay
+        </span>
+      </div>
+
+      <button type="button" onClick={() => onOpenPanel("info")} className={panelItemCls}>
+        <div className="flex items-center gap-[9px] min-w-0">
+          <History className="w-[15px] h-[15px] text-[var(--label-secondary)] shrink-0" />
+          <div className="flex flex-col min-w-0">
+            <span className="text-[12.5px] font-medium text-[var(--label-primary)] truncate">
+              {t("Informações da Build", "Build Information")}
+            </span>
+            <span className="text-[10.5px] text-[var(--label-secondary)] truncate">
+              {lastBuildNum !== null
+                ? t(`Última #${lastBuildNum} · Logs · Pré-voo`, `Last #${lastBuildNum} · Logs · Preflight`)
+                : t("Pré-voo · Resumo · Exportar", "Preflight · Summary · Export")}
+            </span>
+          </div>
+        </div>
+        <ChevronRight className="w-[13px] h-[13px] text-[var(--label-tertiary)] shrink-0" />
+      </button>
+
+      <button type="button" onClick={() => onOpenPanel("build")} className={panelItemCls}>
+        <div className="flex items-center gap-[9px] min-w-0">
+          <BrandIconUnreal className="w-[15px] h-[15px] text-[var(--label-secondary)] shrink-0" />
+          <div className="flex flex-col min-w-0">
+            <span className="text-[12.5px] font-medium text-[var(--label-primary)] truncate">
+              {t("Build & Unreal", "Build & Unreal")}
+            </span>
+            <span className="text-[10.5px] text-[var(--label-secondary)] truncate">
+              {buildSummary} · {t("Mapas · Saída", "Maps · Output")}
+            </span>
+          </div>
+        </div>
+        <ChevronRight className="w-[13px] h-[13px] text-[var(--label-tertiary)] shrink-0" />
+      </button>
+
+      <button type="button" onClick={() => onOpenPanel("git")} className={panelItemCls}>
+        <div className="flex items-center gap-[9px] min-w-0">
+          <BrandIconGitHub className="w-[15px] h-[15px] text-[var(--label-secondary)] shrink-0" />
+          <div className="flex flex-col min-w-0">
+            <span className="text-[12.5px] font-medium text-[var(--label-primary)] truncate">
+              Git & GitHub
+            </span>
+            <span className="text-[10.5px] font-mono-code text-[var(--label-secondary)] truncate">
+              {branchText} · {t("Tags · Commits", "Tags · Commits")}
+            </span>
+          </div>
+        </div>
+        <ChevronRight className="w-[13px] h-[13px] text-[var(--label-tertiary)] shrink-0" />
+      </button>
+
+      <button type="button" onClick={() => onOpenPanel("steam")} className={panelItemCls}>
+        <div className="flex items-center gap-[9px] min-w-0">
+          <BrandIconSteamMono className="w-[15px] h-[15px] text-[var(--label-secondary)] shrink-0" />
+          <div className="flex flex-col min-w-0">
+            <span className="text-[12.5px] font-medium text-[var(--label-primary)] truncate">
+              Steam & Depots
+            </span>
+            <span className="text-[10.5px] text-[var(--label-secondary)] truncate">
+              {steamSummary}
+            </span>
+          </div>
+        </div>
+        <ChevronRight className="w-[13px] h-[13px] text-[var(--label-tertiary)] shrink-0" />
+      </button>
+
+      <button type="button" onClick={() => onOpenPanel("version")} className={panelItemCls}>
+        <div className="flex items-center gap-[9px] min-w-0">
+          <GitBranch className="w-[15px] h-[15px] text-[var(--profile-ink)] shrink-0" />
+          <div className="flex flex-col min-w-0">
+            <span className="text-[12.5px] font-semibold text-[var(--label-primary)] truncate">
+              {t("Versionamento Inteligente", "Smart Versioning")}
+            </span>
+            <span className="text-[10.5px] font-mono-code text-[var(--profile-ink)] truncate">
+              {versionSummary}
+            </span>
+          </div>
+        </div>
+        <ChevronRight className="w-[13px] h-[13px] text-[var(--profile-ink)] shrink-0" />
       </button>
 
       <div className="my-[3px] border-t border-[var(--divider)]" />
-      <span className="px-[10px] py-[2px] text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--label-secondary)]">
-        {t("Configurar projeto", "Configure project")}
-      </span>
-      <button type="button" onClick={() => onOpenSection("unreal")} className={itemCls}>
-        <BrandIconUnreal className="w-[14px] h-[14px] text-[var(--label-secondary)]" />
-        {t("Unreal & Mapas", "Unreal & Maps")}
+      <button type="button" onClick={onExportConfig} className={actionItemCls}>
+        <Download className="w-[14px] h-[14px] text-[var(--label-secondary)]" />
+        {t("Exportar perfil (.json com histórico)…", "Export profile (.json with ledger)…")}
       </button>
-      <button type="button" onClick={() => onOpenSection("steam")} className={itemCls}>
-        <BrandIconSteamMono className="w-[14px] h-[14px] text-[var(--label-secondary)]" />
-        {t("Steam & Depots", "Steam & Depots")}
+      <button type="button" onClick={onImportConfig} className={actionItemCls}>
+        <Upload className="w-[14px] h-[14px] text-[var(--label-secondary)]" />
+        {t("Importar perfil (.json)…", "Import profile (.json)…")}
       </button>
-      <button type="button" onClick={() => onOpenSection("source")} className={itemCls}>
-        <BrandIconGitHub className="w-[14px] h-[14px] text-[var(--label-secondary)]" />
-        {t("Código-fonte & Git", "Source & Git")}
+      <button type="button" onClick={onSaveToRepo} className={actionItemCls}>
+        <Save className="w-[14px] h-[14px] text-[var(--label-secondary)]" />
+        {t("Salvar padrão no repositório", "Save default to repo")}
       </button>
-      <button type="button" onClick={() => onOpenSection("version")} className={itemCls}>
-        <GitBranch className="w-[14px] h-[14px] text-[var(--label-secondary)]" />
-        {t("Versionamento", "Versioning")}
-      </button>
-      <button type="button" onClick={() => onOpenSection("output")} className={itemCls}>
-        <Settings2 className="w-[14px] h-[14px] text-[var(--label-secondary)]" />
-        {t("Saída & Disco", "Output & Disk")}
-      </button>
-
-      <div className="my-[3px] border-t border-[var(--divider)]" />
       {hasRepoConfig && (
-        <button type="button" onClick={onResetToRepo} className={itemCls}>
+        <button type="button" onClick={onResetToRepo} className={actionItemCls}>
           <RotateCcw className="w-[14px] h-[14px] text-[var(--cyan)]" />
           {t("Redefinir para padrão do repo", "Reset to repo default")}
         </button>
       )}
-      <button type="button" onClick={onSaveToRepo} className={itemCls}>
-        <Save className="w-[14px] h-[14px] text-[var(--label-secondary)]" />
-        {t("Salvar padrão no repositório", "Save default to repo")}
-      </button>
-      <button type="button" onClick={onExportConfig} className={itemCls}>
-        <Download className="w-[14px] h-[14px] text-[var(--label-secondary)]" />
-        {t("Exportar config (.json)…", "Export config (.json)…")}
-      </button>
-      <button type="button" onClick={onImportConfig} className={itemCls}>
-        <Upload className="w-[14px] h-[14px] text-[var(--label-secondary)]" />
-        {t("Importar config (.json)…", "Import config (.json)…")}
-      </button>
       <div className="my-[3px] border-t border-[var(--divider)]" />
       <button
         type="button"
         onClick={onDelete}
-        className="w-full px-[10px] py-[7px] rounded-[8px] flex items-center gap-[8px] text-[12.5px] leading-[16px] text-[var(--red)] hover:bg-[var(--tint-red)] cursor-pointer transition-colors text-left"
+        className="w-full px-[10px] py-[7px] rounded-[8px] flex items-center gap-[8px] text-[12px] leading-[16px] text-[var(--red)] hover:bg-[var(--tint-red)] cursor-pointer transition-colors text-left"
       >
         <Trash2 className="w-[14px] h-[14px]" />
         {t("Remover do Hub", "Remove from Hub")}

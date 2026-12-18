@@ -66,6 +66,7 @@ function flattenWorkspace(c: AppController, profile: BuildProfile, settings: Glo
     dismissUpdate: c.updates.dismissUpdate,
     toast: c.toast,
     isRunning: c.pipeline.isRunning,
+    runningProfileId: c.runningProfileId,
     progress: c.pipeline.progress,
     logs: c.pipeline.logs,
     elapsedSecs: c.pipeline.elapsedSecs,

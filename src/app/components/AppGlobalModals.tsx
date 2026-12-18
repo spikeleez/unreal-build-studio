@@ -1,6 +1,7 @@
 import React from "react";
 import { api } from "../../api/tauri";
 import { McpApprovalModal } from "../../components/McpApprovalModal";
+import { ProjectOverlayModal } from "../../components/projectOverlay/ProjectOverlayModal";
 import { ActiveTaskExitModal, CloseAppModal } from "../../components/TrayUI";
 import type { ArtifactCleanupResult } from "../../types/models";
 import { formatBytes } from "../../utils/format";
@@ -43,6 +44,8 @@ export const AppGlobalModals: React.FC = () => {
 
   return (
     <>
+      <ProjectOverlayModal />
+
       <McpApprovalModal
         request={mcpApprovals.current}
         pendingCount={mcpApprovals.pendingCount}

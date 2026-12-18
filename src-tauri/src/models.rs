@@ -597,6 +597,52 @@ impl AutomationConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SmartIncrementMode {
+    #[default]
+    BuildOnly,
+    AutoPatch,
+    AutoMinor,
+    AutoMajor,
+    Manual,
+}
+
+/// Portable anchor of the last completed build, persisted inside exported profiles and repo configs
+/// so teammates importing a profile continue the build sequence without collisions.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionLedger {
+    #[serde(default)]
+    pub last_build_number: u32,
+    #[serde(default)]
+    pub last_version: String,
+    #[serde(default)]
+    pub last_major: u32,
+    #[serde(default)]
+    pub last_minor: u32,
+    #[serde(default)]
+    pub last_patch: u32,
+    #[serde(default)]
+    pub last_build_status: Option<BuildStatus>,
+    #[serde(default)]
+    pub last_commit_sha: String,
+    #[serde(default)]
+    pub last_author: String,
+    #[serde(default)]
+    pub last_build_at_iso: String,
+    #[serde(default)]
+    pub last_platform: String,
+    #[serde(default)]
+    pub last_configuration: String,
+    #[serde(default)]
+    pub last_steam_build_id: Option<String>,
+    #[serde(default)]
+    pub next_suggested_build_number: u32,
+    #[serde(default)]
+    pub next_suggested_version: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VersionConfig {
@@ -611,6 +657,12 @@ pub struct VersionConfig {
     pub steam_desc_template: String,
     #[serde(default)]
     pub release_notes: String,
+    #[serde(default)]
+    pub smart_increment_mode: SmartIncrementMode,
+    #[serde(default = "default_true")]
+    pub skip_failed_builds: bool,
+    #[serde(default)]
+    pub version_ledger: Option<VersionLedger>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

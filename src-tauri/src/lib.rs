@@ -327,11 +327,19 @@ async fn inspect_project_repo_config(
 
 #[tauri::command]
 async fn save_project_repo_config(
-    profile: BuildProfile,
+    state: State<'_, AppState>,
+    mut profile: BuildProfile,
     save_preset_for_config: bool,
 ) -> Result<ProjectRepoConfigStatus, String> {
-    run_blocking(move || repo_config::save_profile_to_repo_config(&profile, save_preset_for_config))
-        .await
+    let data_dir = state.data_dir.clone();
+    run_blocking(move || {
+        let history = storage::load_history(&data_dir).unwrap_or_default();
+        if let Some(ledger) = versioning::build_ledger_from_history(&profile, &history) {
+            profile.version_config.version_ledger = Some(ledger);
+        }
+        repo_config::save_profile_to_repo_config(&profile, save_preset_for_config)
+    })
+    .await
 }
 
 #[tauri::command]
