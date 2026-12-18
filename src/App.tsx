@@ -115,6 +115,8 @@ export const App: React.FC = () => {
                 centerText={titlebarCenter}
                 isRunning={isRunning}
                 onRequestClose={() => void closeFlow.requestClose()}
+                updaterSnapshot={controller.updates.updaterSnapshot}
+                onOpenUpdateModal={controller.updates.openUpdateModal}
               />
 
               {(aura.state === "running" ||

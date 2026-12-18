@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, Cloud, SunMoon, X } from "lucide-react";
+import { ArrowDown, Check, ChevronDown, Cloud, Loader2, SunMoon, X } from "lucide-react";
 import { useLatestRef } from "../hooks/useLatestRef";
+import { hasVisibleTitlebarUpdate } from "../app/hooks/useAppUpdates";
 import { useMotionTokens } from "./motion/MotionPreference";
 import {
   ForgeIconBell,
@@ -404,9 +405,15 @@ export const ForgeTitleBar: React.FC<{
   centerText: string;
   isRunning: boolean;
   onRequestClose: () => void;
-}> = ({ centerText, isRunning, onRequestClose }) => {
+  updaterSnapshot?: AppUpdaterSnapshot | null;
+  onOpenUpdateModal?: () => void;
+}> = ({ centerText, isRunning, onRequestClose, updaterSnapshot, onOpenUpdateModal }) => {
   const { t } = useI18n();
   const [isMaximized, setIsMaximized] = useState(false);
+
+  const hasUpdate = hasVisibleTitlebarUpdate(updaterSnapshot);
+  const isDownloadingUpdate =
+    updaterSnapshot?.phase === "downloading" || updaterSnapshot?.phase === "installing";
 
   const checkMaximized = async () => {
     try {
@@ -469,6 +476,43 @@ export const ForgeTitleBar: React.FC<{
       </span>
 
       <div className="flex items-center h-full">
+        <AnimatePresence>
+          {hasUpdate && onOpenUpdateModal && (
+            <motion.button
+              key="titlebar-update-arrow"
+              type="button"
+              initial={{ opacity: 0, scale: 0.75 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.75 }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              onClick={onOpenUpdateModal}
+              title={
+                updaterSnapshot?.availableVersion
+                  ? t(
+                      `Atualização ${updaterSnapshot.availableVersion} disponível — clique para atualizar`,
+                      `Update ${updaterSnapshot.availableVersion} available — click to update`
+                    )
+                  : t("Nova atualização disponível — clique para atualizar", "New update available — click to update")
+              }
+              className={`mr-[8px] ${
+                isDownloadingUpdate ? "h-[24px] px-[8px]" : "h-[26px] w-[26px]"
+              } rounded-full bg-[#10b981]/18 hover:bg-[#10b981]/30 border border-[#22c55e]/50 text-[#22c55e] flex items-center justify-center gap-[5px] cursor-pointer transition-colors shadow-[0_0_10px_rgba(34,197,94,0.28)]`}
+            >
+              {isDownloadingUpdate ? (
+                <>
+                  <Loader2 className="w-[12px] h-[12px] animate-spin shrink-0" />
+                  <span className="text-[10.5px] font-semibold leading-none tabular-nums">
+                    {updaterSnapshot?.phase === "installing"
+                      ? "100%"
+                      : `${updaterSnapshot?.progressPercent ?? 0}%`}
+                  </span>
+                </>
+              ) : (
+                <ArrowDown className="w-[14px] h-[14px] stroke-[2.6]" />
+              )}
+            </motion.button>
+          )}
+        </AnimatePresence>
         <button
           type="button"
           onClick={() => void handleMinimize()}
