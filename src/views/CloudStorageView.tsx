@@ -195,7 +195,7 @@ export const CloudStorageView: React.FC<CloudStorageViewProps> = ({
       <ElasticScrollArea
         wrapperClassName="flex-1 min-h-0"
         className="px-[var(--density-page-px)] pb-[28px]"
-        contentClassName="flex flex-col gap-[var(--density-section-gap)] max-w-[1060px]"
+        contentClassName="flex flex-col gap-[var(--density-section-gap)] w-full max-w-[1080px] mx-auto"
       >
         {/* Guide card explaining 0 GB personal quota */}
         <ForgeCard highlighted className="flex flex-col gap-[12px]">
