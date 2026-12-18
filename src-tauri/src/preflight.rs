@@ -220,16 +220,27 @@ fn check_config_variant(
 }
 
 fn check_disk_space(profile: &BuildProfile, report: &mut ReportBuilder) {
-    let root = profile.output_config.output_root_dir.trim();
-    if root.is_empty() {
-        return;
-    }
-    let (free, total) = get_volume_space(Path::new(root));
+    let auto_staging = crate::cloud_storage::uses_auto_cloud_staging(&profile.output_config);
+    let resolved_root = if auto_staging {
+        crate::cloud_storage::resolve_auto_cloud_staging_root()
+    } else {
+        let root = profile.output_config.output_root_dir.trim();
+        if root.is_empty() {
+            return;
+        }
+        PathBuf::from(root)
+    };
+    let (free, total) = get_volume_space(&resolved_root);
     if total == 0 {
         return;
     }
     let free_gb = free as f64 / (1024.0 * 1024.0 * 1024.0);
-    let detail = format!("{free_gb:.1} GB livres no disco de saída ({root})");
+    let root_label = resolved_root.to_string_lossy();
+    let detail = if auto_staging {
+        format!("{free_gb:.1} GB livres no disco temporário automático ({root_label})")
+    } else {
+        format!("{free_gb:.1} GB livres no disco de saída ({root_label})")
+    };
     if free < LOW_DISK_ERROR_BYTES {
         report.warn("output.disk", "output", "Espaço em disco", format!("{detail}. Muito pouco espaço; a build provavelmente vai falhar."));
     } else if free < LOW_DISK_WARN_BYTES {

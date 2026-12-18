@@ -767,6 +767,16 @@ fn execute_inner(
         effective_commit,
     );
     let resolved_layout = resolve_output_layout(&profile.output_config, &out_ctx);
+    if crate::cloud_storage::uses_auto_cloud_staging(&profile.output_config) {
+        sink.emit(
+            "output",
+            "info",
+            &format!(
+                "Staging temporário automático ativo: empacotando em {} e removendo após o envio para a nuvem.",
+                resolved_layout.output_dir.display()
+            ),
+        );
+    }
     let (output_dir, group_dir_opt) = match existing_output_override
         .map(str::trim)
         .filter(|ov| !ov.is_empty())

@@ -2,7 +2,7 @@ pub mod google_drive;
 
 use crate::models::{
     BuildProfile, CloudAccount, CloudAccountSecret, CloudDriveRoot, CloudProviderKind,
-    CloudRemoteFolder, CloudUploadRecord, CloudUploadTarget, GlobalSettings,
+    CloudRemoteFolder, CloudUploadRecord, CloudUploadTarget, GlobalSettings, OutputConfig,
     OutputDestinationMode,
 };
 use crate::{output_mgr, vault};
@@ -66,7 +66,64 @@ pub fn provider_for(kind: CloudProviderKind) -> Result<Box<dyn CloudStorageProvi
 
 pub fn is_cloud_upload_configured(profile: &BuildProfile) -> bool {
     let ct = &profile.output_config.cloud_target;
-    ct.mode == OutputDestinationMode::GoogleDrive && !ct.account_id.trim().is_empty()
+    ct.mode == OutputDestinationMode::GoogleDrive
+        && (!ct.account_id.trim().is_empty()
+            || !ct.drive_id.trim().is_empty()
+            || !ct.folder_id.trim().is_empty())
+}
+
+/// Returns true when the profile targets direct cloud upload with automatic local cleanup,
+/// allowing the app to stage builds in an ephemeral OS temporary folder with zero manual local path setup.
+pub fn uses_auto_cloud_staging(cfg: &OutputConfig) -> bool {
+    cfg.cloud_target.mode != OutputDestinationMode::Manual
+        && cfg.cloud_target.delete_local_after_upload
+}
+
+/// Per-machine temporary staging root used for ephemeral cloud builds.
+pub fn resolve_auto_cloud_staging_root() -> PathBuf {
+    std::env::temp_dir()
+        .join("UnrealBuildStudio")
+        .join("CloudStaging")
+}
+
+/// Resolves the connected cloud account for a build target.
+/// Falls back automatically when an imported profile carries another teammate's local account ID
+/// and this machine has exactly one Google Drive account connected.
+pub(crate) fn resolve_cloud_account<'a>(
+    settings: &'a GlobalSettings,
+    target: &CloudUploadTarget,
+) -> Result<(&'a CloudAccount, bool), String> {
+    if !target.account_id.trim().is_empty() {
+        if let Some(exact) = settings
+            .cloud_accounts
+            .iter()
+            .find(|a| a.id == target.account_id)
+        {
+            return Ok((exact, false));
+        }
+    }
+
+    let drive_accounts: Vec<&CloudAccount> = settings
+        .cloud_accounts
+        .iter()
+        .filter(|a| a.provider == CloudProviderKind::GoogleDrive)
+        .collect();
+
+    if drive_accounts.len() == 1 {
+        return Ok((drive_accounts[0], true));
+    }
+
+    if drive_accounts.is_empty() {
+        Err(
+            "Nenhuma conta Google Drive conectada neste PC. Conecte na aba Nuvem antes de rodar a build."
+                .to_string(),
+        )
+    } else {
+        Err(
+            "A conta Google Drive salva neste perfil não existe neste PC e há mais de uma conta conectada. Selecione sua conta em Build & Unreal → Google Drive."
+                .to_string(),
+        )
+    }
 }
 
 /// Uploads the finished build artifact (.zip, auto-zipping if needed) to the configured cloud provider.
@@ -81,14 +138,16 @@ pub fn run_cloud_upload_stage(
     mut on_percent: impl FnMut(u8, String),
 ) -> Result<CloudUploadRecord, String> {
     let target = &profile.output_config.cloud_target;
-    let account = settings
-        .cloud_accounts
-        .iter()
-        .find(|a| a.id == target.account_id)
-        .ok_or_else(|| {
-            "Conta de nuvem configurada neste projeto não foi encontrada. Verifique a aba Nuvem."
-                .to_string()
-        })?;
+    let (account, used_fallback) = resolve_cloud_account(settings, target)?;
+    if used_fallback {
+        log(
+            "info",
+            &format!(
+                "Perfil portátil detectado: usando automaticamente a conta Google Drive conectada neste PC ({}).",
+                account.label
+            ),
+        );
+    }
     let secret = vault::get_cloud_account_secret(data_dir, &account.id)?.ok_or_else(|| {
         "Credenciais da conta de nuvem não encontradas no Cofre DPAPI. Reconecte na aba Nuvem."
             .to_string()
@@ -205,7 +264,7 @@ pub fn run_cloud_upload_stage(
             } else {
                 log(
                     "info",
-                    "Pasta local da build removida após confirmação do upload na nuvem.",
+                    "Arquivos temporários locais removidos após confirmação do upload na nuvem.",
                 );
             }
         }
@@ -214,7 +273,83 @@ pub fn run_cloud_upload_stage(
                 let _ = fs::remove_file(zp);
             }
         }
+        let stop_roots = vec![
+            resolve_auto_cloud_staging_root(),
+            output_mgr::resolve_effective_root_dir(&profile.output_config),
+        ];
+        output_mgr::prune_empty_ancestor_dirs(output_dir.parent(), &stop_roots);
+        if let Some(zp) = zip_path {
+            output_mgr::prune_empty_ancestor_dirs(zp.parent(), &stop_roots);
+        }
     }
 
     Ok(record)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{CloudAuthKind, GlobalSettings};
+    use crate::storage::default_global_settings;
+
+    fn sample_account(id: &str, label: &str) -> CloudAccount {
+        CloudAccount {
+            id: id.to_string(),
+            provider: CloudProviderKind::GoogleDrive,
+            auth_kind: CloudAuthKind::GoogleOAuth,
+            label: label.to_string(),
+            email: format!("{id}@example.com"),
+            quota_used_bytes: None,
+            quota_limit_bytes: None,
+            shared_drives_count: 1,
+            connected_at: String::new(),
+            last_verified_at: None,
+        }
+    }
+
+    #[test]
+    fn auto_staging_requires_cloud_mode_and_delete_local() {
+        let mut cfg = OutputConfig {
+            output_root_dir: "D:\\Builds".to_string(),
+            folder_name_pattern: String::new(),
+            retention_policy: crate::models::OutputRetentionPolicy::KeepLastN,
+            keep_last_count: 1,
+            create_zip: true,
+            zip_name_pattern: String::new(),
+            zip_output_dir: String::new(),
+            organize_builds: false,
+            organization_pattern: String::new(),
+            date_format: crate::models::OutputDateFormat::DdMmYyyy,
+            platform_format: crate::models::OutputPlatformFormat::Friendly,
+            channel: String::new(),
+            storage_target_ids: Vec::new(),
+            cloud_target: CloudUploadTarget::default(),
+        };
+        assert!(!uses_auto_cloud_staging(&cfg));
+
+        cfg.cloud_target.mode = OutputDestinationMode::GoogleDrive;
+        assert!(!uses_auto_cloud_staging(&cfg));
+
+        cfg.cloud_target.delete_local_after_upload = true;
+        assert!(uses_auto_cloud_staging(&cfg));
+    }
+
+    #[test]
+    fn portable_profile_falls_back_to_single_local_google_drive_account() {
+        let mut settings: GlobalSettings = default_global_settings();
+        settings
+            .cloud_accounts
+            .push(sample_account("local-acc-1", "Workspace Local"));
+
+        let target = CloudUploadTarget {
+            mode: OutputDestinationMode::GoogleDrive,
+            account_id: "teammate-other-pc-uuid".to_string(),
+            drive_id: "0AFSharedDrive".to_string(),
+            ..Default::default()
+        };
+
+        let (resolved, used_fallback) = resolve_cloud_account(&settings, &target).unwrap();
+        assert_eq!(resolved.id, "local-acc-1");
+        assert!(used_fallback);
+    }
 }

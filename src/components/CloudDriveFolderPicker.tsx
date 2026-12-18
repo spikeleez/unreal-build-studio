@@ -67,9 +67,12 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
 
   const selectedAccount = accounts.find((a) => a.id === target.accountId) ?? null;
 
-  // Auto-select first account if none selected yet
+  // Auto-select first local account if none selected yet or if imported from another PC
   useEffect(() => {
-    if (!target.accountId && accounts.length > 0) {
+    if (
+      accounts.length > 0 &&
+      (!target.accountId || !accounts.some((a) => a.id === target.accountId))
+    ) {
       onChange({
         ...target,
         accountId: accounts[0].id,
@@ -446,8 +449,8 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
           checked={target.deleteLocalAfterUpload}
           onChange={(v) => onChange({ ...target, deleteLocalAfterUpload: v })}
           label={t(
-            "Apagar arquivos locais da build no SSD automaticamente após concluir o upload na nuvem",
-            "Delete local build files on SSD automatically after cloud upload completes"
+            "Usar pasta temporária automática no PC e apagar após o upload (economiza SSD e dispensa configurar caminho local)",
+            "Use automatic temporary folder on PC and delete after upload (saves SSD and requires no local path setup)"
           )}
         />
       </div>

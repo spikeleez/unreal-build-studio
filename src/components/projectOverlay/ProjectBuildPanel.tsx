@@ -79,9 +79,19 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
     ...(oc.cloudTarget ?? {}),
   };
   const isGoogleDriveOutput = cloudTarget.mode === "google_drive";
+  const usesAutoTempStaging = isGoogleDriveOutput && cloudTarget.deleteLocalAfterUpload;
   const handleSelectOutputMode = (mode: OutputDestinationMode) => {
+    const firstCloudSetup =
+      mode === "google_drive" &&
+      cloudTarget.mode !== "google_drive" &&
+      !cloudTarget.accountId &&
+      !cloudTarget.driveId;
     patchOc({
-      cloudTarget: { ...cloudTarget, mode },
+      cloudTarget: {
+        ...cloudTarget,
+        mode,
+        ...(firstCloudSetup ? { deleteLocalAfterUpload: true } : {}),
+      },
       ...(mode === "google_drive" && !oc.createZip ? { createZip: true } : {}),
     });
   };
@@ -350,34 +360,58 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
             />
           )}
 
-          <ForgeFieldLabel
-            label={
-              isGoogleDriveOutput
-                ? t(
-                    "Pasta local temporária (SSD) antes do envio",
-                    "Local staging folder (SSD) before upload"
-                  )
-                : t("Pasta raiz de saída (Output)", "Output root folder")
-            }
-            hint={
-              isGoogleDriveOutput
-                ? t(
-                    "A Unreal empacota primeiro nesta pasta rápida do PC; em seguida o app envia direto via API ao Google Drive sem depender do Drive for Desktop.",
-                    "Unreal packages into this fast local folder first; the app then uploads directly via API to Google Drive without Drive for Desktop."
-                  )
-                : previewOutDir
-                ? `${t("Saída prevista", "Predicted output")}: ${previewOutDir}`
-                : undefined
-            }
-          >
-            <ForgeTextField
-              value={oc.outputRootDir}
-              onChange={(e) => patchOc({ outputRootDir: e.target.value })}
-              placeholder={settings.defaultBuildsRoot || "D:\\Builds"}
-              actionLabel={t("Procurar…", "Browse…")}
-              onAction={() => void handlePickOutputRoot()}
-            />
-          </ForgeFieldLabel>
+          {usesAutoTempStaging ? (
+            <div className="rounded-[10px] border border-[var(--profile-accent)]/25 bg-[var(--fill-tertiary)] px-[12px] py-[10px] flex items-start justify-between gap-[10px] flex-wrap">
+              <div className="flex flex-col gap-[3px] min-w-0 flex-1">
+                <div className="flex items-center gap-[8px] flex-wrap">
+                  <span className="text-[12px] font-semibold text-[var(--label-primary)]">
+                    {t(
+                      "Pasta temporária automática ativa (sem caminho local para configurar)",
+                      "Automatic temporary staging active (no local path to configure)"
+                    )}
+                  </span>
+                  <ForgeStatusBadge tone="green">
+                    {t("Portátil em equipe", "Team portable")}
+                  </ForgeStatusBadge>
+                </div>
+                <span className="text-[11.5px] leading-[16px] text-[var(--label-secondary)]">
+                  {t(
+                    "A Unreal empacota em uma pasta temporária segura do Windows (%TEMP%\\UnrealBuildStudio\\CloudStaging), envia direto ao Google Drive e apaga tudo ao concluir. Ao exportar o perfil, funciona direto em qualquer PC.",
+                    "Unreal stages into a safe Windows temp folder (%TEMP%\\UnrealBuildStudio\\CloudStaging), uploads directly to Google Drive, and deletes local files upon completion. Exported profiles work out of the box on any PC."
+                  )}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <ForgeFieldLabel
+              label={
+                isGoogleDriveOutput
+                  ? t(
+                      "Pasta local (SSD) para manter cópia além do Google Drive",
+                      "Local folder (SSD) to keep a copy alongside Google Drive"
+                    )
+                  : t("Pasta raiz de saída (Output)", "Output root folder")
+              }
+              hint={
+                isGoogleDriveOutput
+                  ? t(
+                      "A Unreal empacota nesta pasta local e o app envia uma cópia ao Google Drive sem depender do Drive for Desktop.",
+                      "Unreal packages into this local folder and the app uploads a copy to Google Drive without Drive for Desktop."
+                    )
+                  : previewOutDir
+                  ? `${t("Saída prevista", "Predicted output")}: ${previewOutDir}`
+                  : undefined
+              }
+            >
+              <ForgeTextField
+                value={oc.outputRootDir}
+                onChange={(e) => patchOc({ outputRootDir: e.target.value })}
+                placeholder={settings.defaultBuildsRoot || "D:\\Builds"}
+                actionLabel={t("Procurar…", "Browse…")}
+                onAction={() => void handlePickOutputRoot()}
+              />
+            </ForgeFieldLabel>
+          )}
 
           <div className="flex items-center justify-between gap-[10px] flex-wrap">
             <ForgeCheckbox
@@ -400,7 +434,11 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
               onClick={() => setShowOutputPattern((v) => !v)}
               className="text-[11.5px] font-semibold text-[var(--profile-ink)] hover:underline cursor-pointer bg-transparent border-0 p-0"
             >
-              {showOutputPattern
+              {usesAutoTempStaging
+                ? showOutputPattern
+                  ? t("Ocultar nome do pacote .zip ▴", "Hide .zip naming options ▴")
+                  : t("Personalizar nome do pacote .zip ▾", "Customize .zip naming ▾")
+                : showOutputPattern
                 ? t("Ocultar estrutura de pastas ▴", "Hide folder layout ▴")
                 : t("Personalizar estrutura de pastas ▾", "Customize folder layout ▾")}
             </button>
