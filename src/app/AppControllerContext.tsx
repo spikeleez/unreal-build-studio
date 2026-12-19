@@ -93,6 +93,7 @@ function flattenWorkspace(c: AppController, profile: BuildProfile, settings: Glo
     exportedJson: c.exportedJson,
     fetchingGit: c.fetchingGit,
     pullingBranch: c.pullingBranch,
+    syncingSubmodules: c.syncingSubmodules,
     setCancelModalOpen: c.modals.setCancelModalOpen,
     setCleanupModalOpen: c.modals.setCleanupModalOpen,
     setPatchNotesOpen: c.modals.setPatchNotesOpen,

@@ -428,6 +428,21 @@ pub struct GitBranchPullResult {
     pub updated: bool,
     pub commits_pulled: u32,
     pub created_local: bool,
+    #[serde(default)]
+    pub submodules_updated: bool,
+    #[serde(default)]
+    pub submodule_warning: Option<String>,
+    pub status: GitRepoStatus,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GitSubmoduleSyncResult {
+    pub has_submodules: bool,
+    pub total_submodules: usize,
+    pub updated_count: usize,
+    pub repaired_paths: Vec<String>,
+    pub used_https_fallback: bool,
     pub status: GitRepoStatus,
 }
 
@@ -468,6 +483,10 @@ pub struct GitRepoStatus {
     pub branches: Vec<GitBranchInfo>,
     pub tags: Vec<String>,
     pub worktrees: Vec<GitWorktreeInfo>,
+    #[serde(default)]
+    pub has_submodules: bool,
+    #[serde(default)]
+    pub submodule_warning: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -457,15 +457,15 @@ export const PlatformBuildView: React.FC<{
                   title={
                     gitStatus?.isGitRepo
                       ? t(
-                          "Trocar ou atualizar (pull) uma branch específica",
-                          "Switch or pull a specific branch"
+                          `${branchDisplay} — Trocar ou atualizar (pull) uma branch específica`,
+                          `${branchDisplay} — Switch or pull a specific branch`
                         )
                       : projectDir
                   }
                   className="h-[26px] px-[9px] rounded-[7px] border border-[var(--divider)] bg-[var(--fill-primary)] hover:bg-[var(--fill-hover)] flex items-center gap-[5px] text-[11.5px] font-mono text-[var(--label-primary)] cursor-pointer transition-colors"
                 >
                   <GitBranch className="w-[12px] h-[12px] text-[var(--cyan)] shrink-0" />
-                  <span className="max-w-[160px] truncate">{branchDisplay}</span>
+                  <span className="max-w-[320px] truncate">{branchDisplay}</span>
                   {branchBehind > 0 && (
                     <span
                       className="inline-flex items-center gap-[1px] px-[4px] py-[0.5px] rounded bg-[rgba(255,214,10,0.16)] text-[10px] font-mono text-[var(--yellow)] shrink-0"

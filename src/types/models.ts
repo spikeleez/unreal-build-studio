@@ -226,6 +226,17 @@ export interface GitBranchPullResult {
   updated: boolean;
   commitsPulled: number;
   createdLocal: boolean;
+  submodulesUpdated?: boolean;
+  submoduleWarning?: string | null;
+  status: GitRepoStatus;
+}
+
+export interface GitSubmoduleSyncResult {
+  hasSubmodules: boolean;
+  totalSubmodules: number;
+  updatedCount: number;
+  repairedPaths: string[];
+  usedHttpsFallback: boolean;
   status: GitRepoStatus;
 }
 
@@ -253,6 +264,8 @@ export interface GitRepoStatus {
   branches: GitBranchInfo[];
   tags: string[];
   worktrees: GitWorktreeInfo[];
+  hasSubmodules?: boolean;
+  submoduleWarning?: string | null;
 }
 
 export interface GitBranchesSnapshot {

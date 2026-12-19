@@ -118,6 +118,8 @@ export const ProjectOverlayModal: React.FC = () => {
     setScreen,
     settings,
     showToast,
+    syncSubmodules,
+    syncingSubmodules,
     vdfPreview,
   } = useWorkspace();
 
@@ -405,10 +407,12 @@ export const ProjectOverlayModal: React.FC = () => {
                     defaultWorktreeRoot={settings.defaultWorktreeRoot}
                     fetchingGit={fetchingGit}
                     pullingBranch={pullingBranch}
+                    syncingSubmodules={syncingSubmodules}
                     isRunning={isRunning}
                     onChangeProfile={changeProfile}
                     onFetchRemote={() => void fetchRemote()}
                     onPullBranch={(b) => void pullBranch(b, false)}
+                    onSyncSubmodules={() => void syncSubmodules()}
                     onSelectBranchOrMode={(mode, branch) =>
                       void handleSelectBranchOrMode(mode, branch)
                     }

@@ -18,7 +18,12 @@ import type {
   ThemeMode,
 } from "../types/models";
 import { getSelectedConfigurations } from "../utils/buildConfigurations";
-import { formatPullBranchMessage, normalizeThemeMode } from "../utils/format";
+import {
+  formatCheckoutBranchMessage,
+  formatPullBranchMessage,
+  formatSubmoduleSyncMessage,
+  normalizeThemeMode,
+} from "../utils/format";
 import { resolveUploadSourceDir } from "../utils/uploadSource";
 import { useLatestRef } from "../hooks/useLatestRef";
 import { useAutomationRunEvents } from "../hooks/useAutomationRunEvents";
@@ -143,6 +148,7 @@ export function useAppController() {
   const [exportedJson, setExportedJson] = useState("");
   const [fetchingGit, setFetchingGit] = useState(false);
   const [pullingBranch, setPullingBranch] = useState<string | null>(null);
+  const [syncingSubmodules, setSyncingSubmodules] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cleanupModalOpen, setCleanupModalOpen] = useState(false);
   const [patchNotesOpen, setPatchNotesOpen] = useState(false);
@@ -230,6 +236,22 @@ export function useAppController() {
       pipeline.clearOutcomeHold();
     }
   }, [navigation.screen, previewAuraState, pipeline.outcomeHold, pipeline.clearOutcomeHold]);
+
+  useEffect(() => {
+    const inSteamStage =
+      Boolean(pipeline.steamGuardPrompt) ||
+      (pipeline.isRunning &&
+        Boolean(pipeline.progress?.stage?.toLowerCase().includes("steam")));
+    if (inSteamStage && projectOverlay.overlayOpen) {
+      projectOverlay.closeOverlay();
+    }
+  }, [
+    pipeline.steamGuardPrompt,
+    pipeline.isRunning,
+    pipeline.progress?.stage,
+    projectOverlay.overlayOpen,
+    projectOverlay.closeOverlay,
+  ]);
 
   useEffect(() => {
     const theme: ThemeMode = normalizeThemeMode(settings?.theme);
@@ -965,16 +987,33 @@ export function useAppController() {
       const saved = await api.saveProfile(updated);
       replaceProfile(saved);
       await refreshProjectAndGit(saved, true);
-      showToast(
-        t(
-          `Branch alterada para "${confirmedBranch}".`,
-          `Switched branch to "${confirmedBranch}".`
-        )
-      );
+      showToast(formatCheckoutBranchMessage(confirmedBranch, nextStatus, t));
       return true;
     } catch (e) {
       showToast(String(e));
       return false;
+    }
+  };
+
+  const syncSubmodules = async () => {
+    const repoRoot = project.gitStatus?.repoRoot || project.inspection?.projectDir;
+    if (!activeProfile || !repoRoot) return;
+    setSyncingSubmodules(true);
+    try {
+      const res = await api.gitSyncSubmodules(repoRoot);
+      invalidateBranchesCache(repoRoot);
+      setCachedGitStatus(repoRoot, res.status);
+      await refreshProjectAndGit(activeProfile, true);
+      showToast(formatSubmoduleSyncMessage(res, t));
+    } catch (e) {
+      showToast(
+        t(
+          `Erro ao atualizar submódulos: ${String(e)}`,
+          `Failed to update submodules: ${String(e)}`
+        )
+      );
+    } finally {
+      setSyncingSubmodules(false);
     }
   };
 
@@ -1430,6 +1469,7 @@ export function useAppController() {
     exportedJson,
     fetchingGit,
     pullingBranch,
+    syncingSubmodules,
     aura: {
       state: auraState,
       progressPercent: auraProgressPercent,
@@ -1455,6 +1495,7 @@ export function useAppController() {
       fetchRemote,
       pullBranch,
       checkoutActiveBranch,
+      syncSubmodules,
       startPipeline,
       importProfileJson,
       deleteProfile,

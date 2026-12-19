@@ -182,7 +182,7 @@ export const BranchSwitcherPopover: React.FC<BranchSwitcherPopoverProps> = ({
       transition={{ duration: 0.1 }}
       className={`absolute ${
         align === "left" ? "left-0" : "right-0"
-      } top-[calc(100%+6px)] z-50 w-[330px] rounded-[14px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[10px] flex flex-col gap-[8px]`}
+      } top-[calc(100%+6px)] z-50 w-[min(460px,calc(100vw-32px))] rounded-[14px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[10px] flex flex-col gap-[8px]`}
       style={{ backdropFilter: "blur(8px)" }}
     >
       <div className="relative">
@@ -198,7 +198,7 @@ export const BranchSwitcherPopover: React.FC<BranchSwitcherPopoverProps> = ({
         />
       </div>
 
-      <div className="max-h-[225px] overflow-y-auto flex flex-col gap-[2px]">
+      <div className="max-h-[280px] overflow-y-auto flex flex-col gap-[2px]">
         {loading ? (
           <p className="px-[8px] py-[14px] text-center text-[12px] text-[var(--label-secondary)] m-0">
             {t("Carregando branches Git…", "Loading Git branches…")}
@@ -246,11 +246,12 @@ export const BranchSwitcherPopover: React.FC<BranchSwitcherPopoverProps> = ({
                 <button
                   type="button"
                   disabled={busy || Boolean(switchedOk)}
+                  title={b.name}
                   onClick={() => void handlePickBranch(b.name, isCur)}
                   className="min-w-0 flex-1 px-[9px] py-[7px] text-left cursor-pointer disabled:cursor-default"
                 >
-                  <div className="flex items-center gap-[5px] min-w-0">
-                    <span className="text-[12px] font-mono font-medium text-[var(--label-primary)] truncate">
+                  <div className="flex flex-wrap items-center gap-x-[5px] gap-y-[2px] min-w-0">
+                    <span className="text-[12px] leading-[16px] font-mono font-medium text-[var(--label-primary)] break-all">
                       {b.name}
                     </span>
                     {b.isRemote && (
@@ -273,11 +274,11 @@ export const BranchSwitcherPopover: React.FC<BranchSwitcherPopoverProps> = ({
                   </div>
                   {isSwitchingThis ? (
                     <span className="block text-[10.5px] font-medium text-[var(--profile-ink)] truncate mt-[1px]">
-                      {t("Trocando para esta branch…", "Switching to this branch…")}
+                      {t("Trocando branch e submódulos…", "Switching branch & submodules…")}
                     </span>
                   ) : isPullingThis ? (
                     <span className="block text-[10.5px] font-medium text-[var(--profile-ink)] truncate mt-[1px]">
-                      {t("Atualizando somente esta branch…", "Pulling only this branch…")}
+                      {t("Atualizando branch e submódulos…", "Pulling branch & submodules…")}
                     </span>
                   ) : isConfirmedThis ? (
                     <span className="block text-[10.5px] font-medium text-[var(--green)] truncate mt-[1px]">
@@ -370,11 +371,11 @@ export const BranchSwitcherPopover: React.FC<BranchSwitcherPopoverProps> = ({
 
         {switchingTo ? (
           <span className="text-[11px] font-mono text-[var(--profile-ink)] truncate max-w-[165px]">
-            {t("Aplicando checkout…", "Checking out…")}
+            {t("Checkout + submódulos…", "Checkout + submodules…")}
           </span>
         ) : pullingName ? (
           <span className="text-[11px] font-mono text-[var(--profile-ink)] truncate max-w-[165px]">
-            {t("Puxando branch…", "Pulling branch…")}
+            {t("Pull + submódulos…", "Pull + submodules…")}
           </span>
         ) : onOpenGitBash ? (
           <button
