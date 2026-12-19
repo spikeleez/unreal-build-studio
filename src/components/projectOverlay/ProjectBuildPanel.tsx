@@ -2,7 +2,9 @@ import React, { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Cloud, HardDrive, SlidersHorizontal } from "lucide-react";
 import { api } from "../../api/tauri";
 import { PlatformBrandIcon } from "../BrandIcons";
+import { BuildConfigMultiSelect } from "../BuildConfigMultiSelect";
 import { CloudDriveFolderPicker, DEFAULT_CLOUD_TARGET } from "../CloudDriveFolderPicker";
+import type { ConfigLayoutPreview } from "../../app/hooks/useLivePreviews";
 import {
   ConfigVariantOptions,
   getSelectedConfigVariant,
@@ -19,7 +21,6 @@ import {
 import { OutputStructureConfigurator } from "../OutputStructureConfigurator";
 import { useI18n } from "../../i18n";
 import type {
-  BuildConfiguration,
   BuildHistoryEntry,
   BuildProfile,
   CloudUploadTarget,
@@ -29,6 +30,10 @@ import type {
   OutputDestinationMode,
   ProjectInspection,
 } from "../../types/models";
+import {
+  getSelectedConfigurations,
+  withSelectedConfigurations,
+} from "../../utils/buildConfigurations";
 import { resolveEngineForProfile } from "../../utils/format";
 import { computeSmartVersionSummary } from "../../utils/smartVersioning";
 
@@ -37,8 +42,6 @@ const PLATFORMS: { id: "Win64" | "Android" | "Linux"; label: string }[] = [
   { id: "Android", label: "Android" },
   { id: "Linux", label: "Linux" },
 ];
-
-const CONFIGURATIONS: BuildConfiguration[] = ["Shipping", "Development", "DebugGame", "Test"];
 
 export interface ProjectBuildPanelProps {
   profile: BuildProfile;
@@ -50,6 +53,7 @@ export interface ProjectBuildPanelProps {
   previewGroupDir: string | null;
   previewOutDir: string;
   previewZipPath: string;
+  previewConfigLayouts?: ConfigLayoutPreview[];
   onChangeProfile: (updated: BuildProfile) => void;
   onOpenCloudTab: () => void;
 }
@@ -64,6 +68,7 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
   previewGroupDir,
   previewOutDir,
   previewZipPath,
+  previewConfigLayouts,
   onChangeProfile,
   onOpenCloudTab,
 }) => {
@@ -80,6 +85,7 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
   const isGoogleDriveOutput = cloudTarget.mode === "google_drive";
   const usesAutoTempStaging = isGoogleDriveOutput && cloudTarget.deleteLocalAfterUpload;
   const deleteFolderAfterZip = oc.deleteFolderAfterZip !== false;
+  const selectedConfigs = useMemo(() => getSelectedConfigurations(uc), [uc]);
   const handleSelectOutputMode = (mode: OutputDestinationMode) => {
     const firstCloudSetup =
       mode === "google_drive" &&
@@ -191,6 +197,14 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
           <ForgeStatusBadge tone="accent" className="font-mono-code">
             {t("Próx:", "Next:")} v{versionSummary.nextVersion} #{versionSummary.nextBuildNumber}
           </ForgeStatusBadge>
+          {selectedConfigs.length > 1 && (
+            <ForgeStatusBadge tone="cyan">
+              {t(
+                `${selectedConfigs.length} configs em fila`,
+                `${selectedConfigs.length} configs queued`
+              )}
+            </ForgeStatusBadge>
+          )}
           {isGoogleDriveOutput && (
             <ForgeStatusBadge tone={cloudTarget.isSharedDrive ? "green" : "cyan"}>
               <Cloud className="w-[12px] h-[12px]" />
@@ -228,16 +242,10 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
           </ForgeFieldLabel>
 
           <ForgeFieldLabel label={t("Configuração", "Configuration")}>
-            <ForgeSelect
-              value={uc.configuration}
-              onChange={(e) => patchUc({ configuration: e.target.value as BuildConfiguration })}
-            >
-              {CONFIGURATIONS.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </ForgeSelect>
+            <BuildConfigMultiSelect
+              selected={selectedConfigs}
+              onChange={(next) => onChangeProfile(withSelectedConfigurations(profile, next))}
+            />
           </ForgeFieldLabel>
 
           <ForgeFieldLabel label={t("Target Unreal", "Unreal Target")}>
@@ -403,6 +411,7 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
             previewGroupDir={previewGroupDir}
             previewOutDir={previewOutDir}
             previewZipPath={previewZipPath}
+            previewConfigLayouts={previewConfigLayouts}
             onChangeOutputConfig={patchOc}
             onPickOutputRoot={() => void handlePickOutputRoot()}
             hideRootInput={true}

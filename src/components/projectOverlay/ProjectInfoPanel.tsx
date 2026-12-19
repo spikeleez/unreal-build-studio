@@ -19,6 +19,10 @@ import {
   resolveTargetBranchDisplay,
   resolveTargetCommitDisplay,
 } from "../../utils/format";
+import {
+  formatConfigurationsLabel,
+  getSelectedConfigurations,
+} from "../../utils/buildConfigurations";
 import { computeSmartVersionSummary } from "../../utils/smartVersioning";
 
 export interface ProjectInfoPanelProps {
@@ -211,7 +215,14 @@ export const ProjectInfoPanel: React.FC<ProjectInfoPanelProps> = ({
               2. {t("Versão", "Version")} v{summary.nextVersion} (#{summary.nextBuildNumber})
             </span>
             <span>
-              3. UAT {profile.unrealConfig.platform} {profile.unrealConfig.configuration}
+              3. UAT {profile.unrealConfig.platform}{" "}
+              {(() => {
+                const cfgs = getSelectedConfigurations(profile.unrealConfig);
+                const label = formatConfigurationsLabel(cfgs);
+                return cfgs.length > 1
+                  ? `${label} (${t(`${cfgs.length} em fila`, `${cfgs.length} queued`)})`
+                  : label;
+              })()}
               {matchedEngine ? ` (UE ${matchedEngine.version})` : ""}
             </span>
             <span>

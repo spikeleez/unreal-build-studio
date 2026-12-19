@@ -19,8 +19,8 @@ use crate::models::{
     WebhookTestResult,
 };
 use crate::output_mgr::{
-    compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, resolve_output_layout,
-    resolve_zip_path_for_output, OutputRenderContext,
+    compress_folder_to_zip, dir_size_bytes, enforce_retention_policy_for_config,
+    resolve_output_layout, resolve_zip_path_for_output, OutputRenderContext,
 };
 use crate::runner::{run_streaming_cmd_line, ActiveRunControl, LogSink};
 use crate::storage_targets;
@@ -932,10 +932,15 @@ fn execute_inner(
 
         // Enforce disk retention policy after successful build
         if let Ok(history) = load_history(data_dir) {
-            enforce_retention_policy(
+            let scope_config = profile
+                .unreal_config
+                .is_multi_configuration()
+                .then_some(profile.unreal_config.configuration.as_str());
+            enforce_retention_policy_for_config(
                 &profile.output_config,
                 &output_dir,
                 &profile.id,
+                scope_config,
                 &history,
                 |l, m| sink.emit("output", l, m),
             );

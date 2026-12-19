@@ -692,6 +692,10 @@ pub struct UnrealBuildConfig {
     pub enabled_in_pipeline: bool,
     pub platform: String,
     pub configuration: BuildConfiguration,
+    /// Ordered list of configurations to build sequentially (e.g. Development + Shipping).
+    /// Empty falls back to `[configuration]` for legacy profiles.
+    #[serde(default)]
+    pub configurations: Vec<BuildConfiguration>,
     pub target_name: String,
     pub distribution: bool,
     pub build_server_also: bool,
@@ -744,6 +748,24 @@ pub struct UnrealBuildConfig {
 impl UnrealBuildConfig {
     pub fn selected_config_variant(&self) -> Option<&str> {
         Some(self.config_variant.trim()).filter(|name| !name.is_empty())
+    }
+
+    /// Ordered, deduplicated configurations selected for this profile (always at least one).
+    pub fn effective_configurations(&self) -> Vec<BuildConfiguration> {
+        let mut out = Vec::new();
+        for cfg in &self.configurations {
+            if !out.contains(cfg) {
+                out.push(cfg.clone());
+            }
+        }
+        if out.is_empty() {
+            out.push(self.configuration.clone());
+        }
+        out
+    }
+
+    pub fn is_multi_configuration(&self) -> bool {
+        self.effective_configurations().len() > 1
     }
 }
 

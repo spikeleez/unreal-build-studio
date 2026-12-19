@@ -1,5 +1,6 @@
 use crate::models::{
-    BuildProfile, BuildTrigger, GlobalSettings, PipelineActionMode, ScheduleBuildOverrides,
+    BuildConfiguration, BuildProfile, BuildTrigger, GlobalSettings, PipelineActionMode,
+    ScheduleBuildOverrides,
 };
 use crate::runner::ActiveRunControl;
 use crate::{app_updater, pipeline, queue_dispatcher, storage, AppState};
@@ -53,6 +54,7 @@ struct PipelineStartedEvent {
     profile_name: String,
     mode: PipelineActionMode,
     trigger: BuildTrigger,
+    configuration: BuildConfiguration,
 }
 
 fn reserve_run_slot(
@@ -128,6 +130,7 @@ pub fn launch_pipeline(
             profile_name: profile.name.clone(),
             mode: mode.clone(),
             trigger: trigger.clone(),
+            configuration: profile.unreal_config.configuration.clone(),
         },
     );
 

@@ -416,6 +416,7 @@ export interface UnrealBuildConfig {
   enabledInPipeline: boolean;
   platform: string;
   configuration: BuildConfiguration;
+  configurations?: BuildConfiguration[];
   targetName: string;
   distribution: boolean;
   buildServerAlso: boolean;

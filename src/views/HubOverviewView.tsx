@@ -54,6 +54,10 @@ import {
 } from "../components/ForgeUI";
 import { useMotionTokens } from "../components/motion/MotionPreference";
 import { useI18n } from "../i18n";
+import {
+  formatConfigurationsLabel,
+  getSelectedConfigurations,
+} from "../utils/buildConfigurations";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -1270,16 +1274,22 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                     plat.id !== "Android" &&
                                     proj.steamConfig.enabledInPipeline &&
                                     Boolean(proj.steamConfig.appId.trim());
+                                  const cfgs = getSelectedConfigurations(proj.unrealConfig);
+                                  const cfgLabel = formatConfigurationsLabel(cfgs);
                                   const tip = t(
-                                    `Clique para iniciar Build ${plat.label} · ${proj.unrealConfig.configuration} · v${smartVer.nextVersion} (#${smartVer.nextBuildNumber})${
+                                    `Clique para iniciar Build ${plat.label} · ${cfgLabel}${
+                                      cfgs.length > 1 ? ` (${cfgs.length} em fila)` : ""
+                                    } · v${smartVer.nextVersion} (#${smartVer.nextBuildNumber})${
                                       willSteam
                                         ? ` · Steam (${proj.steamConfig.setLiveBranch || "upload"})`
-                                        : " · Build Local"
+                                        : " · Somente Build"
                                     }`,
-                                    `Click to start ${plat.label} Build · ${proj.unrealConfig.configuration} · v${smartVer.nextVersion} (#${smartVer.nextBuildNumber})${
+                                    `Click to start ${plat.label} Build · ${cfgLabel}${
+                                      cfgs.length > 1 ? ` (${cfgs.length} queued)` : ""
+                                    } · v${smartVer.nextVersion} (#${smartVer.nextBuildNumber})${
                                       willSteam
                                         ? ` · Steam (${proj.steamConfig.setLiveBranch || "upload"})`
-                                        : " · Local Build"
+                                        : " · Build Only"
                                     }`
                                   );
                                   return (
