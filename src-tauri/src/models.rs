@@ -767,6 +767,10 @@ pub struct OutputConfig {
     pub retention_policy: OutputRetentionPolicy,
     pub keep_last_count: usize,
     pub create_zip: bool,
+    /// When `create_zip` is enabled, remove the uncompressed build folder after the pipeline finishes
+    /// so only the `.zip` archive stays on disk.
+    #[serde(default = "default_true")]
+    pub delete_folder_after_zip: bool,
     pub zip_name_pattern: String,
     pub zip_output_dir: String,
     #[serde(default)]
@@ -858,6 +862,13 @@ pub struct CloudRemoteFolder {
     pub web_view_link: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudFolderBreadcrumb {
+    pub id: String,
+    pub name: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudUploadTarget {
@@ -877,6 +888,8 @@ pub struct CloudUploadTarget {
     pub folder_name: String,
     #[serde(default)]
     pub folder_path_label: String,
+    #[serde(default)]
+    pub folder_breadcrumbs: Vec<CloudFolderBreadcrumb>,
     #[serde(default)]
     pub delete_local_after_upload: bool,
     #[serde(default = "default_true")]

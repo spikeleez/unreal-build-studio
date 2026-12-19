@@ -619,7 +619,7 @@ where
     log(
         "info",
         &format!(
-            "Compactando {} -> {} (preservando pasta original)...",
+            "Compactando {} -> {}...",
             source_dir.display(),
             zip_path.display()
         ),
@@ -685,11 +685,67 @@ where
     log(
         "success",
         &format!(
-            "Compactação concluída: {file_count} arquivos em {} ({mb:.1} MB). Pasta original mantida.",
+            "Compactação concluída: {file_count} arquivos em {} ({mb:.1} MB).",
             zip_path.display()
         ),
     );
     Ok(size)
+}
+
+/// Removes the uncompressed build folder once the `.zip` exists and downstream stages
+/// (copies, cloud upload, SteamPipe, hooks) no longer need the loose files.
+pub fn cleanup_folder_after_zip<F>(
+    cfg: &OutputConfig,
+    output_dir: &Path,
+    zip_path: Option<&Path>,
+    mut log: F,
+) -> bool
+where
+    F: FnMut(&str, &str),
+{
+    if !cfg.delete_folder_after_zip {
+        return false;
+    }
+    let Some(zp) = zip_path.filter(|p| p.is_file()) else {
+        return false;
+    };
+    if !output_dir.is_dir() {
+        return false;
+    }
+    let out_norm = normalize_path_key(&output_dir.to_string_lossy());
+    let zip_norm = normalize_path_key(&zp.to_string_lossy());
+    if !out_norm.is_empty()
+        && zip_norm.starts_with(&out_norm)
+        && zip_norm.as_bytes().get(out_norm.len()) == Some(&b'\\')
+    {
+        log(
+            "warn",
+            "Pasta da build preservada porque o arquivo .zip foi salvo dentro dela.",
+        );
+        return false;
+    }
+    match fs::remove_dir_all(output_dir) {
+        Ok(_) => {
+            log(
+                "info",
+                &format!(
+                    "Pasta descompactada removida para economizar espaço (mantido somente {}).",
+                    zp.display()
+                ),
+            );
+            true
+        }
+        Err(e) => {
+            log(
+                "warn",
+                &format!(
+                    "Não foi possível remover a pasta descompactada {}: {e}",
+                    output_dir.display()
+                ),
+            );
+            false
+        }
+    }
 }
 
 #[cfg(windows)]
@@ -897,6 +953,7 @@ mod tests {
             retention_policy: OutputRetentionPolicy::KeepLastN,
             keep_last_count: 1,
             create_zip: true,
+            delete_folder_after_zip: true,
             zip_name_pattern: "{FolderName}.zip".to_string(),
             zip_output_dir: String::new(),
             organize_builds: false,
@@ -1088,6 +1145,7 @@ mod tests {
         }"#;
         let parsed: OutputConfig = serde_json::from_str(legacy_json).unwrap();
         assert!(!parsed.organize_builds);
+        assert!(parsed.delete_folder_after_zip);
         assert_eq!(parsed.organization_pattern, DEFAULT_ORGANIZATION_PATTERN);
         assert_eq!(parsed.date_format, OutputDateFormat::DdMmYyyy);
         assert_eq!(parsed.platform_format, OutputPlatformFormat::Unreal);
@@ -1172,5 +1230,31 @@ mod tests {
         assert_eq!(layout.root_dir, expected_root);
         assert!(layout.output_dir.starts_with(&expected_root));
         assert!(layout.zip_path.starts_with(&expected_root));
+    }
+
+    #[test]
+    fn cleanup_folder_after_zip_removes_build_folder_and_keeps_zip() {
+        let root = std::env::temp_dir().join(format!("ubs_zip_clean_{}", Uuid::new_v4()));
+        let group = root.join("18-12-2026-Win64-v1.0.0");
+        let build_dir = group.join("MyGame");
+        let zip_file = group.join("MyGame.zip");
+        fs::create_dir_all(&build_dir).unwrap();
+        fs::write(build_dir.join("MyGame.exe"), b"exe").unwrap();
+        fs::write(&zip_file, b"zipbytes").unwrap();
+
+        let mut cfg = sample_output_config(&root);
+        cfg.delete_folder_after_zip = false;
+        assert!(!cleanup_folder_after_zip(&cfg, &build_dir, Some(&zip_file), |_, _| {}));
+        assert!(build_dir.is_dir());
+
+        cfg.delete_folder_after_zip = true;
+        assert!(!cleanup_folder_after_zip(&cfg, &build_dir, None, |_, _| {}));
+        assert!(build_dir.is_dir());
+
+        assert!(cleanup_folder_after_zip(&cfg, &build_dir, Some(&zip_file), |_, _| {}));
+        assert!(!build_dir.exists());
+        assert!(zip_file.is_file());
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

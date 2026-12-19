@@ -65,11 +65,22 @@ export const ProjectInfoPanel: React.FC<ProjectInfoPanelProps> = ({
   const activeBranch = resolveTargetBranchDisplay(profile, gitStatus);
   const shortSha = resolveTargetCommitDisplay(profile, gitStatus);
 
-  const handleOpenFolder = async (folder: string) => {
-    if (!folder.trim()) return;
+  const handleOpenBuildArtifact = async (outputPath: string, zipPath?: string | null) => {
+    const primary = outputPath.trim();
+    const fallbackZip = zipPath?.trim() || "";
+    if (!primary && !fallbackZip) return;
     try {
-      await api.openFolderInExplorer(folder);
+      await api.openFolderInExplorer(primary || fallbackZip);
     } catch (e) {
+      if (fallbackZip && fallbackZip !== primary) {
+        try {
+          await api.openFolderInExplorer(fallbackZip);
+          return;
+        } catch (zipErr) {
+          onShowToast(String(zipErr));
+          return;
+        }
+      }
       onShowToast(String(e));
     }
   };
@@ -157,10 +168,10 @@ export const ProjectInfoPanel: React.FC<ProjectInfoPanelProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-[8px] pt-[6px] border-t border-[var(--divider)]">
-              {lastBuild.outputPath && (
+              {(lastBuild.outputPath || lastBuild.zipPath) && (
                 <ForgeButton
                   size="sm"
-                  onClick={() => void handleOpenFolder(lastBuild.outputPath)}
+                  onClick={() => void handleOpenBuildArtifact(lastBuild.outputPath, lastBuild.zipPath)}
                 >
                   <FolderOpen className="w-[13.5px] h-[13.5px]" />
                   {t("Abrir Pasta", "Open Folder")}

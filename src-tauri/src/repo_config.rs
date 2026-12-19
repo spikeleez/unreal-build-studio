@@ -74,6 +74,7 @@ fn sanitize_unreal_for_repo(mut cfg: UnrealBuildConfig) -> UnrealBuildConfig {
 fn sanitize_output_for_repo(mut cfg: OutputConfig) -> OutputConfig {
     cfg.output_root_dir.clear();
     cfg.zip_output_dir.clear();
+    cfg.cloud_target.account_id.clear();
     cfg
 }
 
@@ -199,6 +200,7 @@ pub fn apply_repo_config_to_profile(
     let keep_worktree = profile.git_config.worktree_path.clone();
     let keep_output_root = profile.output_config.output_root_dir.clone();
     let keep_zip_dir = profile.output_config.zip_output_dir.clone();
+    let keep_cloud_account = profile.output_config.cloud_target.account_id.clone();
     let keep_steam_sdk = profile.steam_config.steam_sdk_path_override.clone();
     let keep_content_root = profile.steam_config.content_root.clone();
     let keep_build_out = profile.steam_config.build_output_path.clone();
@@ -221,6 +223,9 @@ pub fn apply_repo_config_to_profile(
     }
     if !keep_zip_dir.trim().is_empty() {
         next_output.zip_output_dir = keep_zip_dir;
+    }
+    if !keep_cloud_account.trim().is_empty() {
+        next_output.cloud_target.account_id = keep_cloud_account;
     }
 
     let mut next_steam = repo_cfg.steam_config.clone();
@@ -425,5 +430,53 @@ mod tests {
         cfg.output_config.folder_name_pattern = "{ProjectName}_v{Version}".to_string();
         migrate_repo_config(&mut cfg);
         assert_eq!(cfg.output_config.folder_name_pattern, "{ProjectName}_v{Version}");
+    }
+
+    #[test]
+    fn repo_config_persists_output_structure_zip_cleanup_and_cloud_folder_without_account_id() {
+        let dir = std::env::temp_dir().join(format!("ubs_repo_out_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let uproj = dir.join("EggSmash.uproject");
+        fs::write(&uproj, r#"{"FileVersion": 3, "EngineAssociation": "5.9"}"#).unwrap();
+
+        let mut profile = storage::create_blank_profile("Egg Smash", "F:\\MyLocalBuilds");
+        profile.uproject_path = uproj.to_string_lossy().to_string();
+        profile.output_config.organize_builds = true;
+        profile.output_config.organization_pattern = "{Date}-{Platform}-v{Version}".to_string();
+        profile.output_config.create_zip = true;
+        profile.output_config.delete_folder_after_zip = true;
+        profile.output_config.zip_name_pattern = "{ProjectName}_v{Version}.zip".to_string();
+        profile.output_config.cloud_target.mode = crate::models::OutputDestinationMode::GoogleDrive;
+        profile.output_config.cloud_target.account_id = "pc-a-account-uuid".to_string();
+        profile.output_config.cloud_target.drive_id = "0AFShared".to_string();
+        profile.output_config.cloud_target.drive_name = "Studio Builds".to_string();
+        profile.output_config.cloud_target.is_shared_drive = true;
+        profile.output_config.cloud_target.folder_id = "folder-123".to_string();
+        profile.output_config.cloud_target.folder_path_label = "Studio Builds / Egg Smash".to_string();
+        profile.output_config.cloud_target.delete_local_after_upload = true;
+
+        let status = save_profile_to_repo_config(&profile, false).unwrap();
+        let saved = status.config.expect("saved config");
+        assert!(saved.output_config.output_root_dir.is_empty());
+        assert!(saved.output_config.cloud_target.account_id.is_empty());
+        assert!(saved.output_config.organize_builds);
+        assert_eq!(saved.output_config.organization_pattern, "{Date}-{Platform}-v{Version}");
+        assert!(saved.output_config.delete_folder_after_zip);
+        assert_eq!(saved.output_config.cloud_target.mode, crate::models::OutputDestinationMode::GoogleDrive);
+        assert_eq!(saved.output_config.cloud_target.folder_id, "folder-123");
+        assert_eq!(saved.output_config.cloud_target.folder_path_label, "Studio Builds / Egg Smash");
+
+        // Teammate B has a different local Google account UUID -> no false local override!
+        let mut teammate_b = profile.clone();
+        teammate_b.output_config.cloud_target.account_id = "pc-b-account-uuid".to_string();
+        assert!(!inspect_repo_config_status(&teammate_b).has_local_overrides);
+
+        // Applying repo config preserves Teammate B's local account_id
+        apply_repo_config_to_profile(&mut teammate_b, &saved, None);
+        assert_eq!(teammate_b.output_config.cloud_target.account_id, "pc-b-account-uuid");
+        assert_eq!(teammate_b.output_config.cloud_target.folder_id, "folder-123");
+        assert!(teammate_b.output_config.delete_folder_after_zip);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

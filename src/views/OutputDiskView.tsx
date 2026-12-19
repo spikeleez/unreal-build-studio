@@ -241,6 +241,7 @@ export const OutputDiskView: React.FC<{
   const uc = profile.unrealConfig;
 
   const organizeBuilds = Boolean(oc.organizeBuilds);
+  const deleteFolderAfterZip = oc.deleteFolderAfterZip !== false;
   const cursorPosRef = useRef<Partial<Record<"zipNamePattern", { start: number; end: number }>>>({});
 
   const patchOc = (partial: Partial<BuildProfile["outputConfig"]>) => {
@@ -451,6 +452,21 @@ export const OutputDiskView: React.FC<{
               />
             </div>
 
+            {oc.createZip && (
+              <div className="flex items-center justify-between gap-[10px]">
+                <span className="text-[12px] text-[var(--label-secondary)]">
+                  {t(
+                    "Apagar pasta descompactada após gerar .zip (economiza espaço)",
+                    "Delete uncompressed folder after zipping (saves disk space)"
+                  )}
+                </span>
+                <ForgeSwitch
+                  checked={deleteFolderAfterZip}
+                  onChange={(v) => patchOc({ deleteFolderAfterZip: v })}
+                />
+              </div>
+            )}
+
             <ForgeFieldLabel label={t("Nome do arquivo .zip", ".zip filename pattern")}>
               <ForgeTextField
                 value={oc.zipNamePattern}
@@ -558,8 +574,12 @@ export const OutputDiskView: React.FC<{
             )}
 
             <ForgeKeyValue
-              label={t("Pasta original", "Original folder")}
-              value={t("Sempre preservada", "Always preserved")}
+              label={t("Pasta descompactada", "Uncompressed folder")}
+              value={
+                oc.createZip && deleteFolderAfterZip
+                  ? t("Apagada após gerar .zip", "Deleted after .zip")
+                  : t("Preservada em disco", "Kept on disk")
+              }
             />
 
             <div className="flex items-center gap-[8px]">
@@ -623,10 +643,15 @@ export const OutputDiskView: React.FC<{
         </div>
 
         <ForgeCallout tone="accent">
-          {t(
-            "O ZIP é adicional: a pasta original da build nunca é apagada ao compactar.",
-            "The ZIP archive is optional and additive: the original build folder is never deleted after compression."
-          )}
+          {oc.createZip && deleteFolderAfterZip
+            ? t(
+                "Modo economia de espaço ativo: após concluir a build, o upload (Steam/Drive) e a compactação, a pasta descompactada é removida e apenas o arquivo .zip fica salvo.",
+                "Space-saving mode active: after the build, uploads (Steam/Drive), and zipping complete, the uncompressed folder is removed and only the .zip stays on disk."
+              )
+            : t(
+                "A pasta original da build será mantida junto ao arquivo .zip. Ative a remoção pós-ZIP acima para economizar espaço.",
+                "The original build folder will be kept alongside the .zip archive. Enable post-ZIP cleanup above to save disk space."
+              )}
         </ForgeCallout>
       </ElasticScrollArea>
 

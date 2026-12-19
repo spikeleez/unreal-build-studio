@@ -838,6 +838,38 @@ async fn create_cloud_folder(
 }
 
 #[tauri::command]
+async fn resolve_cloud_folder_trail(
+    state: State<'_, AppState>,
+    account_id: String,
+    drive_id: Option<String>,
+    drive_name: String,
+    folder_id: String,
+) -> Result<Vec<models::CloudFolderBreadcrumb>, String> {
+    let data_dir = state.data_dir.clone();
+    let settings_service = state.settings();
+    run_blocking(move || {
+        let settings = settings_service.load()?;
+        let account = settings
+            .cloud_accounts
+            .iter()
+            .find(|a| a.id == account_id)
+            .ok_or_else(|| "Conta de nuvem não encontrada.".to_string())?
+            .clone();
+        let secret = vault::get_cloud_account_secret(&data_dir, &account.id)?
+            .ok_or_else(|| "Credenciais da conta não encontradas no Cofre DPAPI.".to_string())?;
+        let provider = cloud_storage::provider_for(account.provider)?;
+        provider.resolve_folder_trail(
+            &account,
+            &secret,
+            drive_id.as_deref(),
+            &drive_name,
+            &folder_id,
+        )
+    })
+    .await
+}
+
+#[tauri::command]
 async fn list_system_fonts() -> Result<Vec<String>, String> {
     run_blocking(move || Ok(discovery::discover_system_fonts())).await
 }
@@ -980,9 +1012,13 @@ async fn open_folder_in_explorer(path: String) -> Result<(), String> {
         if !p.exists() {
             return Err(format!("Caminho não existe: {path}"));
         }
-        std::process::Command::new("explorer.exe")
-            .arg(p)
-            .spawn()
+        let mut cmd = std::process::Command::new("explorer.exe");
+        if p.is_file() {
+            cmd.arg("/select,").arg(p);
+        } else {
+            cmd.arg(p);
+        }
+        cmd.spawn()
             .map_err(|e| format!("Falha abrindo Explorer: {e}"))?;
         Ok(())
     })
@@ -1196,6 +1232,7 @@ pub fn run() {
             list_cloud_drives,
             list_cloud_folders,
             create_cloud_folder,
+            resolve_cloud_folder_trail,
             rescan_environment,
             inspect_project,
             inspect_hub_project_quick,
