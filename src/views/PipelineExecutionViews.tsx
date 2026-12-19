@@ -380,7 +380,10 @@ export const ReviewView: React.FC<{
                   label={t("ZIP adicional", "Additional ZIP")}
                   value={
                     profile.outputConfig.createZip
-                      ? previewZipPath || t("Sim · Preservar pasta", "Yes · Preserve folder")
+                      ? previewZipPath ||
+                        (profile.outputConfig.deleteFolderAfterZip !== false
+                          ? t("Sim · Somente .zip", "Yes · .zip only")
+                          : t("Sim · Manter pasta e .zip", "Yes · Keep folder and .zip"))
                       : t("Desativado", "Disabled")
                   }
                 />

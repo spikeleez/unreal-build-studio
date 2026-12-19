@@ -69,7 +69,6 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
 }) => {
   const { t } = useI18n();
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [showOutputPattern, setShowOutputPattern] = useState(false);
 
   const uc = profile.unrealConfig;
   const oc = profile.outputConfig;
@@ -80,6 +79,7 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
   };
   const isGoogleDriveOutput = cloudTarget.mode === "google_drive";
   const usesAutoTempStaging = isGoogleDriveOutput && cloudTarget.deleteLocalAfterUpload;
+  const deleteFolderAfterZip = oc.deleteFolderAfterZip !== false;
   const handleSelectOutputMode = (mode: OutputDestinationMode) => {
     const firstCloudSetup =
       mode === "google_drive" &&
@@ -204,71 +204,29 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
 
       {/* Main Options Card */}
       <div className="rounded-[13px] border border-[var(--divider)] bg-[var(--modal-panel)] p-[16px] flex flex-col gap-[14px]">
-        {/* Workflow on 1-click from Hub */}
-        <div className="flex flex-col gap-[6px]">
-          <span className="text-[12px] font-semibold text-[var(--label-secondary)]">
-            {t(
-              "Ação ao clicar nos ícones de plataforma no Hub",
-              "Action when clicking platform icons on the Hub"
-            )}
-          </span>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-[8px]">
-            <button
-              type="button"
-              onClick={() => patchSc({ enabledInPipeline: true })}
-              className={`rounded-[10px] border px-[12px] py-[10px] text-left flex flex-col gap-[2px] cursor-pointer transition-all ${
-                sc.enabledInPipeline
-                  ? "forge-tab-active"
-                  : "border-[var(--divider)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)]"
-              }`}
-            >
-              <span
-                className={`text-[12.5px] font-semibold ${
-                  sc.enabledInPipeline ? "text-[var(--profile-ink)]" : "text-[var(--label-primary)]"
-                }`}
-              >
-                {t("Build + Enviar para Steam", "Build + Upload to Steam")}
-              </span>
-              <span className="text-[11px] text-[var(--label-secondary)]">
-                {t(
-                  `Git Sync → UAT ${activePlatform} → ${oc.createZip ? "ZIP → " : ""}Steam (${
-                    sc.setLiveBranch || "upload"
-                  })`,
-                  `Git Sync → UAT ${activePlatform} → ${oc.createZip ? "ZIP → " : ""}Steam (${
-                    sc.setLiveBranch || "upload"
-                  })`
-                )}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => patchSc({ enabledInPipeline: false })}
-              className={`rounded-[10px] border px-[12px] py-[10px] text-left flex flex-col gap-[2px] cursor-pointer transition-all ${
-                !sc.enabledInPipeline
-                  ? "forge-tab-active"
-                  : "border-[var(--divider)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)]"
-              }`}
-            >
-              <span
-                className={`text-[12.5px] font-semibold ${
-                  !sc.enabledInPipeline ? "text-[var(--profile-ink)]" : "text-[var(--label-primary)]"
-                }`}
-              >
-                {t("Somente Build Local", "Local Build Only")}
-              </span>
-              <span className="text-[11px] text-[var(--label-secondary)]">
-                {t(
-                  `Git Sync → Compilar UAT ${activePlatform} → Pasta${oc.createZip ? " + ZIP" : ""}`,
-                  `Git Sync → Compile UAT ${activePlatform} → Folder${oc.createZip ? " + ZIP" : ""}`
-                )}
-              </span>
-            </button>
-          </div>
-        </div>
-
         {/* Core Build Selectors */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-[10px]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-[10px]">
+          <ForgeFieldLabel label={t("Fluxo da Build", "Build Flow")}>
+            <ForgeSelect
+              value={sc.enabledInPipeline ? "build_steam" : "build_only"}
+              onChange={(e) =>
+                patchSc({ enabledInPipeline: e.target.value === "build_steam" })
+              }
+            >
+              <option value="build_steam">
+                {sc.setLiveBranch
+                  ? t(
+                      `Build + Steam (${sc.setLiveBranch})`,
+                      `Build + Steam (${sc.setLiveBranch})`
+                    )
+                  : t("Build + Enviar para Steam", "Build + Upload to Steam")}
+              </option>
+              <option value="build_only">
+                {t("Somente Build", "Build Only")}
+              </option>
+            </ForgeSelect>
+          </ForgeFieldLabel>
+
           <ForgeFieldLabel label={t("Configuração", "Configuration")}>
             <ForgeSelect
               value={uc.configuration}
@@ -308,13 +266,22 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
           </ForgeFieldLabel>
         </div>
 
-        {/* Output destination mode tabs (Manual PC vs Google Drive) + Folder & ZIP */}
-        <div className="flex flex-col gap-[10px]">
+        {/* Unified Build Output Section (Destination + Format + Always-Visible Live Preview) */}
+        <div className="rounded-[12px] border border-[var(--divider)] bg-[var(--fill-tertiary)]/45 p-[13px] flex flex-col gap-[12px]">
           <div className="flex items-center justify-between gap-[10px] flex-wrap">
-            <span className="text-[12px] font-semibold text-[var(--label-secondary)]">
-              {t("Destino da build (Saída / Output)", "Build destination (Output)")}
-            </span>
-            <div className="inline-flex items-center gap-[4px] p-[3px] rounded-[10px] border border-[var(--divider)] bg-[var(--fill-tertiary)]">
+            <div className="flex flex-col gap-[1px]">
+              <span className="text-[12.5px] font-semibold text-[var(--label-primary)]">
+                {t("Saída da Build (Output)", "Build Output")}
+              </span>
+              <span className="text-[11px] text-[var(--label-secondary)]">
+                {t(
+                  "Defina onde salvar, compactação em .zip e organização de pastas (salvo no perfil e no repo).",
+                  "Set destination, .zip compression, and folder layout (saved in profile & repo config)."
+                )}
+              </span>
+            </div>
+
+            <div className="inline-flex items-center gap-[4px] p-[3px] rounded-[10px] border border-[var(--divider)] bg-[var(--fill-primary)]">
               <button
                 type="button"
                 onClick={() => handleSelectOutputMode("manual")}
@@ -361,26 +328,19 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
           )}
 
           {usesAutoTempStaging ? (
-            <div className="rounded-[10px] border border-[var(--profile-accent)]/25 bg-[var(--fill-tertiary)] px-[12px] py-[10px] flex items-start justify-between gap-[10px] flex-wrap">
-              <div className="flex flex-col gap-[3px] min-w-0 flex-1">
-                <div className="flex items-center gap-[8px] flex-wrap">
-                  <span className="text-[12px] font-semibold text-[var(--label-primary)]">
-                    {t(
-                      "Pasta temporária automática ativa (sem caminho local para configurar)",
-                      "Automatic temporary staging active (no local path to configure)"
-                    )}
-                  </span>
-                  <ForgeStatusBadge tone="green">
-                    {t("Portátil em equipe", "Team portable")}
-                  </ForgeStatusBadge>
-                </div>
-                <span className="text-[11.5px] leading-[16px] text-[var(--label-secondary)]">
-                  {t(
-                    "A Unreal empacota em uma pasta temporária segura do Windows (%TEMP%\\UnrealBuildStudio\\CloudStaging), envia direto ao Google Drive e apaga tudo ao concluir. Ao exportar o perfil, funciona direto em qualquer PC.",
-                    "Unreal stages into a safe Windows temp folder (%TEMP%\\UnrealBuildStudio\\CloudStaging), uploads directly to Google Drive, and deletes local files upon completion. Exported profiles work out of the box on any PC."
-                  )}
-                </span>
-              </div>
+            <div className="rounded-[9px] border border-[var(--profile-accent)]/25 bg-[var(--fill-primary)]/70 px-[11px] py-[8px] flex items-center justify-between gap-[10px] flex-wrap">
+              <span className="text-[11.5px] leading-[16px] text-[var(--label-secondary)]">
+                <strong className="font-semibold text-[var(--label-primary)]">
+                  {t("Pasta temporária automática ativa:", "Auto temp staging active:")}
+                </strong>{" "}
+                {t(
+                  "empacota em %TEMP%, envia ao Google Drive nas subpastas abaixo e apaga tudo do PC ao concluir.",
+                  "stages in %TEMP%, uploads to Google Drive using the folders below, and cleans local files when done."
+                )}
+              </span>
+              <ForgeStatusBadge tone="green">
+                {t("Portátil em equipe", "Team portable")}
+              </ForgeStatusBadge>
             </div>
           ) : (
             <ForgeFieldLabel
@@ -390,30 +350,21 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
                       "Pasta local (SSD) para manter cópia além do Google Drive",
                       "Local folder (SSD) to keep a copy alongside Google Drive"
                     )
-                  : t("Pasta raiz de saída (Output)", "Output root folder")
-              }
-              hint={
-                isGoogleDriveOutput
-                  ? t(
-                      "A Unreal empacota nesta pasta local e o app envia uma cópia ao Google Drive sem depender do Drive for Desktop.",
-                      "Unreal packages into this local folder and the app uploads a copy to Google Drive without Drive for Desktop."
-                    )
-                  : previewOutDir
-                  ? `${t("Saída prevista", "Predicted output")}: ${previewOutDir}`
-                  : undefined
+                  : t("Pasta raiz de saída no PC", "Local output root folder")
               }
             >
               <ForgeTextField
                 value={oc.outputRootDir}
                 onChange={(e) => patchOc({ outputRootDir: e.target.value })}
                 placeholder={settings.defaultBuildsRoot || "D:\\Builds"}
-                actionLabel={t("Procurar…", "Browse…")}
+                actionLabel={t("Alterar…", "Browse…")}
                 onAction={() => void handlePickOutputRoot()}
               />
             </ForgeFieldLabel>
           )}
 
-          <div className="flex items-center justify-between gap-[10px] flex-wrap">
+          {/* Compression & Cleanup Options */}
+          <div className="flex flex-col gap-[7px]">
             <ForgeCheckbox
               checked={oc.createZip}
               onChange={(v) => patchOc({ createZip: v })}
@@ -424,40 +375,39 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
                       "Compress .zip archive before uploading to Google Drive (recommended)"
                     )
                   : t(
-                      "Compactar pacote .zip automaticamente após a build",
-                      "Compress .zip archive automatically after build"
+                      "Compactar build em arquivo .zip automaticamente",
+                      "Compress build into a .zip archive automatically"
                     )
               }
             />
-            <button
-              type="button"
-              onClick={() => setShowOutputPattern((v) => !v)}
-              className="text-[11.5px] font-semibold text-[var(--profile-ink)] hover:underline cursor-pointer bg-transparent border-0 p-0"
-            >
-              {usesAutoTempStaging
-                ? showOutputPattern
-                  ? t("Ocultar nome do pacote .zip ▴", "Hide .zip naming options ▴")
-                  : t("Personalizar nome do pacote .zip ▾", "Customize .zip naming ▾")
-                : showOutputPattern
-                ? t("Ocultar estrutura de pastas ▴", "Hide folder layout ▴")
-                : t("Personalizar estrutura de pastas ▾", "Customize folder layout ▾")}
-            </button>
+
+            {oc.createZip && !usesAutoTempStaging && (
+              <div className="pl-[22px]">
+                <ForgeCheckbox
+                  checked={deleteFolderAfterZip}
+                  onChange={(v) => patchOc({ deleteFolderAfterZip: v })}
+                  label={t(
+                    "Apagar pasta descompactada após gerar o .zip (mantém só o .zip e economiza espaço)",
+                    "Delete uncompressed folder after creating .zip (keeps .zip only to save disk space)"
+                  )}
+                />
+              </div>
+            )}
           </div>
 
-          {showOutputPattern && (
-            <div className="pt-[6px] border-t border-[var(--divider)]">
-              <OutputStructureConfigurator
-                profile={profile}
-                settings={settings}
-                previewRootDir={previewRootDir}
-                previewGroupDir={previewGroupDir}
-                previewOutDir={previewOutDir}
-                previewZipPath={previewZipPath}
-                onChangeOutputConfig={patchOc}
-                onPickOutputRoot={() => void handlePickOutputRoot()}
-              />
-            </div>
-          )}
+          {/* Always-visible Live Preview + 1-click Naming Editor */}
+          <OutputStructureConfigurator
+            profile={profile}
+            settings={settings}
+            previewRootDir={previewRootDir}
+            previewGroupDir={previewGroupDir}
+            previewOutDir={previewOutDir}
+            previewZipPath={previewZipPath}
+            onChangeOutputConfig={patchOc}
+            onPickOutputRoot={() => void handlePickOutputRoot()}
+            hideRootInput={true}
+            showZipCheckbox={false}
+          />
         </div>
 
         {/* Collapsible Maps + UAT Flags (replaces separate Maps & Advanced tabs!) */}

@@ -494,6 +494,11 @@ export interface CloudRemoteFolder {
   webViewLink?: string | null;
 }
 
+export interface CloudFolderBreadcrumb {
+  id: string;
+  name: string;
+}
+
 export interface CloudUploadTarget {
   mode: OutputDestinationMode;
   accountId: string;
@@ -503,6 +508,7 @@ export interface CloudUploadTarget {
   folderId: string;
   folderName: string;
   folderPathLabel: string;
+  folderBreadcrumbs?: CloudFolderBreadcrumb[];
   deleteLocalAfterUpload: boolean;
   shareAnyoneWithLink: boolean;
 }
@@ -524,6 +530,7 @@ export interface OutputConfig {
   retentionPolicy: OutputRetentionPolicy;
   keepLastCount: number;
   createZip: boolean;
+  deleteFolderAfterZip?: boolean;
   zipNamePattern: string;
   zipOutputDir: string;
   organizeBuilds?: boolean;

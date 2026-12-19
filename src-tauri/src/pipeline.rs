@@ -1037,8 +1037,11 @@ fn execute_inner(
             data_dir,
             profile,
             settings,
+            &resolved_layout.root_dir,
+            group_dir_opt.as_deref(),
             &output_dir,
             zip_path_result.as_deref().map(Path::new),
+            &resolved_layout.zip_path,
             |l, m| sink.emit("cloud", l, m),
             |pct, msg| {
                 let scaled = 82 + ((pct as f64 / 100.0) * 14.0).round() as u8;
@@ -1157,21 +1160,40 @@ fn execute_inner(
     artifacts.hook_context.set("STATUS", "success");
     hooks.run(HookStage::OnSuccess, &artifacts.hook_context)?;
 
-    let size_bytes = if output_dir.exists() {
+    let zip_path_opt = zip_path_result.as_deref().map(Path::new);
+    let uncompressed_size = if output_dir.exists() {
         dir_size_bytes(&output_dir)
     } else {
         0
     };
+    let zip_size = zip_path_opt
+        .and_then(|zp| std::fs::metadata(zp).ok())
+        .map(|m| m.len())
+        .unwrap_or(0);
 
-    // Defer local cloud-staging cleanup until Steam upload, hooks and size measurement are done.
-    if !cloud_uploads.is_empty() {
+    // Defer local cleanups until Steam upload, copies, cloud upload, hooks and size measurement are done.
+    let mut removed_uncompressed_after_zip = false;
+    if !cloud_uploads.is_empty() && profile.output_config.cloud_target.delete_local_after_upload {
         crate::cloud_storage::cleanup_local_artifacts_after_cloud_upload(
             &profile.output_config,
             &output_dir,
-            zip_path_result.as_deref().map(Path::new),
+            zip_path_opt,
             |l, m| sink.emit("cloud", l, m),
         );
+    } else if run_zip {
+        removed_uncompressed_after_zip = crate::output_mgr::cleanup_folder_after_zip(
+            &profile.output_config,
+            &output_dir,
+            zip_path_opt,
+            |l, m| sink.emit("zip", l, m),
+        );
     }
+
+    let size_bytes = if removed_uncompressed_after_zip && zip_size > 0 {
+        zip_size
+    } else {
+        uncompressed_size
+    };
 
     let entry = BuildHistoryEntry {
         id: run_id.clone(),

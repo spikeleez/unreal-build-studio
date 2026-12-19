@@ -1,9 +1,9 @@
 pub mod google_drive;
 
 use crate::models::{
-    BuildProfile, CloudAccount, CloudAccountSecret, CloudDriveRoot, CloudProviderKind,
-    CloudRemoteFolder, CloudUploadRecord, CloudUploadTarget, GlobalSettings, OutputConfig,
-    OutputDestinationMode,
+    BuildProfile, CloudAccount, CloudAccountSecret, CloudDriveRoot, CloudFolderBreadcrumb,
+    CloudProviderKind, CloudRemoteFolder, CloudUploadRecord, CloudUploadTarget, GlobalSettings,
+    OutputConfig, OutputDestinationMode,
 };
 use crate::{output_mgr, vault};
 use std::fs;
@@ -46,6 +46,74 @@ pub trait CloudStorageProvider: Send + Sync {
         parent_folder_id: &str,
         name: &str,
     ) -> Result<CloudRemoteFolder, String>;
+    /// Resolves the ordered breadcrumb trail from the drive root down to `folder_id`.
+    fn resolve_folder_trail(
+        &self,
+        _account: &CloudAccount,
+        _secret: &CloudAccountSecret,
+        drive_id: Option<&str>,
+        drive_name: &str,
+        folder_id: &str,
+    ) -> Result<Vec<CloudFolderBreadcrumb>, String> {
+        let root_id = drive_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("root")
+            .to_string();
+        let root_name = if drive_name.trim().is_empty() {
+            "Drive".to_string()
+        } else {
+            drive_name.trim().to_string()
+        };
+        let mut trail = vec![CloudFolderBreadcrumb {
+            id: root_id.clone(),
+            name: root_name,
+        }];
+        let fid = folder_id.trim();
+        if !fid.is_empty() && fid != root_id {
+            trail.push(CloudFolderBreadcrumb {
+                id: fid.to_string(),
+                name: fid.to_string(),
+            });
+        }
+        Ok(trail)
+    }
+    /// Ensures a sequence of nested subfolder names exists under `target.folder_id` (reusing
+    /// existing folders when present) and returns the leaf folder ID.
+    fn ensure_folder_path(
+        &self,
+        account: &CloudAccount,
+        secret: &CloudAccountSecret,
+        target: &CloudUploadTarget,
+        segments: &[String],
+    ) -> Result<String, String> {
+        let drive_id = if target.is_shared_drive && !target.drive_id.trim().is_empty() {
+            Some(target.drive_id.trim())
+        } else {
+            None
+        };
+        let mut current = if !target.folder_id.trim().is_empty() {
+            target.folder_id.trim().to_string()
+        } else if !target.drive_id.trim().is_empty() {
+            target.drive_id.trim().to_string()
+        } else {
+            "root".to_string()
+        };
+        for seg in segments {
+            let trimmed = seg.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let existing = self.list_folders(account, secret, drive_id, &current)?;
+            if let Some(found) = existing.into_iter().find(|f| f.name == trimmed) {
+                current = found.id;
+            } else {
+                let created = self.create_folder(account, secret, drive_id, &current, trimmed)?;
+                current = created.id;
+            }
+        }
+        Ok(current)
+    }
     fn upload_file(
         &self,
         account: &CloudAccount,
@@ -126,14 +194,52 @@ pub(crate) fn resolve_cloud_account<'a>(
     }
 }
 
+/// Extracts relative subfolder segments from `root_dir` to the folder holding the artifact
+/// to mirror the user's configured output folder hierarchy inside cloud storage.
+pub fn resolve_cloud_relative_subfolders(
+    root_dir: &Path,
+    group_dir: Option<&Path>,
+    upload_path: &Path,
+) -> Vec<String> {
+    let rel_from = |candidate: &Path| -> Option<Vec<String>> {
+        let rel = candidate.strip_prefix(root_dir).ok()?;
+        let parts: Vec<String> = rel
+            .components()
+            .filter_map(|c| match c {
+                std::path::Component::Normal(s) => {
+                    let text = s.to_string_lossy().trim().to_string();
+                    if text.is_empty() { None } else { Some(text) }
+                }
+                _ => None,
+            })
+            .collect();
+        Some(parts)
+    };
+
+    if let Some(parent) = upload_path.parent() {
+        if let Some(parts) = rel_from(parent) {
+            return parts;
+        }
+    }
+    if let Some(gd) = group_dir {
+        if let Some(parts) = rel_from(gd) {
+            return parts;
+        }
+    }
+    Vec::new()
+}
+
 /// Uploads the finished build artifact (.zip, auto-zipping if needed) to the configured cloud provider.
 #[allow(clippy::too_many_arguments)]
 pub fn run_cloud_upload_stage(
     data_dir: &Path,
     profile: &BuildProfile,
     settings: &GlobalSettings,
+    root_dir: &Path,
+    group_dir: Option<&Path>,
     output_dir: &Path,
     zip_path: Option<&Path>,
+    fallback_zip_path: &Path,
     log: impl Fn(&str, &str),
     mut on_percent: impl FnMut(u8, String),
 ) -> Result<CloudUploadRecord, String> {
@@ -160,11 +266,15 @@ pub fn run_cloud_upload_stage(
     let upload_path: PathBuf = if let Some(existing_zip) = zip_path.filter(|p| p.is_file()) {
         existing_zip.to_path_buf()
     } else if output_dir.is_dir() {
-        let folder_name = output_dir
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or("UnrealBuild");
-        let generated_zip = output_dir.with_file_name(format!("{folder_name}.zip"));
+        let generated_zip = if !fallback_zip_path.as_os_str().is_empty() {
+            fallback_zip_path.to_path_buf()
+        } else {
+            let folder_name = output_dir
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or("UnrealBuild");
+            output_dir.with_file_name(format!("{folder_name}.zip"))
+        };
         log(
             "info",
             &format!(
@@ -185,10 +295,37 @@ pub fn run_cloud_upload_stage(
         .unwrap_or("Build.zip")
         .to_string();
 
-    let drive_desc = if target.is_shared_drive {
-        format!("{} (Drive Compartilhado · cota da empresa)", target.drive_name)
-    } else if !target.drive_name.trim().is_empty() {
-        target.drive_name.clone()
+    let subfolders = resolve_cloud_relative_subfolders(root_dir, group_dir, &upload_path);
+    let mut effective_target = target.clone();
+    if !subfolders.is_empty() {
+        log(
+            "info",
+            &format!(
+                "Garantindo estrutura de pastas na nuvem: {}...",
+                subfolders.join(" / ")
+            ),
+        );
+        let leaf_folder_id = provider.ensure_folder_path(account, &secret, target, &subfolders)?;
+        effective_target.folder_id = leaf_folder_id;
+        if let Some(last) = subfolders.last() {
+            effective_target.folder_name = last.clone();
+        }
+        let base_label = target.folder_path_label.trim();
+        let joined = subfolders.join(" / ");
+        effective_target.folder_path_label = if base_label.is_empty() {
+            joined
+        } else {
+            format!("{base_label} / {joined}")
+        };
+    }
+
+    let drive_desc = if effective_target.is_shared_drive {
+        format!(
+            "{} (Drive Compartilhado · cota da empresa)",
+            effective_target.drive_name
+        )
+    } else if !effective_target.drive_name.trim().is_empty() {
+        effective_target.drive_name.clone()
     } else {
         "Google Drive".to_string()
     };
@@ -198,12 +335,12 @@ pub fn run_cloud_upload_stage(
         &format!(
             "Enviando {remote_name} para {} → {} ({})...",
             account.label,
-            if target.folder_path_label.trim().is_empty() {
+            if effective_target.folder_path_label.trim().is_empty() {
                 drive_desc.as_str()
             } else {
-                target.folder_path_label.as_str()
+                effective_target.folder_path_label.as_str()
             },
-            if target.is_shared_drive {
+            if effective_target.is_shared_drive {
                 "0 GB do seu Drive pessoal"
             } else {
                 "cota da conta conectada"
@@ -215,7 +352,7 @@ pub fn run_cloud_upload_stage(
     let record = provider.upload_file(
         account,
         &secret,
-        target,
+        &effective_target,
         &upload_path,
         &remote_name,
         &mut |sent, total| {
@@ -333,6 +470,7 @@ mod tests {
             retention_policy: crate::models::OutputRetentionPolicy::KeepLastN,
             keep_last_count: 1,
             create_zip: true,
+            delete_folder_after_zip: true,
             zip_name_pattern: String::new(),
             zip_output_dir: String::new(),
             organize_builds: false,
@@ -378,6 +516,7 @@ mod tests {
             retention_policy: crate::models::OutputRetentionPolicy::KeepLastN,
             keep_last_count: 1,
             create_zip: true,
+            delete_folder_after_zip: true,
             zip_name_pattern: String::new(),
             zip_output_dir: String::new(),
             organize_builds: false,
@@ -429,5 +568,38 @@ mod tests {
         assert!(!group_dir.exists());
         assert!(root.is_dir());
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cloud_relative_subfolders_mirrors_organized_and_flat_layouts() {
+        let root = Path::new("C:\\Temp\\CloudStaging");
+
+        let organized_group = root.join("18-12-2026-Win64-v0.1.0");
+        let organized_zip = organized_group.join("EggSmash.zip");
+        assert_eq!(
+            resolve_cloud_relative_subfolders(root, Some(&organized_group), &organized_zip),
+            vec!["18-12-2026-Win64-v0.1.0".to_string()]
+        );
+
+        let nested_group = root.join("EggSmash").join("qa").join("Win64").join("2026-12");
+        let nested_zip = nested_group.join("EggSmash_qa.zip");
+        assert_eq!(
+            resolve_cloud_relative_subfolders(root, Some(&nested_group), &nested_zip),
+            vec![
+                "EggSmash".to_string(),
+                "qa".to_string(),
+                "Win64".to_string(),
+                "2026-12".to_string()
+            ]
+        );
+
+        let flat_zip = root.join("EggSmash_Shipping_v0.1.0.zip");
+        assert!(resolve_cloud_relative_subfolders(root, None, &flat_zip).is_empty());
+
+        let external_zip = Path::new("Z:\\OtherZips\\EggSmash.zip");
+        assert_eq!(
+            resolve_cloud_relative_subfolders(root, Some(&organized_group), external_zip),
+            vec!["18-12-2026-Win64-v0.1.0".to_string()]
+        );
     }
 }

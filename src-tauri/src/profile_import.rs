@@ -799,6 +799,11 @@ mod tests {
     fn preview_auto_resolves_project_cloud_account_and_temp_staging() {
         let mut source = storage::create_blank_profile("Egg Smash", "F:\\OtherPc\\Builds");
         source.uproject_path = "F:\\OtherPc\\EggSmashGame\\EggSmash.uproject".to_string();
+        source.output_config.organize_builds = true;
+        source.output_config.organization_pattern = "{Date}-{Platform}-v{Version}".to_string();
+        source.output_config.create_zip = true;
+        source.output_config.delete_folder_after_zip = true;
+        source.output_config.zip_name_pattern = "{ProjectName}_v{Version}.zip".to_string();
         source.output_config.cloud_target.mode = OutputDestinationMode::GoogleDrive;
         source.output_config.cloud_target.account_id = "other-pc-account-uuid".to_string();
         source.output_config.cloud_target.drive_id = "0AFShared".to_string();
@@ -848,6 +853,16 @@ mod tests {
         assert!(preview.uses_auto_cloud_staging);
         assert!(!preview.needs_output_root_dir);
         assert!(preview.resolved_profile.output_config.output_root_dir.is_empty());
+        assert!(preview.resolved_profile.output_config.organize_builds);
+        assert_eq!(
+            preview.resolved_profile.output_config.organization_pattern,
+            "{Date}-{Platform}-v{Version}"
+        );
+        assert!(preview.resolved_profile.output_config.delete_folder_after_zip);
+        assert_eq!(
+            preview.resolved_profile.output_config.zip_name_pattern,
+            "{ProjectName}_v{Version}.zip"
+        );
         assert_eq!(preview.cloud_account_state, "auto_bound");
         assert_eq!(
             preview.resolved_profile.output_config.cloud_target.account_id,
