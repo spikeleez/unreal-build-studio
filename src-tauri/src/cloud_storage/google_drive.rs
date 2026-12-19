@@ -1,8 +1,8 @@
 use crate::cloud_storage::{CloudAccountProbe, CloudStorageProvider};
 use crate::http_client::build_http_client;
 use crate::models::{
-    CloudAccount, CloudAccountSecret, CloudAuthKind, CloudDriveRoot, CloudProviderKind,
-    CloudRemoteFolder, CloudUploadRecord, CloudUploadTarget,
+    CloudAccount, CloudAccountSecret, CloudAuthKind, CloudDriveRoot, CloudFolderBreadcrumb,
+    CloudProviderKind, CloudRemoteFolder, CloudUploadRecord, CloudUploadTarget,
 };
 use base64::engine::general_purpose::{STANDARD as BASE64_STD, URL_SAFE_NO_PAD as BASE64_URL};
 use base64::Engine;
@@ -92,6 +92,8 @@ struct GoogleFileItem {
     web_view_link: Option<String>,
     #[serde(default)]
     size: Option<String>,
+    #[serde(default)]
+    parents: Vec<String>,
 }
 
 fn generate_pkce_pair() -> Result<(String, String), String> {
@@ -217,6 +219,10 @@ pub(crate) fn parse_oauth_callback_request(
     }
     code.filter(|c| !c.trim().is_empty())
         .ok_or_else(|| "Código de autorização não recebido do Google.".to_string())
+}
+
+fn escape_drive_query_literal(value: &str) -> String {
+    value.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
 pub(crate) fn format_content_range(start: u64, chunk_len: usize, total: u64) -> String {
@@ -738,6 +744,249 @@ impl CloudStorageProvider for GoogleDriveStorageProvider {
                 drive_id: item.drive_id,
                 web_view_link: item.web_view_link,
             })
+        })
+    }
+
+    fn resolve_folder_trail(
+        &self,
+        account: &CloudAccount,
+        secret: &CloudAccountSecret,
+        drive_id: Option<&str>,
+        drive_name: &str,
+        folder_id: &str,
+    ) -> Result<Vec<CloudFolderBreadcrumb>, String> {
+        let root_id = drive_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("root")
+            .to_string();
+        let root_name = if drive_name.trim().is_empty() {
+            if root_id == "root" {
+                "Meu Drive".to_string()
+            } else {
+                "Google Drive".to_string()
+            }
+        } else {
+            drive_name.trim().to_string()
+        };
+        let root_entry = CloudFolderBreadcrumb {
+            id: root_id.clone(),
+            name: root_name,
+        };
+
+        let target_id = folder_id.trim();
+        if target_id.is_empty() || target_id == root_id || target_id == "root" {
+            return Ok(vec![root_entry]);
+        }
+
+        let token = fetch_access_token_blocking(account.auth_kind, secret)?;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Erro iniciando runtime HTTP: {e}"))?;
+
+        rt.block_on(async {
+            let client = build_http_client(Duration::from_secs(30))?;
+            let mut chain: Vec<CloudFolderBreadcrumb> = Vec::new();
+            let mut visited = std::collections::HashSet::new();
+            let mut current = target_id.to_string();
+
+            // Resolve real "root" folder ID for My Drive so we stop cleanly at root instead of duplicating "My Drive".
+            let my_drive_root_id: Option<String> = if root_id == "root" {
+                match client
+                    .get(format!("{GOOGLE_DRIVE_API}/files/root"))
+                    .query(&[("fields", "id")])
+                    .bearer_auth(&token)
+                    .send()
+                    .await
+                {
+                    Ok(resp) if resp.status().is_success() => resp
+                        .json::<serde_json::Value>()
+                        .await
+                        .ok()
+                        .and_then(|v| v.get("id").and_then(|s| s.as_str()).map(str::to_string)),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+
+            for _ in 0..20 {
+                if current == root_id
+                    || current == "root"
+                    || my_drive_root_id.as_deref() == Some(current.as_str())
+                    || !visited.insert(current.clone())
+                {
+                    break;
+                }
+
+                let resp = client
+                    .get(format!("{GOOGLE_DRIVE_API}/files/{current}"))
+                    .query(&[
+                        ("supportsAllDrives", "true"),
+                        ("fields", "id,name,parents"),
+                    ])
+                    .bearer_auth(&token)
+                    .send()
+                    .await
+                    .map_err(|e| {
+                        format!(
+                            "Erro resolvendo caminho da pasta no Google Drive: {}",
+                            e.without_url()
+                        )
+                    })?;
+
+                if !resp.status().is_success() {
+                    break;
+                }
+                let item: GoogleFileItem = resp
+                    .json()
+                    .await
+                    .map_err(|e| format!("Erro lendo metadados da pasta: {e}"))?;
+
+                let next_parent = item.parents.into_iter().next();
+                chain.push(CloudFolderBreadcrumb {
+                    id: item.id,
+                    name: item.name,
+                });
+
+                match next_parent {
+                    Some(parent) if !parent.trim().is_empty() => current = parent,
+                    _ => break,
+                }
+            }
+
+            chain.reverse();
+            let mut full = Vec::with_capacity(chain.len() + 1);
+            full.push(root_entry);
+            full.extend(chain);
+            Ok(full)
+        })
+    }
+
+    fn ensure_folder_path(
+        &self,
+        account: &CloudAccount,
+        secret: &CloudAccountSecret,
+        target: &CloudUploadTarget,
+        segments: &[String],
+    ) -> Result<String, String> {
+        let mut current_parent = if !target.folder_id.trim().is_empty() {
+            target.folder_id.trim().to_string()
+        } else if !target.drive_id.trim().is_empty() {
+            target.drive_id.trim().to_string()
+        } else {
+            "root".to_string()
+        };
+
+        let non_empty: Vec<&str> = segments
+            .iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if non_empty.is_empty() {
+            return Ok(current_parent);
+        }
+
+        let is_shared = target.is_shared_drive
+            && !target.drive_id.trim().is_empty()
+            && target.drive_id.trim() != "root";
+        let shared_drive_id = target.drive_id.trim().to_string();
+
+        let token = fetch_access_token_blocking(account.auth_kind, secret)?;
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Erro iniciando runtime HTTP: {e}"))?;
+
+        rt.block_on(async {
+            let client = build_http_client(Duration::from_secs(30))?;
+
+            for seg in non_empty {
+                let safe_name = escape_drive_query_literal(seg);
+                let safe_parent = escape_drive_query_literal(&current_parent);
+                let q = format!(
+                    "mimeType = 'application/vnd.google-apps.folder' and name = '{safe_name}' and '{safe_parent}' in parents and trashed = false"
+                );
+                let mut params: Vec<(&str, String)> = vec![
+                    ("q", q),
+                    ("pageSize", "1".to_string()),
+                    ("supportsAllDrives", "true".to_string()),
+                    ("includeItemsFromAllDrives", "true".to_string()),
+                    ("fields", "files(id,name)".to_string()),
+                ];
+                if is_shared {
+                    params.push(("corpora", "drive".to_string()));
+                    params.push(("driveId", shared_drive_id.clone()));
+                }
+
+                let find_resp = client
+                    .get(format!("{GOOGLE_DRIVE_API}/files"))
+                    .query(&params)
+                    .bearer_auth(&token)
+                    .send()
+                    .await
+                    .map_err(|e| {
+                        format!(
+                            "Erro verificando subpasta '{seg}' no Google Drive: {}",
+                            e.without_url()
+                        )
+                    })?;
+                if !find_resp.status().is_success() {
+                    let st = find_resp.status();
+                    let body = find_resp.text().await.unwrap_or_default();
+                    return Err(format!(
+                        "Falha verificando subpasta '{seg}' no Google Drive (HTTP {st}): {}",
+                        body.chars().take(160).collect::<String>()
+                    ));
+                }
+                let found: FilesListResponse = find_resp
+                    .json()
+                    .await
+                    .map_err(|e| format!("Erro lendo busca de subpasta '{seg}': {e}"))?;
+
+                if let Some(existing) = found.files.into_iter().next() {
+                    current_parent = existing.id;
+                    continue;
+                }
+
+                let payload = serde_json::json!({
+                    "name": seg,
+                    "mimeType": "application/vnd.google-apps.folder",
+                    "parents": [&current_parent],
+                });
+                let create_resp = client
+                    .post(format!("{GOOGLE_DRIVE_API}/files"))
+                    .query(&[
+                        ("supportsAllDrives", "true"),
+                        ("fields", "id,name"),
+                    ])
+                    .bearer_auth(&token)
+                    .json(&payload)
+                    .send()
+                    .await
+                    .map_err(|e| {
+                        format!(
+                            "Erro criando subpasta '{seg}' no Google Drive: {}",
+                            e.without_url()
+                        )
+                    })?;
+                if !create_resp.status().is_success() {
+                    let st = create_resp.status();
+                    let body = create_resp.text().await.unwrap_or_default();
+                    return Err(format!(
+                        "Falha criando subpasta '{seg}' no Google Drive (HTTP {st}): {}",
+                        body.chars().take(160).collect::<String>()
+                    ));
+                }
+                let created: GoogleFileItem = create_resp
+                    .json()
+                    .await
+                    .map_err(|e| format!("Erro lendo resposta ao criar subpasta '{seg}': {e}"))?;
+                current_parent = created.id;
+            }
+
+            Ok(current_parent)
         })
     }
 

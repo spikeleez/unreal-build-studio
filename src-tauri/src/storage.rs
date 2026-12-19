@@ -314,6 +314,7 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             retention_policy: OutputRetentionPolicy::KeepLastN,
             keep_last_count: 3,
             create_zip: false,
+            delete_folder_after_zip: true,
             zip_name_pattern: "{FolderName}.zip".to_string(),
             zip_output_dir: String::new(),
             organize_builds: false,

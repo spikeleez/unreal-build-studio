@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Check,
   ChevronRight,
@@ -17,14 +17,10 @@ import { useI18n } from "../i18n";
 import type {
   CloudAccount,
   CloudDriveRoot,
+  CloudFolderBreadcrumb,
   CloudRemoteFolder,
   CloudUploadTarget,
 } from "../types/models";
-
-interface BreadcrumbEntry {
-  id: string;
-  name: string;
-}
 
 export const DEFAULT_CLOUD_TARGET: CloudUploadTarget = {
   mode: "manual",
@@ -35,9 +31,57 @@ export const DEFAULT_CLOUD_TARGET: CloudUploadTarget = {
   folderId: "",
   folderName: "",
   folderPathLabel: "",
+  folderBreadcrumbs: [],
   deleteLocalAfterUpload: false,
   shareAnyoneWithLink: true,
 };
+
+function buildBreadcrumbsFromTarget(
+  target: CloudUploadTarget,
+  activeDrive: CloudDriveRoot | null
+): CloudFolderBreadcrumb[] {
+  const driveId = activeDrive?.id || target.driveId || "";
+  const driveName = activeDrive?.name || target.driveName || "";
+  const folderId = target.folderId || driveId;
+  if (!driveId) return [];
+
+  const saved = target.folderBreadcrumbs;
+  if (
+    saved &&
+    saved.length > 0 &&
+    saved[0].id === driveId &&
+    saved[saved.length - 1].id === folderId
+  ) {
+    return saved;
+  }
+
+  if (folderId && folderId !== driveId) {
+    const rawParts = (target.folderPathLabel || "")
+      .split("/")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const rootName = driveName || rawParts[0] || "Google Drive";
+    const subParts =
+      rawParts.length > 0 && rawParts[0].toLowerCase() === rootName.toLowerCase()
+        ? rawParts.slice(1)
+        : rawParts;
+
+    if (subParts.length >= 2) {
+      return [
+        { id: driveId, name: rootName },
+        ...subParts.slice(0, -1).map((name) => ({ id: "", name })),
+        { id: folderId, name: target.folderName || subParts[subParts.length - 1] },
+      ];
+    }
+
+    return [
+      { id: driveId, name: rootName },
+      { id: folderId, name: target.folderName || subParts[0] || "…" },
+    ];
+  }
+
+  return [{ id: driveId, name: driveName || target.folderName || "Google Drive" }];
+}
 
 export interface CloudDriveFolderPickerProps {
   accounts: CloudAccount[];
@@ -57,13 +101,22 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
   const [loadingDrives, setLoadingDrives] = useState(false);
   const [drivesError, setDrivesError] = useState<string | null>(null);
 
-  const [breadcrumbs, setBreadcrumbs] = useState<BreadcrumbEntry[]>([]);
+  const [breadcrumbs, setBreadcrumbs] = useState<CloudFolderBreadcrumb[]>(() =>
+    buildBreadcrumbsFromTarget(target, null)
+  );
   const [folders, setFolders] = useState<CloudRemoteFolder[]>([]);
   const [loadingFolders, setLoadingFolders] = useState(false);
   const [foldersError, setFoldersError] = useState<string | null>(null);
 
   const [newFolderName, setNewFolderName] = useState("");
   const [creatingFolder, setCreatingFolder] = useState(false);
+
+  const latestTargetRef = useRef(target);
+  latestTargetRef.current = target;
+  const latestOnChangeRef = useRef(onChange);
+  latestOnChangeRef.current = onChange;
+  const folderReqIdRef = useRef(0);
+  const hydratedTrailKeyRef = useRef("");
 
   const selectedAccount = accounts.find((a) => a.id === target.accountId) ?? null;
 
@@ -73,8 +126,8 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
       accounts.length > 0 &&
       (!target.accountId || !accounts.some((a) => a.id === target.accountId))
     ) {
-      onChange({
-        ...target,
+      latestOnChangeRef.current({
+        ...latestTargetRef.current,
         accountId: accounts[0].id,
       });
     }
@@ -90,11 +143,13 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
     try {
       const list = await api.listCloudDrives(accountId);
       setDrives(list);
-      if (list.length > 0 && !list.some((d) => d.id === target.driveId)) {
+      const current = latestTargetRef.current;
+      if (list.length > 0 && !list.some((d) => d.id === current.driveId)) {
         // Prefer first Shared Drive automatically to protect personal quota!
         const preferred = list.find((d) => d.isSharedDrive) ?? list[0];
-        onChange({
-          ...target,
+        const rootTrail = [{ id: preferred.id, name: preferred.name }];
+        latestOnChangeRef.current({
+          ...current,
           accountId,
           driveId: preferred.id,
           driveName: preferred.name,
@@ -102,8 +157,9 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
           folderId: preferred.id,
           folderName: preferred.name,
           folderPathLabel: preferred.name,
+          folderBreadcrumbs: rootTrail,
         });
-        setBreadcrumbs([{ id: preferred.id, name: preferred.name }]);
+        setBreadcrumbs(rootTrail);
       }
     } catch (e) {
       setDrivesError(String(e));
@@ -119,16 +175,94 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
   }, [target.accountId]);
 
   const activeDrive = drives.find((d) => d.id === target.driveId) ?? null;
+
+  // Keep breadcrumbs synchronized with target across modal close/reopen or profile switches
+  useEffect(() => {
+    const driveId = activeDrive?.id || target.driveId || "";
+    const leafId = target.folderId || driveId;
+    if (!driveId) return;
+
+    setBreadcrumbs((prev) => {
+      const prevLeaf = prev[prev.length - 1]?.id ?? "";
+      const prevRoot = prev[0]?.id ?? "";
+      const hasSaved =
+        Boolean(target.folderBreadcrumbs?.length) &&
+        target.folderBreadcrumbs![0].id === driveId &&
+        target.folderBreadcrumbs![target.folderBreadcrumbs!.length - 1].id === leafId;
+      if (prev.length > 0 && prevRoot === driveId && prevLeaf === leafId && !hasSaved) {
+        return prev;
+      }
+      if (hasSaved && prev.length === target.folderBreadcrumbs!.length && prev.every((b, i) => b.id === target.folderBreadcrumbs![i].id && b.name === target.folderBreadcrumbs![i].name)) {
+        return prev;
+      }
+      return buildBreadcrumbsFromTarget(target, activeDrive);
+    });
+  }, [
+    activeDrive?.id,
+    activeDrive?.name,
+    target.driveId,
+    target.driveName,
+    target.folderId,
+    target.folderName,
+    target.folderPathLabel,
+    target.folderBreadcrumbs,
+  ]);
+
+  // Hydrate full clickable ancestor trail from Google Drive when a legacy profile lacks saved folderBreadcrumbs
+  useEffect(() => {
+    if (!target.accountId || !activeDrive) return;
+    const folderId = target.folderId || "";
+    if (!folderId || folderId === activeDrive.id) return;
+
+    const saved = target.folderBreadcrumbs;
+    const hasCompleteSaved =
+      Boolean(saved?.length) &&
+      saved![0].id === activeDrive.id &&
+      saved![saved!.length - 1].id === folderId &&
+      saved!.every((b) => Boolean(b.id));
+    if (hasCompleteSaved) return;
+
+    const key = `${target.accountId}:${activeDrive.id}:${folderId}`;
+    if (hydratedTrailKeyRef.current === key) return;
+    hydratedTrailKeyRef.current = key;
+
+    api
+      .resolveCloudFolderTrail(
+        target.accountId,
+        activeDrive.isSharedDrive ? activeDrive.id : null,
+        activeDrive.name,
+        folderId
+      )
+      .then((trail) => {
+        if (!trail.length) return;
+        const current = latestTargetRef.current;
+        if (current.folderId !== folderId || current.driveId !== activeDrive.id) return;
+        setBreadcrumbs(trail);
+        const leaf = trail[trail.length - 1];
+        latestOnChangeRef.current({
+          ...current,
+          folderId: leaf.id,
+          folderName: leaf.name,
+          folderPathLabel: trail.map((b) => b.name).join(" / "),
+          folderBreadcrumbs: trail,
+        });
+      })
+      .catch(() => undefined);
+  }, [target.accountId, activeDrive?.id, activeDrive?.name, activeDrive?.isSharedDrive, target.folderId, target.folderBreadcrumbs]);
+
   const currentParentId =
-    breadcrumbs.length > 0
-      ? breadcrumbs[breadcrumbs.length - 1].id
-      : target.folderId || target.driveId || "root";
+    target.folderId ||
+    breadcrumbs[breadcrumbs.length - 1]?.id ||
+    activeDrive?.id ||
+    target.driveId ||
+    "root";
 
   const loadFolders = async (accountId: string, drive: CloudDriveRoot | null, parentId: string) => {
     if (!accountId || !drive) {
       setFolders([]);
       return;
     }
+    const reqId = ++folderReqIdRef.current;
     setLoadingFolders(true);
     setFoldersError(null);
     try {
@@ -137,19 +271,22 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
         drive.isSharedDrive ? drive.id : null,
         parentId
       );
-      setFolders(list);
+      if (folderReqIdRef.current === reqId) {
+        setFolders(list);
+      }
     } catch (e) {
-      setFoldersError(String(e));
+      if (folderReqIdRef.current === reqId) {
+        setFoldersError(String(e));
+      }
     } finally {
-      setLoadingFolders(false);
+      if (folderReqIdRef.current === reqId) {
+        setLoadingFolders(false);
+      }
     }
   };
 
   useEffect(() => {
-    if (target.accountId && activeDrive) {
-      if (breadcrumbs.length === 0) {
-        setBreadcrumbs([{ id: activeDrive.id, name: activeDrive.name }]);
-      }
+    if (target.accountId && activeDrive && currentParentId) {
       void loadFolders(target.accountId, activeDrive, currentParentId);
     }
   }, [target.accountId, activeDrive?.id, currentParentId]);
@@ -157,7 +294,8 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
   const handleSelectDrive = (driveId: string) => {
     const picked = drives.find((d) => d.id === driveId);
     if (!picked) return;
-    setBreadcrumbs([{ id: picked.id, name: picked.name }]);
+    const rootTrail = [{ id: picked.id, name: picked.name }];
+    setBreadcrumbs(rootTrail);
     onChange({
       ...target,
       driveId: picked.id,
@@ -166,21 +304,29 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
       folderId: picked.id,
       folderName: picked.name,
       folderPathLabel: picked.name,
+      folderBreadcrumbs: rootTrail,
     });
   };
 
   const handleEnterFolder = (folder: CloudRemoteFolder) => {
-    const nextTrail = [...breadcrumbs, { id: folder.id, name: folder.name }];
+    const baseTrail =
+      breadcrumbs.length > 0
+        ? breadcrumbs
+        : buildBreadcrumbsFromTarget(target, activeDrive);
+    const nextTrail = [...baseTrail, { id: folder.id, name: folder.name }];
     setBreadcrumbs(nextTrail);
     onChange({
       ...target,
       folderId: folder.id,
       folderName: folder.name,
       folderPathLabel: nextTrail.map((b) => b.name).join(" / "),
+      folderBreadcrumbs: nextTrail,
     });
   };
 
   const handleClickBreadcrumb = (idx: number) => {
+    const clicked = breadcrumbs[idx];
+    if (!clicked || !clicked.id) return;
     const nextTrail = breadcrumbs.slice(0, idx + 1);
     const last = nextTrail[nextTrail.length - 1];
     if (!last) return;
@@ -190,6 +336,7 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
       folderId: last.id,
       folderName: last.name,
       folderPathLabel: nextTrail.map((b) => b.name).join(" / "),
+      folderBreadcrumbs: nextTrail,
     });
   };
 
@@ -251,6 +398,7 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
             value={target.accountId}
             onChange={(e) => {
               setBreadcrumbs([]);
+              hydratedTrailKeyRef.current = "";
               onChange({
                 ...target,
                 accountId: e.target.value,
@@ -259,6 +407,7 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
                 folderId: "",
                 folderName: "",
                 folderPathLabel: "",
+                folderBreadcrumbs: [],
               });
             }}
           >
@@ -345,25 +494,32 @@ export const CloudDriveFolderPicker: React.FC<CloudDriveFolderPickerProps> = ({
         <div className="rounded-[10px] border border-[var(--divider)] bg-[var(--fill-secondary)] p-[10px] flex flex-col gap-[8px]">
           <div className="flex items-center justify-between gap-[8px] flex-wrap">
             <div className="flex items-center gap-[4px] flex-wrap text-[11.5px] min-w-0">
-              {breadcrumbs.map((bc, idx) => (
-                <React.Fragment key={bc.id}>
-                  {idx > 0 && <ChevronRight className="w-[12px] h-[12px] text-[var(--label-tertiary)]" />}
-                  <button
-                    type="button"
-                    onClick={() => handleClickBreadcrumb(idx)}
-                    className={`px-[6px] py-[2px] rounded-[6px] cursor-pointer transition-colors ${
-                      idx === breadcrumbs.length - 1
-                        ? "bg-[var(--profile-tint)] text-[var(--profile-ink)] font-semibold"
-                        : "text-[var(--label-secondary)] hover:bg-[var(--fill-hover)] hover:text-[var(--label-primary)]"
-                    }`}
-                  >
-                    {idx === 0 && (
-                      <HardDrive className="w-[11px] h-[11px] inline mr-[4px] -mt-[1px]" />
-                    )}
-                    {bc.name}
-                  </button>
-                </React.Fragment>
-              ))}
+              {breadcrumbs.map((bc, idx) => {
+                const isLast = idx === breadcrumbs.length - 1;
+                const clickable = Boolean(bc.id);
+                return (
+                  <React.Fragment key={`${idx}-${bc.id || bc.name}`}>
+                    {idx > 0 && <ChevronRight className="w-[12px] h-[12px] text-[var(--label-tertiary)]" />}
+                    <button
+                      type="button"
+                      disabled={!clickable}
+                      onClick={() => handleClickBreadcrumb(idx)}
+                      className={`px-[6px] py-[2px] rounded-[6px] transition-colors ${
+                        isLast
+                          ? "bg-[var(--profile-tint)] text-[var(--profile-ink)] font-semibold"
+                          : clickable
+                          ? "text-[var(--label-secondary)] hover:bg-[var(--fill-hover)] hover:text-[var(--label-primary)] cursor-pointer"
+                          : "text-[var(--label-tertiary)] cursor-default"
+                      }`}
+                    >
+                      {idx === 0 && (
+                        <HardDrive className="w-[11px] h-[11px] inline mr-[4px] -mt-[1px]" />
+                      )}
+                      {bc.name}
+                    </button>
+                  </React.Fragment>
+                );
+              })}
             </div>
             <ForgeStatusBadge tone="green">
               <Check className="w-[11px] h-[11px]" />

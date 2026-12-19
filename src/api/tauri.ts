@@ -8,6 +8,7 @@ import type {
   BuildProfile,
   CloudAccount,
   CloudDriveRoot,
+  CloudFolderBreadcrumb,
   CloudLinkInfo,
   CloudRemoteFolder,
   ConfigVariant,
@@ -133,6 +134,18 @@ export const api = {
       driveId,
       parentFolderId,
       name,
+    }),
+  resolveCloudFolderTrail: (
+    accountId: string,
+    driveId: string | null,
+    driveName: string,
+    folderId: string
+  ) =>
+    invoke<CloudFolderBreadcrumb[]>("resolve_cloud_folder_trail", {
+      accountId,
+      driveId,
+      driveName,
+      folderId,
     }),
   rescanEnvironment: () => invoke<RescanResult>("rescan_environment"),
   inspectProject: (uprojectPath: string) =>
