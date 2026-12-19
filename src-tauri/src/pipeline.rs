@@ -772,7 +772,7 @@ fn execute_inner(
             "output",
             "info",
             &format!(
-                "Staging temporário automático ativo: empacotando em {} e removendo após o envio para a nuvem.",
+                "Staging temporário automático ativo: empacotando em {} e removendo ao final da pipeline.",
                 resolved_layout.output_dir.display()
             ),
         );
@@ -1162,6 +1162,16 @@ fn execute_inner(
     } else {
         0
     };
+
+    // Defer local cloud-staging cleanup until Steam upload, hooks and size measurement are done.
+    if !cloud_uploads.is_empty() {
+        crate::cloud_storage::cleanup_local_artifacts_after_cloud_upload(
+            &profile.output_config,
+            &output_dir,
+            zip_path_result.as_deref().map(Path::new),
+            |l, m| sink.emit("cloud", l, m),
+        );
+    }
 
     let entry = BuildHistoryEntry {
         id: run_id.clone(),
