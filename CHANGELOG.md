@@ -6,6 +6,20 @@ Seções marcadas como **Hotfix** são correções pequenas publicadas sem uma r
 
 ---
 
+## [v2.6.3] — Hotfix · Projetos duplicados, engines Source, menus com scroll e uploads
+
+### Correções
+
+- **Projetos duplicados no Hub**: adicionar vários projetos de uma vez pela detecção automática usava uma lista desatualizada, sobrescrevendo o perfil anterior ou deixando projetos fora da tela (que depois eram adicionados de novo e apareciam duplicados). Também foi corrigido o salvamento automático pendente que recriava um projeto recém removido e a troca rápida entre projetos que descartava uma alteração ainda não salva.
+- **Projetos de Unreal Engine compilada da Source**: na detecção automática esses projetos agora vêm desmarcados e identificados como *Source · sem engine específica*. Projetos sem engine resolvida aparecem no Hub na seção **Sem engine específica**, onde você vincula a engine certa, e a build não usa mais outra engine instalada por engano.
+- **Menus e listas com muitos projetos**: menus (···), troca de branch, seletor de configurações e listas suspensas não são mais cortados pelo scroll; eles abrem para cima quando não há espaço e rolam por dentro. Os modais de detecção, adicionar engine e adicionar projeto mantêm os botões fixos no rodapé.
+- **Remover projeto pede confirmação** e não apaga mais o perfil com um clique acidental. A ordem dos projetos no Hub ficou estável (não pula mais para o topo ao salvar).
+- **Build com várias configurações enviava todas para a Steam**: com Shipping + Development selecionados, a última configuração da fila sobrescrevia a branch da Steam. Agora apenas uma configuração faz o upload (Shipping, ou a primeira selecionada); as demais só compilam, compactam e enviam para a nuvem.
+- **Link do Google Drive ausente nas notificações**: perfis importados ou carregados do `unreal-build.config.json` (que não levam a conta do Google de outro PC) e destinos na raiz do Meu Drive pulavam o envio para o Google Drive sem avisar. Agora o envio usa a conta conectada no PC e a pré-verificação avisa quando nenhuma conta está disponível.
+- **Importação de perfis**: atualizar um projeto existente por importação mantém os caminhos locais da Steam (ContentRoot, saída e content server de cada depot); caminhos de outro PC que não existem nesta máquina são descartados. Readicionar um projeto que já está no Hub não sobrescreve mais seus templates de notificação e configurações locais com o arquivo do repositório.
+
+---
+
 ## [v2.6.1] — Hotfix · Atualização e reparo automático de submódulos Git
 
 ### Correções

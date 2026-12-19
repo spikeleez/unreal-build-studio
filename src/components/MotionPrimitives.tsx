@@ -326,18 +326,3 @@ export const ActiveIndicator: React.FC<{
   const { indicator } = useMotionTokens();
   return <motion.span layoutId={layoutId} transition={indicator} className={className} />;
 };
-
-/**
- * Scrolls only the given container, unlike Element.scrollIntoView which also
- * scrolls every overflow-hidden ancestor and shifts the whole window layout.
- */
-export function scrollChildIntoContainer(
-  container: HTMLElement | null,
-  child: HTMLElement | null,
-  behavior: ScrollBehavior = "smooth"
-): void {
-  if (!container || !child) return;
-  const top =
-    child.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop;
-  container.scrollTo({ top: Math.max(0, top), behavior });
-}

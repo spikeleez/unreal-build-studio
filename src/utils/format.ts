@@ -8,6 +8,7 @@ import type {
   GitRepoStatus,
   GitSubmoduleSyncResult,
   ProfileAccentColor,
+  ProjectEngineKind,
   ThemeMode,
 } from "../types/models";
 
@@ -159,7 +160,13 @@ export function resolveEngineForProfile(
     );
     if (matched) return matched;
   }
-  return engines[0] ?? null;
+  // Mirrors unreal::resolve_engine_for_project: source-engine projects never fall back.
+  return classifyEngineAssociation(assoc) === "launcher" ? engines[0] ?? null : null;
+}
+
+/** Mirrors discovery::classify_engine_association in the backend. */
+export function classifyEngineAssociation(association: string): ProjectEngineKind {
+  return /^\d+\.\d+(\.\d+)*$/.test(association.trim()) ? "launcher" : "source";
 }
 
 export function stripRemotePrefix(name: string, isRemote: boolean): string {
@@ -366,19 +373,4 @@ export function buildSteamRecommendedUnrealConfig(
     additionalPakOptions: "",
     cmdline: "",
   };
-}
-
-export function getPlatformLabel(platform: string): string {
-  switch (platform) {
-    case "Win64":
-      return "Windows (Win64)";
-    case "Linux":
-      return "Linux";
-    case "LinuxArm64":
-      return "Linux ARM64";
-    case "Mac":
-      return "macOS";
-    default:
-      return platform;
-  }
 }

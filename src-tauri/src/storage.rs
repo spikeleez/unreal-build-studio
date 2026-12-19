@@ -465,11 +465,6 @@ pub fn build_export_envelope_signed(
     }
 }
 
-#[allow(dead_code)]
-pub fn build_export_envelope(profile: &BuildProfile) -> ExportedProfileEnvelope {
-    build_export_envelope_signed(profile, None)
-}
-
 pub fn parse_imported_profile(raw_json: &str) -> Result<BuildProfile, String> {
     let mut profile = if let Ok(env) = serde_json::from_str::<ExportedProfileEnvelope>(raw_json) {
         let mut p = env.profile;
@@ -723,7 +718,7 @@ mod signing_tests {
         cfg.author_display_name = "   ".to_string();
         let env2 = build_export_envelope_signed(&profile, Some(&cfg));
         assert!(env2.exported_by.is_none());
-        assert!(build_export_envelope(&profile).exported_by.is_none());
+        assert!(build_export_envelope_signed(&profile, None).exported_by.is_none());
     }
 
     #[test]

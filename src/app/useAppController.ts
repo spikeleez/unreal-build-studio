@@ -66,6 +66,7 @@ import {
   setCachedRepoConfig,
 } from "./services/fastCache";
 import { resolveUniqueProjectCoverMap } from "../utils/projectCover";
+import { getParentDir, isSamePath, normalizePathKey } from "../utils/paths";
 import { loadWorkspaceSnapshot, resolveInitialRoute } from "./services/workspaceBootstrap";
 
 interface PipelineFinishedEvent {
@@ -80,7 +81,29 @@ interface TrayCommandEvent {
   profileId?: string | null;
 }
 
-const UNNAMED_PROFILE_NAMES: ReadonlySet<string> = new Set(["Perfil Padrão", "Novo Perfil"]);
+export interface HubGameProfileRequest {
+  uprojectPath: string;
+  engineId: string;
+  steamAppId: string;
+  quickInfo: HubProjectQuickInfo | null;
+  importedRawJson?: string | null;
+}
+
+/** Parent folders of known projects, so sibling projects are found by discovery. */
+function collectProjectSearchRoots(profiles: BuildProfile[]): string[] {
+  const roots = profiles
+    .map((p) => p.uprojectPath.trim())
+    .filter(Boolean)
+    .map((p) => getParentDir(getParentDir(p)));
+  return Array.from(new Set(roots.filter(Boolean)));
+}
+
+const UNNAMED_PROFILE_NAMES: ReadonlySet<string> = new Set([
+  "Perfil Padrão",
+  "Novo Perfil",
+  "Novo Projeto",
+  "New Project",
+]);
 
 function isCancellation(error: string, entry?: BuildHistoryEntry | null): boolean {
   const lower = error.toLowerCase();
@@ -122,6 +145,7 @@ export function useAppController() {
   );
   const {
     profiles,
+    profilesRef,
     setProfiles,
     activeProfile,
     activeProfileId,
@@ -129,6 +153,8 @@ export function useAppController() {
     setProfileSecrets,
     changeProfile,
     replaceProfile,
+    upsertProfile,
+    removeProfile,
     setDirtyDraft,
   } = profilesState;
 
@@ -429,18 +455,18 @@ export function useAppController() {
 
   const activateProfile = async (
     profile: BuildProfile,
-    nextList: BuildProfile[],
     nextScreen: ScreenId = "overview",
     loadCommits = true
   ) => {
-    setProfiles(nextList);
+    upsertProfile(profile);
     setActiveProfileId(profile.id);
     setScreen(nextScreen);
-    if (settings) {
-      void persistSettings({ ...settings, activeProfileId: profile.id });
+    const currentSettings = settingsRef.current;
+    if (currentSettings) {
+      void persistSettings({ ...currentSettings, activeProfileId: profile.id });
     }
     void refreshProjectAndGit(profile, loadCommits);
-    void refreshDiskAndSdk(profile, settings);
+    void refreshDiskAndSdk(profile, currentSettings);
   };
 
   const selectProfile = (id: string) => {
@@ -479,12 +505,7 @@ export function useAppController() {
         platform,
       },
     };
-    const nextList = profiles.some((p) => p.id === updated.id)
-      ? profiles.map((p) => (p.id === updated.id ? updated : p))
-      : [...profiles, updated];
-
-    // Switch immediately on frame 1 (zero blocking awaits!)
-    setProfiles(nextList);
+    upsertProfile(updated);
     setActiveProfileId(updated.id);
     setScreen("platform_build");
 
@@ -506,26 +527,14 @@ export function useAppController() {
     void refreshDiskAndSdk(updated, settings);
   };
 
-  const createHubGameProfile = async (params: {
-    uprojectPath: string;
-    engineId: string;
-    steamAppId: string;
-    quickInfo: HubProjectQuickInfo | null;
-    importedRawJson?: string | null;
-  }) => {
-    const normalizedNew = params.uprojectPath
-      .trim()
-      .replace(/\//g, "\\")
-      .replace(/\\+$/, "")
-      .toLowerCase();
-    const existing = profiles.find(
-      (p) =>
-        p.uprojectPath
-          .trim()
-          .replace(/\//g, "\\")
-          .replace(/\\+$/, "")
-          .toLowerCase() === normalizedNew
-    );
+  const createHubGameProfile = async (
+    params: HubGameProfileRequest,
+    options: { activate?: boolean; announce?: boolean } = {}
+  ): Promise<BuildProfile> => {
+    const { activate = true, announce = true } = options;
+    // Read the latest list: callers may add several projects before React re-renders.
+    const knownProfiles = profilesRef.current;
+    const existing = knownProfiles.find((p) => isSamePath(p.uprojectPath, params.uprojectPath));
 
     const insp = await api.inspectProject(params.uprojectPath).catch(() => null);
     const derivedName =
@@ -535,9 +544,9 @@ export function useAppController() {
       params.quickInfo?.projectName ||
       "Unreal Project";
 
-    const hasConfigured = profiles.some((p) => p.uprojectPath.trim().length > 0);
+    const hasConfigured = knownProfiles.some((p) => p.uprojectPath.trim().length > 0);
     const reusableBlank = !hasConfigured
-      ? profiles.find((p) => !p.uprojectPath.trim()) ?? null
+      ? knownProfiles.find((p) => !p.uprojectPath.trim()) ?? null
       : null;
 
     let baseProfile: BuildProfile;
@@ -575,9 +584,9 @@ export function useAppController() {
       },
     };
 
-    // Auto-load repository default config (unreal-build.config.json) when scanning .uproject
     let loadedRepoFile: string | null = null;
-    if (!params.importedRawJson) {
+    // Re-adding a known project must keep its local settings (templates, Steam, output).
+    if (!existing && !params.importedRawJson) {
       const repoStatus = await api
         .inspectProjectRepoConfig(nextProfile)
         .catch(() => null);
@@ -605,12 +614,19 @@ export function useAppController() {
     }
 
     const saved = await api.saveProfile(nextProfile);
-    const nextList = profiles.some((p) => p.id === saved.id)
-      ? profiles.map((p) => (p.id === saved.id ? saved : p))
-      : [...profiles, saved];
-    await activateProfile(saved, nextList, "overview");
+    if (activate) {
+      await activateProfile(saved, "overview");
+    } else {
+      upsertProfile(saved);
+    }
+    if (!announce) return saved;
     showToast(
-      loadedRepoFile
+      existing
+        ? t(
+            `Projeto "${derivedName}" já estava no Hub e foi atualizado.`,
+            `Project "${derivedName}" was already in Hub and has been updated.`
+          )
+        : loadedRepoFile
         ? t(
             `Projeto "${derivedName}" adicionado com config do repositório (${loadedRepoFile}).`,
             `Project "${derivedName}" added with repository config (${loadedRepoFile}).`
@@ -620,6 +636,7 @@ export function useAppController() {
             `Project "${derivedName}" added to Hub.`
           )
     );
+    return saved;
   };
 
   const changeTheme = async (theme: ThemeMode, ev?: React.MouseEvent<HTMLButtonElement>) => {
@@ -707,20 +724,7 @@ export function useAppController() {
   const runAutoDetectScan = useCallback(async () => {
     setAutoDetectScanning(true);
     try {
-      const extraRoots = Array.from(
-        new Set(
-          profiles
-            .map((p) => p.uprojectPath.trim())
-            .filter(Boolean)
-            .map((p) => {
-              const clean = p.replace(/\//g, "\\");
-              const lastSlash = clean.lastIndexOf("\\");
-              const projDir = lastSlash > 0 ? clean.slice(0, lastSlash) : clean;
-              const parentSlash = projDir.lastIndexOf("\\");
-              return parentSlash > 0 ? projDir.slice(0, parentSlash) : projDir;
-            })
-        )
-      );
+      const extraRoots = collectProjectSearchRoots(profilesRef.current);
       const [envRes, projects] = await Promise.all([
         environment.rescanEnvironment().catch(() => null),
         api.discoverUnrealProjects(extraRoots).catch(() => []),
@@ -730,7 +734,7 @@ export function useAppController() {
     } finally {
       setAutoDetectScanning(false);
     }
-  }, [environment, profiles]);
+  }, [environment, profilesRef]);
 
   const openAutoDetectModal = useCallback(
     async (firstRun = false) => {
@@ -758,16 +762,9 @@ export function useAppController() {
       try {
         const current = settingsRef.current;
         if (current) {
-          const restoreKeys = new Set(
-            selectedEngineDirs.map((d) =>
-              d.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase()
-            )
-          );
+          const restoreKeys = new Set(selectedEngineDirs.map(normalizePathKey));
           const nextHidden = (current.hiddenEngines || []).filter(
-            (h) =>
-              !restoreKeys.has(
-                h.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase()
-              )
+            (h) => !restoreKeys.has(normalizePathKey(h))
           );
           await persistSettings({
             ...current,
@@ -776,14 +773,19 @@ export function useAppController() {
           });
         }
 
+        let lastAdded: BuildProfile | null = null;
         for (const proj of selectedProjects) {
-          await createHubGameProfile({
-            uprojectPath: proj.uprojectPath,
-            engineId: proj.matchedEngineId || "",
-            steamAppId: "",
-            quickInfo: null,
-          });
+          lastAdded = await createHubGameProfile(
+            {
+              uprojectPath: proj.uprojectPath,
+              engineId: proj.matchedEngineId || "",
+              steamAppId: "",
+              quickInfo: null,
+            },
+            { activate: false, announce: false }
+          );
         }
+        if (lastAdded) await activateProfile(lastAdded, "overview");
 
         setAutoDetectOpen(false);
         const total = selectedEngineDirs.length + selectedProjects.length;
@@ -801,7 +803,7 @@ export function useAppController() {
         setAutoDetectApplying(false);
       }
     },
-    [createHubGameProfile, persistSettings, settingsRef, showToast, t]
+    [activateProfile, createHubGameProfile, persistSettings, settingsRef, showToast, t]
   );
 
   useEffect(() => {
@@ -816,31 +818,15 @@ export function useAppController() {
     }
     autoDiscoveryCheckedRef.current = true;
     void (async () => {
-      const extraRoots = Array.from(
-        new Set(
-          profiles
-            .map((p) => p.uprojectPath.trim())
-            .filter(Boolean)
-            .map((p) => {
-              const clean = p.replace(/\//g, "\\");
-              const lastSlash = clean.lastIndexOf("\\");
-              const projDir = lastSlash > 0 ? clean.slice(0, lastSlash) : clean;
-              const parentSlash = projDir.lastIndexOf("\\");
-              return parentSlash > 0 ? projDir.slice(0, parentSlash) : projDir;
-            })
-        )
-      );
-      const foundProjects = await api.discoverUnrealProjects(extraRoots).catch(() => []);
+      const known = profilesRef.current;
+      const foundProjects = await api
+        .discoverUnrealProjects(collectProjectSearchRoots(known))
+        .catch(() => []);
       const existingKeys = new Set(
-        profiles
-          .map((p) => p.uprojectPath.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase())
-          .filter(Boolean)
+        known.map((p) => normalizePathKey(p.uprojectPath)).filter(Boolean)
       );
       const newProjects = foundProjects.filter(
-        (p) =>
-          !existingKeys.has(
-            p.uprojectPath.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase()
-          )
+        (p) => !existingKeys.has(normalizePathKey(p.uprojectPath))
       );
       const hasAnyEngines = environment.engines.length > 0;
       const hasConfiguredProjects = existingKeys.size > 0;
@@ -1172,9 +1158,15 @@ export function useAppController() {
       showToast(t(`Projeto "${profile.name}" removido do Hub.`, `Project "${profile.name}" removed from Hub.`));
       return;
     }
-    await api.deleteProfile(profile.id);
-    const remaining = profiles.filter((x) => x.id !== profile.id);
-    setProfiles(remaining);
+    removeProfile(profile.id);
+    try {
+      await api.deleteProfile(profile.id);
+    } catch (e) {
+      upsertProfile(profile);
+      showToast(t(`Erro removendo projeto: ${String(e)}`, `Error removing project: ${String(e)}`));
+      return;
+    }
+    const remaining = profilesRef.current;
     if (activeProfileId === profile.id && remaining[0]) {
       await selectProfile(remaining[0].id);
     }

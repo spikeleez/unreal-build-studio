@@ -6,10 +6,7 @@ import type {
   ProjectInspection,
   ProjectRepoConfigStatus,
 } from "../../types/models";
-
-function normKey(raw: string): string {
-  return raw.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
-}
+import { normalizePathKey as normKey } from "../../utils/paths";
 
 const branchSnapshotCache = new Map<string, GitBranchesSnapshot>();
 const branchInflight = new Map<string, Promise<GitBranchesSnapshot | null>>();

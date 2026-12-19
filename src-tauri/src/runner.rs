@@ -371,7 +371,7 @@ fn strip_ansi_sequences(input: &str) -> String {
             if let Some(&next) = chars.peek() {
                 if next == '[' {
                     chars.next();
-                    while let Some(ch) = chars.next() {
+                    for ch in chars.by_ref() {
                         if ('@'..='~').contains(&ch) {
                             break;
                         }

@@ -30,7 +30,7 @@ use crate::storage::{
 };
 use crate::unreal::{
     build_compile_cpp_cmd, build_generate_project_files_cmd, build_uat_command_string,
-    check_engine_version_warning, resolve_engine_for_project,
+    check_engine_version_warning, engine_not_found_message, resolve_engine_for_project,
 };
 use crate::vault::{get_github_pat, get_profile_secrets};
 use crate::versioning::{
@@ -577,7 +577,7 @@ fn execute_inner(
             profile.engine_id_override.as_deref(),
             &inspection.engine_association,
         )
-        .ok_or_else(|| "Nenhuma instalação da Unreal Engine encontrada.".to_string())?;
+        .ok_or_else(|| engine_not_found_message(&inspection.engine_association))?;
         if let Some(warn) = check_engine_version_warning(engine, &inspection.engine_association) {
             sink.emit("unreal", "warn", &warn);
         }
@@ -731,13 +731,7 @@ fn execute_inner(
             branch_label = git_st
                 .current_branch
                 .filter(|b| !b.is_empty())
-                .or_else(|| {
-                    if git_st.default_branch.is_empty() {
-                        None
-                    } else {
-                        Some(git_st.default_branch)
-                    }
-                })
+                .or((!git_st.default_branch.is_empty()).then_some(git_st.default_branch))
                 .unwrap_or(branch_label);
             commit_hash = git_st.current_commit.unwrap_or_default();
             short_commit = git_st.current_short_commit.unwrap_or_default();
@@ -831,7 +825,7 @@ fn execute_inner(
             profile.engine_id_override.as_deref(),
             &inspection.engine_association,
         )
-        .ok_or_else(|| "Nenhuma instalação da Unreal Engine encontrada. Adicione nas Configurações.".to_string())?;
+        .ok_or_else(|| engine_not_found_message(&inspection.engine_association))?;
 
         engine_version_label = engine.version.clone();
         sink.emit(

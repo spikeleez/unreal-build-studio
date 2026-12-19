@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   getCachedRepoConfig,
   setCachedRepoConfig,
@@ -37,7 +37,7 @@ import {
   ForgeSwitch,
   type ScreenId,
 } from "../components/ForgeUI";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { ForgeOptionMenu, type ForgeOptionMenuItem } from "../components/ForgeOptionMenu";
 import { useMotionTokens } from "../components/motion/MotionPreference";
 import { useI18n } from "../i18n";
@@ -67,6 +67,7 @@ import {
   resolveEngineForProfile,
   resolveTargetBranchDisplay,
 } from "../utils/format";
+import { getParentDir } from "../utils/paths";
 import {
   ConfigVariantOptions,
   VARIANTS_FOLDER_NAME,
@@ -87,12 +88,6 @@ const PLATFORMS: {
   { id: "Android", label: "Android", chip: "Android", subtitle: "Android (ASTC / APK / AAB)" },
   { id: "Linux", label: "Linux", chip: "Linux", subtitle: "Linux (x64)" },
 ];
-
-function getParentDir(filePath: string): string {
-  const clean = filePath.trim().replace(/\//g, "\\");
-  const idx = clean.lastIndexOf("\\");
-  return idx >= 0 ? clean.slice(0, idx) : clean;
-}
 
 export const PlatformBuildView: React.FC<{
   profile: BuildProfile;
@@ -157,6 +152,7 @@ export const PlatformBuildView: React.FC<{
   );
   const [repoBusy, setRepoBusy] = useState(false);
   const [branchPopoverOpen, setBranchPopoverOpen] = useState(false);
+  const branchAnchorRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -443,6 +439,7 @@ export const PlatformBuildView: React.FC<{
             <div className="flex items-center gap-[8px] flex-wrap min-w-0">
               <div className="relative flex items-center gap-[4px]">
                 <button
+                  ref={branchAnchorRef}
                   type="button"
                   onMouseEnter={() => {
                     if (gitRootDir) warmBranchesInBackground(gitRootDir);
@@ -513,20 +510,20 @@ export const PlatformBuildView: React.FC<{
                   </button>
                 )}
 
-                <AnimatePresence>
-                  {branchPopoverOpen && gitRootDir && (
+                {gitRootDir && (
                     <BranchSwitcherPopover
+                      open={branchPopoverOpen}
+                      anchorRef={branchAnchorRef}
                       projectDir={gitRootDir}
                       currentBranch={branchDisplay}
-                      align="left"
+                      align="start"
                       onSelectBranch={onSelectBranch}
                       onPullBranch={onPullBranch}
                       onOpenSourceSettings={() => onNavigate("source")}
                       onClose={() => setBranchPopoverOpen(false)}
                       onShowToast={onShowToast}
                     />
-                  )}
-                </AnimatePresence>
+                )}
               </div>
               <span className="h-[26px] px-[9px] rounded-[7px] border border-[var(--divider)] bg-[var(--fill-primary)] flex items-center gap-[5px] text-[11.5px] font-mono text-[var(--label-secondary)]">
                 <BrandIconUnreal className="w-[12px] h-[12px]" />

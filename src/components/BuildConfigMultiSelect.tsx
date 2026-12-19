@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { useI18n } from "../i18n";
+import { ForgePopover } from "./ForgePopover";
 import type { BuildConfiguration } from "../types/models";
 import {
   ALL_BUILD_CONFIGURATIONS,
@@ -51,31 +52,10 @@ export const BuildConfigMultiSelect: React.FC<BuildConfigMultiSelectProps> = ({
 }) => {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const effectiveSelected: BuildConfiguration[] =
     selected.length > 0 ? selected : ["Shipping"];
-
-  useEffect(() => {
-    if (!open) return;
-    const handlePointerDown = (ev: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(ev.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const handleKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") {
-        ev.stopPropagation();
-        setOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handlePointerDown);
-    document.addEventListener("keydown", handleKeyDown, true);
-    return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
-      document.removeEventListener("keydown", handleKeyDown, true);
-    };
-  }, [open]);
 
   const toggleConfig = (cfg: BuildConfiguration) => {
     const isChecked = effectiveSelected.includes(cfg);
@@ -93,8 +73,9 @@ export const BuildConfigMultiSelect: React.FC<BuildConfigMultiSelectProps> = ({
   const multiCount = effectiveSelected.length;
 
   return (
-    <div ref={rootRef} className={`relative w-full ${className}`}>
+    <div className={`relative w-full ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
         aria-haspopup="listbox"
@@ -118,12 +99,17 @@ export const BuildConfigMultiSelect: React.FC<BuildConfigMultiSelectProps> = ({
         />
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          aria-multiselectable="true"
-          className="absolute left-0 right-0 sm:min-w-[260px] top-[calc(100%+5px)] z-50 rounded-[11px] border border-[var(--divider)] bg-[var(--modal-panel)] shadow-xl p-[6px] flex flex-col gap-[3px]"
-        >
+      <ForgePopover
+        open={open}
+        anchorRef={triggerRef}
+        onClose={() => setOpen(false)}
+        width="anchor"
+        minWidth={260}
+        offset={5}
+        role="listbox"
+        ariaMultiselectable
+        className="p-[6px] flex flex-col gap-[3px]"
+      >
           <div className="px-[6px] pt-[2px] pb-[4px] flex items-center justify-between gap-[6px] border-b border-[var(--divider)]/70">
             <span className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--label-secondary)]">
               {t("Selecione 1 ou mais", "Select 1 or more")}
@@ -189,8 +175,7 @@ export const BuildConfigMultiSelect: React.FC<BuildConfigMultiSelectProps> = ({
               )}
             </div>
           )}
-        </div>
-      )}
+      </ForgePopover>
     </div>
   );
 };

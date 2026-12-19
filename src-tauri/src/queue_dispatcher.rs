@@ -1,6 +1,6 @@
 use crate::build_queue::BuildQueue;
 use crate::models::{
-    BuildProfile, BuildQueueSnapshot, BuildTrigger, EnqueueBuildRequest, GitTargetMode,
+    BuildConfiguration, BuildProfile, BuildQueueSnapshot, BuildTrigger, EnqueueBuildRequest, GitTargetMode,
     PipelineActionMode, QueueMoveDirection, ScheduleBuildOverrides,
 };
 use crate::run_launcher::{launch_pipeline, LaunchError, PipelineLaunchRequest, RunOutcome};
@@ -61,6 +61,10 @@ fn current_snapshot(app: &AppHandle) -> Result<BuildQueueSnapshot, String> {
 
 /// Expands a request into one item per selected configuration when the mode compiles Unreal
 /// and no single configuration override was explicitly pinned.
+///
+/// Every configuration uploads to the same Steam depot and branch, so only one of them may
+/// run the Steam stage: Shipping when selected, otherwise the first one. The others build,
+/// zip and upload to the cloud as `UnrealOnly`.
 pub fn expand_requests_for_configurations(
     profile: &BuildProfile,
     request: &EnqueueBuildRequest,
@@ -76,14 +80,24 @@ pub fn expand_requests_for_configurations(
     if configs.len() <= 1 {
         return vec![request.clone()];
     }
+    let steam_config = configs
+        .iter()
+        .find(|c| **c == BuildConfiguration::Shipping)
+        .unwrap_or(&configs[0])
+        .clone();
     configs
         .into_iter()
         .map(|cfg| {
+            let mode = if request.mode == PipelineActionMode::FullPipeline && cfg != steam_config {
+                PipelineActionMode::UnrealOnly
+            } else {
+                request.mode.clone()
+            };
             let mut overrides = request.overrides.clone();
             overrides.configuration = Some(cfg);
             EnqueueBuildRequest {
                 profile_id: request.profile_id.clone(),
-                mode: request.mode.clone(),
+                mode,
                 overrides,
             }
         })
@@ -465,6 +479,25 @@ mod tests {
             },
         };
         assert_eq!(expand_requests_for_configurations(&profile, &pinned).len(), 1);
+
+        // Full pipeline uploads to Steam only once, preferring Shipping
+        let full = EnqueueBuildRequest {
+            profile_id: profile.id.clone(),
+            mode: PipelineActionMode::FullPipeline,
+            overrides: ScheduleBuildOverrides::default(),
+        };
+        let modes: Vec<PipelineActionMode> = expand_requests_for_configurations(&profile, &full)
+            .into_iter()
+            .map(|r| r.mode)
+            .collect();
+        assert_eq!(
+            modes,
+            vec![
+                PipelineActionMode::UnrealOnly,
+                PipelineActionMode::FullPipeline,
+                PipelineActionMode::UnrealOnly,
+            ]
+        );
 
         // Non-compile mode (e.g. GitOnly) stays single
         let git_only = EnqueueBuildRequest {

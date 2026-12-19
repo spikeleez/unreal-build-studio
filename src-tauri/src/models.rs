@@ -1380,6 +1380,17 @@ pub struct GlobalSettings {
     pub google_oauth_client_id: String,
 }
 
+/// How a project's `EngineAssociation` binds it to an engine.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectEngineKind {
+    /// Versioned association ("5.4") served by an Epic Launcher install.
+    Launcher,
+    /// Empty or GUID association: a source-built or custom engine.
+    #[default]
+    Source,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveredUnrealProject {
@@ -1391,6 +1402,8 @@ pub struct DiscoveredUnrealProject {
     pub has_cpp_source: bool,
     pub matched_engine_id: Option<String>,
     pub has_repo_config: bool,
+    #[serde(default)]
+    pub engine_kind: ProjectEngineKind,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

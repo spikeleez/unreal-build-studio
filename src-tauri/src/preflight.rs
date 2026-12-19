@@ -100,6 +100,9 @@ pub fn run_preflight(input: &PreflightInput) -> PreflightReport {
             check_config_variant(input.profile, dir, plan.run_git, &mut report);
         }
     }
+    if plan.run_cloud_upload {
+        check_cloud_account(input, &mut report);
+    }
     if plan.run_steam {
         check_steam(input, plan.run_unreal, &mut report);
     }
@@ -171,7 +174,7 @@ fn check_engine(input: &PreflightInput, report: &mut ReportBuilder) {
             "unreal.engine",
             "unreal",
             "Unreal Engine",
-            "Nenhuma instalação da Unreal Engine encontrada. Adicione nas Configurações.",
+            crate::unreal::engine_not_found_message(&association),
         ),
     }
 }
@@ -247,6 +250,25 @@ fn check_disk_space(profile: &BuildProfile, report: &mut ReportBuilder) {
         report.warn("output.disk", "output", "Espaço em disco", format!("{detail}. Considere liberar espaço."));
     } else {
         report.ok("output.disk", "output", "Espaço em disco", detail);
+    }
+}
+
+fn check_cloud_account(input: &PreflightInput, report: &mut ReportBuilder) {
+    const ID: &str = "output.cloud";
+    const TITLE: &str = "Google Drive";
+    match crate::cloud_storage::resolve_cloud_account(
+        input.settings,
+        &input.profile.output_config.cloud_target,
+    ) {
+        Ok((account, fallback)) => {
+            let detail = if fallback {
+                format!("Usando a conta conectada neste PC: {}", account.label)
+            } else {
+                format!("Conta: {}", account.label)
+            };
+            report.ok(ID, "output", TITLE, detail);
+        }
+        Err(err) => report.error(ID, "output", TITLE, err),
     }
 }
 

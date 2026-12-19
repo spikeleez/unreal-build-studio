@@ -4,6 +4,7 @@ use crate::models::{
     BuildHistoryEntry, BuildProfile, CloudProviderKind, DiscoveredUnrealProject,
     EngineInstallation, ExportedProfileEnvelope, GlobalSettings, ImportItemStatus,
     ImportWebhookPrompt, OutputDestinationMode, ProfileImportPreview, ProfileImportReviewItem,
+    SteamConfig,
 };
 use crate::{storage, vault, versioning};
 use std::path::Path;
@@ -128,6 +129,36 @@ fn match_local_engine<'a>(
         }
     }
     engines.first()
+}
+
+/// Steam content paths are machine-specific: an update keeps the local ones.
+fn keep_local_steam_paths(resolved: &mut SteamConfig, existing: &SteamConfig) {
+    resolved.content_root = existing.content_root.clone();
+    resolved.build_output_path = existing.build_output_path.clone();
+    resolved.local_content_server_path = existing.local_content_server_path.clone();
+    for depot in &mut resolved.depots {
+        depot.content_root_override = existing
+            .depots
+            .iter()
+            .find(|d| d.depot_id == depot.depot_id)
+            .map(|d| d.content_root_override.clone())
+            .unwrap_or_default();
+    }
+}
+
+/// A teammate's absolute Steam paths only survive when they also exist on this machine.
+fn drop_missing_steam_paths(steam: &mut SteamConfig) {
+    let keep_if_exists = |value: &mut String| {
+        if !value.trim().is_empty() && !Path::new(value.trim()).exists() {
+            value.clear();
+        }
+    };
+    keep_if_exists(&mut steam.content_root);
+    keep_if_exists(&mut steam.build_output_path);
+    keep_if_exists(&mut steam.local_content_server_path);
+    for depot in &mut steam.depots {
+        keep_if_exists(&mut depot.content_root_override);
+    }
 }
 
 pub(crate) struct LocalEnvironmentSnapshot {
@@ -372,6 +403,7 @@ fn build_import_preview(
         resolved.steam_config.steam_sdk_path_override =
             existing.steam_config.steam_sdk_path_override.clone();
         resolved.git_config.worktree_path = existing.git_config.worktree_path.clone();
+        keep_local_steam_paths(&mut resolved.steam_config, &existing.steam_config);
     } else {
         if !resolved.unreal_config.sign_pak_key_file.trim().is_empty()
             && !Path::new(resolved.unreal_config.sign_pak_key_file.trim()).is_file()
@@ -393,6 +425,7 @@ fn build_import_preview(
             resolved.steam_config.steam_sdk_path_override.clear();
         }
         resolved.git_config.worktree_path.clear();
+        drop_missing_steam_paths(&mut resolved.steam_config);
     }
 
     // 4. Smart Versioning reconciliation
@@ -829,6 +862,7 @@ mod tests {
             matched_engine_id: None,
             has_cpp_source: true,
             has_repo_config: false,
+            engine_kind: crate::models::ProjectEngineKind::Launcher,
         }];
 
         let preview = build_import_preview(

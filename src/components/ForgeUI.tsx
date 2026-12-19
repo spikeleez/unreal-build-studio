@@ -954,7 +954,9 @@ export const ForgePageHeader: React.FC<{
   <div className="flex items-center justify-between gap-[16px] min-h-[var(--density-header-h)] py-[var(--density-card-py)] px-[var(--density-page-px)] shrink-0 min-w-0 text-[12px] leading-[15px] text-[var(--label-secondary)]">
     <span className="uppercase whitespace-pre truncate min-w-0 flex-1">{breadcrumb}</span>
     {rightMeta && <span className="whitespace-pre shrink-0">{rightMeta}</span>}
-    {actions && <div className="flex items-center gap-[8px] shrink-0">{actions}</div>}
+    {actions && (
+      <div className="flex items-center justify-end flex-wrap gap-[8px] min-w-0">{actions}</div>
+    )}
   </div>
 );
 
@@ -970,23 +972,30 @@ export const ForgeFooterBar: React.FC<{
   </footer>
 );
 
+/**
+ * Standard dialog. The body scrolls; `footer` stays pinned below it so primary actions
+ * never scroll out of view. Use `dismissible={false}` while an action is running.
+ */
 export const ForgeModal: React.FC<{
   open: boolean;
   onClose: () => void;
   children: React.ReactNode;
+  footer?: React.ReactNode;
   maxWidth?: string;
-}> = ({ open, onClose, children, maxWidth = "max-w-[560px]" }) => {
+  dismissible?: boolean;
+}> = ({ open, onClose, children, footer, maxWidth = "max-w-[560px]", dismissible = true }) => {
   const motionTokens = useMotionTokens();
   const onCloseRef = useLatestRef(onClose);
+  const dismissibleRef = useLatestRef(dismissible);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCloseRef.current();
+      if (e.key === "Escape" && dismissibleRef.current) onCloseRef.current();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onCloseRef]);
+  }, [open, onCloseRef, dismissibleRef]);
 
   const content = (
     <AnimatePresence>
@@ -997,16 +1006,23 @@ export const ForgeModal: React.FC<{
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-[24px]"
           style={{ backdropFilter: "blur(6px)" }}
           onMouseDown={(e) => {
-            if (e.target === e.currentTarget) onClose();
+            if (e.target === e.currentTarget && dismissible) onClose();
           }}
         >
           <motion.div
             {...motionTokens.dialog}
             role="dialog"
             aria-modal="true"
-            className={`w-full ${maxWidth} max-h-[calc(100vh-48px)] overflow-y-auto overscroll-contain rounded-[16px] border border-[var(--divider)] forge-ambient-window p-[30px] shadow-[var(--shadow-popover)] flex flex-col gap-[18px]`}
+            className={`w-full ${maxWidth} max-h-[calc(100vh-48px)] overflow-hidden rounded-[16px] border border-[var(--divider)] forge-ambient-window shadow-[var(--shadow-popover)] flex flex-col`}
           >
-            {children}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-[30px] flex flex-col gap-[18px]">
+              {children}
+            </div>
+            {footer && (
+              <div className="shrink-0 px-[30px] py-[16px] border-t border-[var(--divider)] flex items-center justify-end gap-[10px]">
+                {footer}
+              </div>
+            )}
           </motion.div>
         </motion.div>
       )}
@@ -1018,3 +1034,49 @@ export const ForgeModal: React.FC<{
   }
   return createPortal(content, document.body);
 };
+
+export interface ForgeConfirmDialogProps {
+  open: boolean;
+  title: string;
+  message: React.ReactNode;
+  confirmLabel: string;
+  cancelLabel: string;
+  tone?: "danger" | "primary";
+  busy?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}
+
+/** Confirmation for destructive or irreversible actions. */
+export const ForgeConfirmDialog: React.FC<ForgeConfirmDialogProps> = ({
+  open,
+  title,
+  message,
+  confirmLabel,
+  cancelLabel,
+  tone = "danger",
+  busy = false,
+  onConfirm,
+  onCancel,
+}) => (
+  <ForgeModal
+    open={open}
+    onClose={onCancel}
+    dismissible={!busy}
+    maxWidth="max-w-[460px]"
+    footer={
+      <>
+        <ForgeButton variant="ghost" disabled={busy} onClick={onCancel}>
+          {cancelLabel}
+        </ForgeButton>
+        <ForgeButton variant={tone} disabled={busy} onClick={onConfirm}>
+          {busy && <Loader2 className="w-[14px] h-[14px] animate-spin" />}
+          {confirmLabel}
+        </ForgeButton>
+      </>
+    }
+  >
+    <h2 className="text-[18px] leading-[23px] font-bold text-[var(--label-primary)] m-0">{title}</h2>
+    <div className="text-[13px] leading-[19px] text-[var(--label-secondary)]">{message}</div>
+  </ForgeModal>
+);

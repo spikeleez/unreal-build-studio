@@ -1,7 +1,8 @@
 use crate::git_ops;
 use crate::models::{
     DiscoveredMap, DiscoveredUnrealProject, EngineInstallation, HubProjectQuickInfo,
-    IdeInstallation, IdeKind, ProjectInspection, SteamSdkInfo, UnrealTargetInfo,
+    IdeInstallation, IdeKind, ProjectEngineKind, ProjectInspection, SteamSdkInfo,
+    UnrealTargetInfo,
 };
 use crate::repo_config;
 use serde::Deserialize;
@@ -850,6 +851,26 @@ fn match_engine_for_association(
         .map(|e| e.id.clone())
 }
 
+/// Launcher installs are associated by version ("5.4"); anything else (empty for projects
+/// inside an engine tree, a `{GUID}` for registered source builds) is a source engine.
+pub fn classify_engine_association(association: &str) -> ProjectEngineKind {
+    let assoc = association.trim();
+    let mut parts = assoc.split('.');
+    let is_version = matches!(
+        (parts.next(), parts.next()),
+        (Some(major), Some(minor))
+            if !major.is_empty()
+                && !minor.is_empty()
+                && major.chars().all(|c| c.is_ascii_digit())
+                && minor.chars().all(|c| c.is_ascii_digit())
+    ) && parts.all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()));
+    if is_version {
+        ProjectEngineKind::Launcher
+    } else {
+        ProjectEngineKind::Source
+    }
+}
+
 pub fn parse_editor_settings_ini_paths(raw: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
     let mut uproject_files = Vec::new();
     let mut search_dirs = Vec::new();
@@ -925,6 +946,7 @@ fn inspect_discovered_uproject(
     let has_cpp_source = project_dir.join("Source").exists();
     let matched_engine_id = match_engine_for_association(engines, &engine_association);
     let has_repo_config = repo_config::locate_repo_config_path(&upath.to_string_lossy()).is_some();
+    let engine_kind = classify_engine_association(&engine_association);
 
     Some(DiscoveredUnrealProject {
         uproject_path: upath.to_string_lossy().replace('/', "\\"),
@@ -935,6 +957,7 @@ fn inspect_discovered_uproject(
         has_cpp_source,
         matched_engine_id,
         has_repo_config,
+        engine_kind,
     })
 }
 
@@ -1249,6 +1272,20 @@ CreatedProjectPaths=F:/Unreal Projects
         assert_eq!(beta.unwrap().matched_engine_id, None);
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn classifies_engine_association_as_launcher_or_source() {
+        assert_eq!(classify_engine_association("5.4"), ProjectEngineKind::Launcher);
+        assert_eq!(classify_engine_association(" 5.10 "), ProjectEngineKind::Launcher);
+        assert_eq!(classify_engine_association("4.27.2"), ProjectEngineKind::Launcher);
+        assert_eq!(classify_engine_association(""), ProjectEngineKind::Source);
+        assert_eq!(
+            classify_engine_association("{E6A7C4A1-4B1C-4D5E-9F11-2C3B4A5D6E7F}"),
+            ProjectEngineKind::Source
+        );
+        assert_eq!(classify_engine_association("5."), ProjectEngineKind::Source);
+        assert_eq!(classify_engine_association("MyEngine"), ProjectEngineKind::Source);
     }
 
     #[test]

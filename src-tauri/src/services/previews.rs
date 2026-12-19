@@ -59,7 +59,7 @@ pub(crate) fn unreal_command(
         profile.engine_id_override.as_deref(),
         project_association,
     )
-    .ok_or_else(|| "Nenhuma Unreal Engine instalada encontrada.".to_string())?;
+    .ok_or_else(|| unreal::engine_not_found_message(project_association))?;
     let out_dir = output_layout(profile, source).output_dir;
     let command_for = |server: bool| {
         unreal::build_uat_command_string(

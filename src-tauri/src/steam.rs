@@ -305,14 +305,13 @@ pub fn cleanup_steam_appid_txt(root: &Path, sink: &LogSink, stage: &str) {
                 .and_then(|s| s.to_str())
                 .map(|n| n.eq_ignore_ascii_case("steam_appid.txt"))
                 .unwrap_or(false)
+            && fs::remove_file(p).is_ok()
         {
-            if fs::remove_file(p).is_ok() {
-                sink.emit(
-                    stage,
-                    "info",
-                    &format!("Removido steam_appid.txt antes do upload: {}", p.display()),
-                );
-            }
+            sink.emit(
+                stage,
+                "info",
+                &format!("Removido steam_appid.txt antes do upload: {}", p.display()),
+            );
         }
     }
 }

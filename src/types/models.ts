@@ -43,6 +43,8 @@ export type NotificationMode =
   | "off";
 export type NotificationSoundPreset = "chime" | "pulse" | "bell" | "synth";
 
+export type ProjectEngineKind = "launcher" | "source";
+
 export interface DiscoveredUnrealProject {
   uprojectPath: string;
   projectDir: string;
@@ -52,6 +54,7 @@ export interface DiscoveredUnrealProject {
   hasCppSource: boolean;
   matchedEngineId: string | null;
   hasRepoConfig: boolean;
+  engineKind: ProjectEngineKind;
 }
 
 export interface CppCompileProgressEvent {

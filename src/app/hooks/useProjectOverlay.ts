@@ -2,14 +2,6 @@ import { useCallback, useState } from "react";
 
 export type ProjectOverlayTab = "info" | "build" | "git" | "steam" | "version";
 
-export const PROJECT_OVERLAY_TABS: readonly ProjectOverlayTab[] = [
-  "info",
-  "build",
-  "git",
-  "steam",
-  "version",
-];
-
 export function useProjectOverlay() {
   const [activeTab, setActiveTab] = useState<ProjectOverlayTab | null>(null);
 

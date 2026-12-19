@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Check, Code2, Cpu, FolderSearch, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import {
+  Check,
+  Code2,
+  Cpu,
+  FolderSearch,
+  GitBranch,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+} from "lucide-react";
 import { BrandIconUnreal } from "./BrandIcons";
 import { ForgeButton, ForgeModal, ForgeStatusBadge } from "./ForgeUI";
 import { useI18n } from "../i18n";
@@ -10,9 +19,7 @@ import type {
   GlobalSettings,
 } from "../types/models";
 
-function normalizeKey(p: string): string {
-  return p.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
-}
+import { normalizePathKey } from "../utils/paths";
 
 export interface AutoDetectModalProps {
   open: boolean;
@@ -47,7 +54,7 @@ export const AutoDetectModal: React.FC<AutoDetectModalProps> = ({
   const { t } = useI18n();
 
   const hiddenEngineKeys = useMemo(
-    () => new Set((settings.hiddenEngines || []).map(normalizeKey)),
+    () => new Set((settings.hiddenEngines || []).map(normalizePathKey)),
     [settings.hiddenEngines]
   );
 
@@ -57,20 +64,20 @@ export const AutoDetectModal: React.FC<AutoDetectModalProps> = ({
         existingProfiles
           .map((p) => p.uprojectPath.trim())
           .filter(Boolean)
-          .map(normalizeKey)
+          .map(normalizePathKey)
       ),
     [existingProfiles]
   );
 
   const addableEngines = useMemo(
-    () => engines.filter((e) => hiddenEngineKeys.has(normalizeKey(e.installDir))),
+    () => engines.filter((e) => hiddenEngineKeys.has(normalizePathKey(e.installDir))),
     [engines, hiddenEngineKeys]
   );
 
   const addableProjects = useMemo(
     () =>
       discoveredProjects.filter(
-        (p) => !existingProjectKeys.has(normalizeKey(p.uprojectPath))
+        (p) => !existingProjectKeys.has(normalizePathKey(p.uprojectPath))
       ),
     [discoveredProjects, existingProjectKeys]
   );
@@ -78,14 +85,23 @@ export const AutoDetectModal: React.FC<AutoDetectModalProps> = ({
   const [selectedEngines, setSelectedEngines] = useState<Set<string>>(new Set());
   const [selectedProjects, setSelectedProjects] = useState<Set<string>>(new Set());
 
+  const defaultProjectKeys = useMemo(
+    () =>
+      addableProjects
+        .filter((p) => p.engineKind === "launcher")
+        .map((p) => normalizePathKey(p.uprojectPath)),
+    [addableProjects]
+  );
+
+  // Source-engine projects start unchecked: they are not tied to a launcher install.
   useEffect(() => {
     if (!open || scanning) return;
-    setSelectedEngines(new Set(addableEngines.map((e) => normalizeKey(e.installDir))));
-    setSelectedProjects(new Set(addableProjects.map((p) => normalizeKey(p.uprojectPath))));
-  }, [open, scanning, addableEngines, addableProjects]);
+    setSelectedEngines(new Set(addableEngines.map((e) => normalizePathKey(e.installDir))));
+    setSelectedProjects(new Set(defaultProjectKeys));
+  }, [open, scanning, addableEngines, defaultProjectKeys]);
 
   const toggleEngine = (dir: string) => {
-    const key = normalizeKey(dir);
+    const key = normalizePathKey(dir);
     setSelectedEngines((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -95,7 +111,7 @@ export const AutoDetectModal: React.FC<AutoDetectModalProps> = ({
   };
 
   const toggleProject = (uprojectPath: string) => {
-    const key = normalizeKey(uprojectPath);
+    const key = normalizePathKey(uprojectPath);
     setSelectedProjects((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
@@ -108,16 +124,49 @@ export const AutoDetectModal: React.FC<AutoDetectModalProps> = ({
 
   const handleConfirm = async () => {
     const pickedEngineDirs = addableEngines
-      .filter((e) => selectedEngines.has(normalizeKey(e.installDir)))
+      .filter((e) => selectedEngines.has(normalizePathKey(e.installDir)))
       .map((e) => e.installDir);
     const pickedProjects = addableProjects.filter((p) =>
-      selectedProjects.has(normalizeKey(p.uprojectPath))
+      selectedProjects.has(normalizePathKey(p.uprojectPath))
     );
     await onApply(pickedEngineDirs, pickedProjects);
   };
 
   return (
-    <ForgeModal open={open} onClose={onClose} maxWidth="max-w-[720px]">
+    <ForgeModal
+      open={open}
+      onClose={onClose}
+      dismissible={!applying}
+      maxWidth="max-w-[760px]"
+      footer={
+        <div className="w-full flex items-center justify-between gap-[12px]">
+          <span className="text-[12px] text-[var(--label-secondary)] min-w-0 truncate">
+            {totalSelected > 0
+              ? t(
+                  `${totalSelected} item(ns) pronto(s) para adicionar ao Hub`,
+                  `${totalSelected} item(s) ready to add to Hub`
+                )
+              : t(
+                  "Todos os itens detectados já estão no Hub ou desmarcados.",
+                  "All detected items are already in Hub or unchecked."
+                )}
+          </span>
+          <div className="flex items-center gap-[8px] shrink-0">
+            <ForgeButton variant="secondary" onClick={onClose} disabled={applying}>
+              {isFirstRun ? t("Agora não", "Not now") : t("Fechar", "Close")}
+            </ForgeButton>
+            <ForgeButton
+              variant="primary"
+              disabled={scanning || applying || totalSelected === 0}
+              onClick={() => void handleConfirm()}
+            >
+              {applying && <Loader2 className="w-[14px] h-[14px] animate-spin" />}
+              {t(`Adicionar ao Hub (${totalSelected})`, `Add to Hub (${totalSelected})`)}
+            </ForgeButton>
+          </div>
+        </div>
+      }
+    >
       <div className="flex flex-col gap-[16px]">
         {/* Header */}
         <div className="flex items-start justify-between gap-[12px]">
@@ -189,7 +238,7 @@ export const AutoDetectModal: React.FC<AutoDetectModalProps> = ({
                       setSelectedEngines(
                         selectedEngines.size === addableEngines.length
                           ? new Set()
-                          : new Set(addableEngines.map((e) => normalizeKey(e.installDir)))
+                          : new Set(addableEngines.map((e) => normalizePathKey(e.installDir)))
                       )
                     }
                     className="text-[11.5px] font-medium text-[var(--profile-ink)] hover:underline cursor-pointer"
@@ -201,7 +250,7 @@ export const AutoDetectModal: React.FC<AutoDetectModalProps> = ({
                 )}
               </div>
 
-              <div className="max-h-[168px] overflow-y-auto flex flex-col gap-[6px] pr-[2px]">
+              <div className="flex flex-col gap-[6px]">
                 {engines.length === 0 ? (
                   <div className="rounded-[10px] border border-[var(--divider)] bg-[var(--fill-tertiary)] px-[14px] py-[12px] text-[12.5px] text-[var(--label-secondary)]">
                     {t(
@@ -211,7 +260,7 @@ export const AutoDetectModal: React.FC<AutoDetectModalProps> = ({
                   </div>
                 ) : (
                   engines.map((eng) => {
-                    const key = normalizeKey(eng.installDir);
+                    const key = normalizePathKey(eng.installDir);
                     const alreadyVisible = !hiddenEngineKeys.has(key);
                     const checked = alreadyVisible || selectedEngines.has(key);
                     return (
@@ -280,7 +329,7 @@ export const AutoDetectModal: React.FC<AutoDetectModalProps> = ({
                       setSelectedProjects(
                         selectedProjects.size === addableProjects.length
                           ? new Set()
-                          : new Set(addableProjects.map((p) => normalizeKey(p.uprojectPath)))
+                          : new Set(addableProjects.map((p) => normalizePathKey(p.uprojectPath)))
                       )
                     }
                     className="text-[11.5px] font-medium text-[var(--profile-ink)] hover:underline cursor-pointer"
@@ -292,7 +341,7 @@ export const AutoDetectModal: React.FC<AutoDetectModalProps> = ({
                 )}
               </div>
 
-              <div className="max-h-[240px] overflow-y-auto flex flex-col gap-[6px] pr-[2px]">
+              <div className="flex flex-col gap-[6px]">
                 {discoveredProjects.length === 0 ? (
                   <div className="rounded-[10px] border border-[var(--divider)] bg-[var(--fill-tertiary)] px-[14px] py-[12px] text-[12.5px] text-[var(--label-secondary)]">
                     {t(
@@ -302,7 +351,7 @@ export const AutoDetectModal: React.FC<AutoDetectModalProps> = ({
                   </div>
                 ) : (
                   discoveredProjects.map((proj) => {
-                    const key = normalizeKey(proj.uprojectPath);
+                    const key = normalizePathKey(proj.uprojectPath);
                     const alreadyAdded = existingProjectKeys.has(key);
                     const checked = alreadyAdded || selectedProjects.has(key);
                     return (
@@ -334,9 +383,20 @@ export const AutoDetectModal: React.FC<AutoDetectModalProps> = ({
                               <span className="text-[12.5px] font-semibold text-[var(--label-primary)] truncate">
                                 {proj.displayName}
                               </span>
-                              {proj.engineAssociation && (
+                              {proj.engineKind === "launcher" ? (
                                 <span className="px-[6px] py-[1px] rounded-[5px] bg-[var(--fill-primary)] border border-[var(--divider)] text-[10px] font-mono text-[var(--label-secondary)]">
                                   UE {proj.engineAssociation}
+                                </span>
+                              ) : (
+                                <span
+                                  className="inline-flex items-center gap-[3px] px-[6px] py-[1px] rounded-[5px] bg-[var(--tint-yellow)] text-[10px] font-semibold text-[var(--yellow)]"
+                                  title={t(
+                                    "Projeto de engine compilada da Source (GitHub). Ele não está ligado a uma versão da Epic Launcher; escolha a engine depois de adicionar.",
+                                    "Project from a source-built engine (GitHub). It is not tied to an Epic Launcher version; pick the engine after adding it."
+                                  )}
+                                >
+                                  <GitBranch className="w-[10px] h-[10px]" />
+                                  {t("Source · sem engine específica", "Source · no specific engine")}
                                 </span>
                               )}
                               {proj.hasCppSource && (
@@ -375,39 +435,6 @@ export const AutoDetectModal: React.FC<AutoDetectModalProps> = ({
             </div>
           </div>
         )}
-
-        {/* Footer */}
-        <div className="flex items-center justify-between gap-[12px] pt-[6px] border-t border-[var(--divider)]">
-          <span className="text-[12px] text-[var(--label-secondary)]">
-            {totalSelected > 0
-              ? t(
-                  `${totalSelected} item(ns) pronto(s) para adicionar ao Hub`,
-                  `${totalSelected} item(s) ready to add to Hub`
-                )
-              : t(
-                  "Todos os itens detectados já estão no Hub ou desmarcados.",
-                  "All detected items are already in Hub or unchecked."
-                )}
-          </span>
-          <div className="flex items-center gap-[8px]">
-            <ForgeButton variant="secondary" onClick={onClose} disabled={applying}>
-              {isFirstRun ? t("Agora não", "Not now") : t("Fechar", "Close")}
-            </ForgeButton>
-            {totalSelected > 0 && (
-              <ForgeButton
-                variant="primary"
-                disabled={scanning || applying}
-                onClick={() => void handleConfirm()}
-              >
-                {applying && <Loader2 className="w-[14px] h-[14px] animate-spin" />}
-                {t(
-                  `Adicionar ao Hub (${totalSelected})`,
-                  `Add to Hub (${totalSelected})`
-                )}
-              </ForgeButton>
-            )}
-          </div>
-        </div>
       </div>
     </ForgeModal>
   );

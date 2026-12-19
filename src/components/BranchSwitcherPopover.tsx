@@ -1,5 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import { motion } from "motion/react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -16,14 +15,15 @@ import {
   setCachedBranches,
 } from "../app/services/fastCache";
 import { BrandIconGitBash } from "./BrandIcons";
+import { ForgePopover, type ForgePopoverAlign } from "./ForgePopover";
 import { useI18n } from "../i18n";
 import type { GitBranchPullResult, GitBranchesSnapshot } from "../types/models";
 import { formatRelativePtBr } from "../utils/format";
 
-export interface BranchSwitcherPopoverProps {
+interface BranchSwitcherPanelProps {
   projectDir: string;
   currentBranch: string;
-  align?: "left" | "right";
+  onBusyChange: (busy: boolean) => void;
   onSelectBranch: (branchName: string) => Promise<boolean>;
   onPullBranch: (branchName: string) => Promise<GitBranchPullResult | null>;
   onOpenGitBash?: () => void;
@@ -32,10 +32,46 @@ export interface BranchSwitcherPopoverProps {
   onShowToast: (msg: string) => void;
 }
 
+export interface BranchSwitcherPopoverProps
+  extends Omit<BranchSwitcherPanelProps, "onBusyChange"> {
+  open: boolean;
+  anchorRef: React.RefObject<HTMLElement | null>;
+  align?: ForgePopoverAlign;
+}
+
 export const BranchSwitcherPopover: React.FC<BranchSwitcherPopoverProps> = ({
+  open,
+  anchorRef,
+  align = "end",
+  onClose,
+  ...panelProps
+}) => {
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) setBusy(false);
+  }, [open]);
+
+  return (
+    <ForgePopover
+      open={open}
+      anchorRef={anchorRef}
+      align={align}
+      width={460}
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      className="p-[10px] flex flex-col gap-[8px]"
+    >
+      <BranchSwitcherPanel {...panelProps} onClose={onClose} onBusyChange={setBusy} />
+    </ForgePopover>
+  );
+};
+
+const BranchSwitcherPanel: React.FC<BranchSwitcherPanelProps> = ({
   projectDir,
   currentBranch,
-  align = "right",
+  onBusyChange,
   onSelectBranch,
   onPullBranch,
   onOpenGitBash,
@@ -44,7 +80,6 @@ export const BranchSwitcherPopover: React.FC<BranchSwitcherPopoverProps> = ({
   onShowToast,
 }) => {
   const { t, lang } = useI18n();
-  const ref = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [snapshot, setSnapshot] = useState<GitBranchesSnapshot | null>(() =>
     getCachedBranches(projectDir)
@@ -84,15 +119,8 @@ export const BranchSwitcherPopover: React.FC<BranchSwitcherPopoverProps> = ({
   }, [projectDir]);
 
   useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      if (busy) return;
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [onClose, busy]);
+    onBusyChange(busy);
+  }, [busy, onBusyChange]);
 
   const handleFetch = async () => {
     setFetching(true);
@@ -174,17 +202,7 @@ export const BranchSwitcherPopover: React.FC<BranchSwitcherPopoverProps> = ({
   }, [snapshot, query]);
 
   return (
-    <motion.div
-      ref={ref}
-      initial={{ opacity: 0, y: -3, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: -3, scale: 0.98 }}
-      transition={{ duration: 0.1 }}
-      className={`absolute ${
-        align === "left" ? "left-0" : "right-0"
-      } top-[calc(100%+6px)] z-50 w-[min(460px,calc(100vw-32px))] rounded-[14px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[10px] flex flex-col gap-[8px]`}
-      style={{ backdropFilter: "blur(8px)" }}
-    >
+    <>
       <div className="relative">
         <Search className="w-[13px] h-[13px] text-[var(--label-secondary)] absolute left-[10px] top-1/2 -translate-y-1/2" />
         <input
@@ -405,6 +423,6 @@ export const BranchSwitcherPopover: React.FC<BranchSwitcherPopoverProps> = ({
           </button>
         ) : null}
       </div>
-    </motion.div>
+    </>
   );
 };
