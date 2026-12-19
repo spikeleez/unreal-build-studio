@@ -4,7 +4,7 @@ import { ForgeTitleBar } from "./components/ForgeUI";
 import { AmbientAuraCanvas } from "./components/AmbientAuraCanvas";
 import { StartupSplash } from "./components/StartupSplash";
 import { MotionPreferenceProvider, useMotionTokens } from "./components/motion/MotionPreference";
-import { PROJECT_SCOPED_SCREENS } from "./components/ProjectConfigHeader";
+import { PROJECT_SCOPED_SCREENS } from "./app/projectSections";
 import { normalizeThemeMode } from "./utils/format";
 import { I18nProvider } from "./i18n";
 import { AppControllerProvider } from "./app/AppControllerContext";

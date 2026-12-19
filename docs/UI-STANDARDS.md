@@ -83,6 +83,17 @@ hand-styled controls; when you edit one of those blocks, move it to the primitiv
   Hub under "Sem engine específica" until the user links one.
 - Auto-detection pre-selects only launcher projects.
 
+### Project page
+
+- Everything about one project lives on the project page: `src/app/projectSections.ts` lists its
+  sections (Overview, Build, Unreal, Git, Steam, Versioning, Export) and the sub-pages of each.
+  A new project setting goes into an existing section's page, or becomes a new page in that list.
+  Never open a second place (modal, drawer, standalone screen) to edit the same settings.
+- Screens in `PROJECT_SCOPED_SCREENS` are rendered under `ProjectConfigHeader`; they do not draw
+  their own "Back to Hub" button, project title or step tabs.
+- The build mode (build + Steam, build only, Steam only) comes from `useBuildWorkflow`, so the
+  Hub, the header button and the Build tab always show the same choice.
+
 ## 7. Text, language and copy
 
 - Every visible string goes through `t("pt-BR", "English")`.

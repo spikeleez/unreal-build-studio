@@ -1,10 +1,11 @@
-import React from "react";
+import React, { useEffect } from "react";
 import type { ScreenId } from "../components/ForgeUI";
+import { ProjectConfigHeader } from "../components/ProjectConfigHeader";
 import {
   PROJECT_SCOPED_SCREENS,
-  ProjectConfigHeader,
-  projectTabIndex,
-} from "../components/ProjectConfigHeader";
+  projectScreenIndex,
+  rememberProjectScreen,
+} from "./projectSections";
 import { SlideCrossfade } from "../components/MotionPrimitives";
 import { useNavigationDirection } from "../hooks/useNavigationDirection";
 import { useAppControllerContext } from "./AppControllerContext";
@@ -16,6 +17,13 @@ import { HistoryScreen, BuildDetailsScreen } from "./screens/HistoryAndDetailsSc
 import { OnboardingScreen, OverviewScreen } from "./screens/OnboardingAndOverviewScreens";
 import { OutputScreen } from "./screens/OutputDiskScreen";
 import { PlatformBuildScreen } from "./screens/PlatformBuildScreen";
+import {
+  ProjectGitScreen,
+  ProjectOverviewScreen,
+  ProjectSteamScreen,
+  ProjectUnrealScreen,
+  ProjectVersionScreen,
+} from "./screens/ProjectPanelScreens";
 import {
   CancelledScreen,
   FailureScreen,
@@ -34,6 +42,11 @@ const STATIC_SCREENS: Partial<Record<ScreenId, React.FC>> = {
   onboarding: OnboardingScreen,
   overview: OverviewScreen,
   platform_build: PlatformBuildScreen,
+  project_overview: ProjectOverviewScreen,
+  project_unreal: ProjectUnrealScreen,
+  project_git: ProjectGitScreen,
+  project_steam: ProjectSteamScreen,
+  project_version: ProjectVersionScreen,
   source: SourceScreen,
   version: VersionScreen,
   unreal: UnrealScreen,
@@ -87,7 +100,11 @@ const ProjectScreenFrame: React.FC<{ screen: ScreenId; children: React.ReactNode
   screen,
   children,
 }) => {
-  const direction = useNavigationDirection(projectTabIndex(screen));
+  const direction = useNavigationDirection(projectScreenIndex(screen));
+
+  useEffect(() => {
+    rememberProjectScreen(screen);
+  }, [screen]);
 
   return (
     <div className="flex flex-col h-full min-h-0">

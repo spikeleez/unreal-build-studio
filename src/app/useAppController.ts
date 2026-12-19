@@ -39,7 +39,7 @@ import { usePipelineRun } from "./hooks/usePipelineRun";
 import { EMPTY_PROFILE_SECRETS, useProfilesState } from "./hooks/useProfilesState";
 import { useProfileImport } from "./hooks/useProfileImport";
 import { useProjectInspection } from "./hooks/useProjectInspection";
-import { useProjectOverlay, type ProjectOverlayTab } from "./hooks/useProjectOverlay";
+import { resolveProjectEntryScreen } from "./projectSections";
 import { useScreenNavigation } from "./hooks/useScreenNavigation";
 import { useSettingsState } from "./hooks/useSettingsState";
 import { useTraySnapshotSync } from "./hooks/useTraySnapshotSync";
@@ -160,7 +160,6 @@ export function useAppController() {
 
   const project = useProjectInspection(setProfiles);
   const { refreshProjectAndGit } = project;
-  const projectOverlay = useProjectOverlay();
   const environment = useEnvironmentStatus();
   const { refreshDiskAndSdk } = environment;
   const updates = useAppUpdates();
@@ -194,8 +193,7 @@ export function useAppController() {
     project.inspection,
     project.gitStatus,
     project.ghSummary,
-    navigation.screen,
-    projectOverlay.overlayTab
+    navigation.screen
   );
 
   const closeFlow = useAppCloseFlow(settings, pipeline.isRunning, persistSettings);
@@ -262,22 +260,6 @@ export function useAppController() {
       pipeline.clearOutcomeHold();
     }
   }, [navigation.screen, previewAuraState, pipeline.outcomeHold, pipeline.clearOutcomeHold]);
-
-  useEffect(() => {
-    const inSteamStage =
-      Boolean(pipeline.steamGuardPrompt) ||
-      (pipeline.isRunning &&
-        Boolean(pipeline.progress?.stage?.toLowerCase().includes("steam")));
-    if (inSteamStage && projectOverlay.overlayOpen) {
-      projectOverlay.closeOverlay();
-    }
-  }, [
-    pipeline.steamGuardPrompt,
-    pipeline.isRunning,
-    pipeline.progress?.stage,
-    projectOverlay.overlayOpen,
-    projectOverlay.closeOverlay,
-  ]);
 
   useEffect(() => {
     const theme: ThemeMode = normalizeThemeMode(settings?.theme);
@@ -1003,11 +985,11 @@ export function useAppController() {
     }
   };
 
-  const openProjectOverlay = async (targetProfile: BuildProfile, tab?: ProjectOverlayTab) => {
+  const openProjectPage = async (targetProfile: BuildProfile, screen?: ScreenId) => {
     if (targetProfile.id !== activeProfileId) {
       await selectProfile(targetProfile.id);
     }
-    projectOverlay.openOverlay(targetProfile.id, tab);
+    setScreen(screen ?? resolveProjectEntryScreen());
   };
 
   const quickStartPlatformBuild = async (
@@ -1430,7 +1412,6 @@ export function useAppController() {
     appearance,
     profilesState,
     project,
-    projectOverlay,
     runningProfileId,
     cppCompileByProfile,
     autoDetect: {
@@ -1500,7 +1481,7 @@ export function useAppController() {
       dismissPatchNotes,
       saveSpecificProfile,
       openPlatformBuild,
-      openProjectOverlay,
+      openProjectPage,
       quickStartPlatformBuild,
       compileProjectCpp,
       dismissCppCompileStatus,

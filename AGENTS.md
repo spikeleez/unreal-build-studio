@@ -33,6 +33,7 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 | `src/types/` | TypeScript mirrors of the Rust models. |
 | `src/hooks/` | Reusable hooks (`useTauriEvent`, `useLatestRef`, queue/schedule controllers). |
 | `src/app/` | App shell: `useAppController` orchestration, `app/hooks/*` state slices, `app/screens/*` adapters, `app/services/*`. |
+| `src/app/projectSections.ts` | Sections and sub-pages of the project page (the single place to configure a project). |
 | `src/views/` | Screen UIs. `src/components/` shared UI (`ForgeUI`, `MotionPrimitives`, `TrayUI`). |
 | `scripts/` | Node scripts: encoding check, hotfix, release info. |
 | `docs/UI-STANDARDS.md` | Mandatory frontend patterns (popovers, dialogs, scroll, state). |
