@@ -18,7 +18,6 @@ export const OutputScreen: React.FC = () => {
     profile,
     refreshDiskAndSdk,
     setCleanupModalOpen,
-    setScreen,
     settings,
     startPipeline,
     t,
@@ -79,7 +78,6 @@ export const OutputScreen: React.FC = () => {
         void startPipeline("zip_only", existingUploadDir || previewOutDir)
       }
       onOpenCleanupModal={() => setCleanupModalOpen(true)}
-      onNavigate={setScreen}
     />
   );
 };

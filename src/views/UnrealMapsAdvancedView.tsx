@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from "react";
 import { useI18n } from "../i18n";
-import { ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   BuildConfiguration,
   BuildProfile,
@@ -16,9 +15,7 @@ import {
   ForgeCard,
   ForgeCheckbox,
   ForgeFieldLabel,
-  ForgeFooterBar,
   ForgeKeyValue,
-  ForgePageHeader,
   ForgeRadio,
   ForgeSearchField,
   ForgeSelect,
@@ -33,6 +30,7 @@ import {
 } from "../utils/format";
 import { AutomationSettingsCard } from "../components/AutomationEditors";
 import { ConfigVariantsCard } from "../components/ConfigVariants";
+import { ProjectPageBody } from "../components/projectPage/ProjectPageBody";
 
 export const UnrealView: React.FC<{
   profile: BuildProfile;
@@ -124,19 +122,7 @@ export const UnrealView: React.FC<{
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <ForgePageHeader
-        breadcrumb="WORKSPACE   /   UNREAL ENGINE"
-        rightMeta={`${profile.name}     ·     ${t(
-          "Alterações salvas localmente",
-          "Changes saved locally"
-        )}`}
-      />
-
-      <ElasticScrollArea
-        wrapperClassName="flex-1 min-h-0"
-        className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[20px]"
-      >
+      <ProjectPageBody gapClassName="gap-[20px]">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
           {/* Card 1 */}
           <ForgeCard className="flex flex-col gap-[12px]">
@@ -602,16 +588,7 @@ export const UnrealView: React.FC<{
                 "A full clean cook will process assets from scratch whenever intermediate caches are skipped."
               )}
         </ForgeCallout>
-      </ElasticScrollArea>
-
-      <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
-      >
-        <ForgeButton onClick={() => onNavigate("version")}>{t("Voltar", "Back")}</ForgeButton>
-        <ForgeButton variant="primary" onClick={() => onNavigate("output")}>
-          {t("Configurar saída", "Configure output")}
-        </ForgeButton>
-      </ForgeFooterBar>
+      </ProjectPageBody>
     </div>
   );
 };
@@ -623,7 +600,6 @@ export const MapsPickerView: React.FC<{
   onReinspectProject: () => void;
   onResetToRepo?: () => void;
   onSaveToRepo?: () => void;
-  onNavigate: (s: ScreenId) => void;
 }> = ({
   profile,
   inspection,
@@ -631,7 +607,6 @@ export const MapsPickerView: React.FC<{
   onReinspectProject,
   onResetToRepo,
   onSaveToRepo,
-  onNavigate,
 }) => {
   const { t } = useI18n();
   const [search, setSearch] = useState("");
@@ -681,22 +656,7 @@ export const MapsPickerView: React.FC<{
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <ForgePageHeader
-        breadcrumb={t(
-          "WORKSPACE   /   UNREAL ENGINE   /   SELEÇÃO DE MAPAS",
-          "WORKSPACE   /   UNREAL ENGINE   /   MAP SELECTION"
-        )}
-        rightMeta={`${profile.name}     ·     ${t(
-          "Alterações salvas localmente",
-          "Changes saved locally"
-        )}`}
-      />
-
-      <ElasticScrollArea
-        wrapperClassName="flex-1 min-h-0"
-        className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[16px]"
-      >
+      <ProjectPageBody>
         <div className="grid grid-cols-1 md:grid-cols-[1fr_280px] gap-[12px]">
           <ForgeFieldLabel label={t("Buscar mapas no projeto", "Search maps in project")}>
             <ForgeSearchField
@@ -852,19 +812,7 @@ export const MapsPickerView: React.FC<{
             </p>
           </ForgeCard>
         </div>
-      </ElasticScrollArea>
-
-      <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
-      >
-        <ForgeButton onClick={() => onNavigate("unreal")}>{t("Voltar", "Back")}</ForgeButton>
-        <ForgeButton variant="primary" onClick={() => onNavigate("unreal")}>
-          {t(
-            `Aplicar ${uc.selectedMaps.length} mapas`,
-            `Apply ${uc.selectedMaps.length} maps`
-          )}
-        </ForgeButton>
-      </ForgeFooterBar>
+      </ProjectPageBody>
     </div>
   );
 };
@@ -880,8 +828,6 @@ export const AdvancedUnrealView: React.FC<{
   onUpdatePakSignPassword: (pwd: string) => void;
   onPickKeyFile: (field: "signPakKeyFile" | "packageEncryptionKeyFile") => void;
   onResetDefaults: () => void;
-  onSaveAndBack: () => void;
-  onNavigate: (s: ScreenId) => void;
 }> = ({
   profile,
   engines,
@@ -892,8 +838,6 @@ export const AdvancedUnrealView: React.FC<{
   onUpdatePakSignPassword,
   onPickKeyFile,
   onResetDefaults,
-  onSaveAndBack,
-  onNavigate,
 }) => {
   const { t, isEn } = useI18n();
   const [search, setSearch] = useState("");
@@ -959,21 +903,17 @@ export const AdvancedUnrealView: React.FC<{
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <ForgePageHeader
-        breadcrumb={t(
-          "WORKSPACE   /   AUTOMAÇÃO AVANÇADA",
-          "WORKSPACE   /   ADVANCED AUTOMATION"
-        )}
-        rightMeta={`${profile.name}     ·     ${t(
-          "Alterações salvas localmente",
-          "Changes saved locally"
-        )}`}
-      />
-
-      <ElasticScrollArea
-        wrapperClassName="flex-1 min-h-0"
-        className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[16px]"
+      <ProjectPageBody
+        actions={
+          <>
+            <ForgeButton onClick={onResetDefaults}>
+              {t("Restaurar padrões", "Reset defaults")}
+            </ForgeButton>
+            <ForgeButton onClick={applySteamPreset}>
+              {t("Preset Steam (Shipping)", "Steam preset (Shipping)")}
+            </ForgeButton>
+          </>
+        }
       >
         <div className="grid grid-cols-1 md:grid-cols-[1fr_280px] gap-[12px]">
           <ForgeFieldLabel label={t("Consultar opções da engine", "Filter engine flags")}>
@@ -1158,24 +1098,7 @@ export const AdvancedUnrealView: React.FC<{
             "Advanced tweaks apply only to this profile. Resetting defaults never touches your project source or deletes artifacts."
           )}
         </ForgeCallout>
-      </ElasticScrollArea>
-
-      <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
-      >
-        <ForgeButton onClick={onResetDefaults}>
-          {t("Restaurar padrões", "Reset defaults")}
-        </ForgeButton>
-        <ForgeButton onClick={applySteamPreset}>
-          {t("Preset Steam (Shipping)", "Steam preset (Shipping)")}
-        </ForgeButton>
-        <ForgeButton onClick={() => onNavigate("unreal")}>
-          {t("Voltar ao Unreal", "Back to Unreal")}
-        </ForgeButton>
-        <ForgeButton variant="primary" onClick={onSaveAndBack}>
-          {t("Salvar opções", "Save options")}
-        </ForgeButton>
-      </ForgeFooterBar>
+      </ProjectPageBody>
     </div>
   );
 };

@@ -1,6 +1,16 @@
 import React from "react";
-import { ForgeSidebar } from "../../components/ForgeUI";
+import { ForgeSidebar, type ScreenId } from "../../components/ForgeUI";
 import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
+import { PROJECT_SCOPED_SCREENS } from "../projectSections";
+
+const HUB_SCREENS: ReadonlySet<ScreenId> = new Set<ScreenId>([
+  ...PROJECT_SCOPED_SCREENS,
+  "onboarding",
+  "review",
+  "run",
+  "failure",
+  "cancelled",
+]);
 
 export const AppSidebar: React.FC = () => {
   const { profilesState } = useAppControllerContext();
@@ -20,6 +30,7 @@ export const AppSidebar: React.FC = () => {
   return (
     <ForgeSidebar
       screen={screen}
+      hubScreens={HUB_SCREENS}
       onNavigate={(nextScreen) => {
         if (nextScreen === "settings") {
           openSettings(null);

@@ -98,7 +98,6 @@ export const VersionScreen: React.FC = () => {
     gitStatus,
     history,
     profile,
-    setScreen,
     settings,
   } = useWorkspace();
 
@@ -109,7 +108,6 @@ export const VersionScreen: React.FC = () => {
       history={history}
       authorName={settings.authorDisplayName}
       onChangeProfile={changeProfile}
-      onNavigate={setScreen}
     />
   );
 };

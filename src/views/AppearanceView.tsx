@@ -383,9 +383,9 @@ export const AppearanceView: React.FC<{
                     key={String(st.id)}
                     type="button"
                     onClick={() => onSetPreviewAuraState(st.id)}
-                    className={`h-[34px] px-[12px] rounded-[10px] border text-[12px] font-medium flex items-center gap-[7px] transition-all cursor-pointer ${
+                    className={`h-[34px] px-[12px] rounded-[10px] border text-[12px] font-medium flex items-center gap-[7px] transition-colors cursor-pointer ${
                       active
-                        ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
+                        ? "forge-tab-active text-[var(--profile-ink)]"
                         : "border-[var(--divider)] bg-[var(--fill-primary)] text-[var(--label-secondary)] hover:bg-[var(--fill-hover)] hover:text-[var(--label-primary)]"
                     }`}
                   >

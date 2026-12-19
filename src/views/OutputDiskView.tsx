@@ -1,7 +1,6 @@
 import React, { useMemo, useRef, useState } from "react";
 import { AlertTriangle, XCircle } from "lucide-react";
 import { useI18n } from "../i18n";
-import { ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   ArtifactCleanupResult,
   BuildHistoryEntry,
@@ -16,15 +15,12 @@ import {
   ForgeCard,
   ForgeCheckbox,
   ForgeFieldLabel,
-  ForgeFooterBar,
   ForgeKeyValue,
   ForgeModal,
-  ForgePageHeader,
   ForgeSelect,
   ForgeStatusBadge,
   ForgeSwitch,
   ForgeTextField,
-  type ScreenId,
 } from "../components/ForgeUI";
 import { OutputStructureConfigurator } from "../components/OutputStructureConfigurator";
 import type { ConfigLayoutPreview } from "../app/hooks/useLivePreviews";
@@ -36,6 +32,7 @@ import {
 } from "../utils/outputPattern";
 import { formatBytes } from "../utils/format";
 import { api } from "../api/tauri";
+import { ProjectPageBody } from "../components/projectPage/ProjectPageBody";
 
 export const CleanupConfirmModal: React.FC<{
   open: boolean;
@@ -220,7 +217,6 @@ export const OutputDiskView: React.FC<{
   onPickZipDir: () => void;
   onRunZipOnly: () => void;
   onOpenCleanupModal: () => void;
-  onNavigate: (s: ScreenId) => void;
 }> = ({
   profile,
   settings,
@@ -237,7 +233,6 @@ export const OutputDiskView: React.FC<{
   onPickZipDir,
   onRunZipOnly,
   onOpenCleanupModal,
-  onNavigate,
 }) => {
   const { t, lang } = useI18n();
   const oc = profile.outputConfig;
@@ -298,22 +293,7 @@ export const OutputDiskView: React.FC<{
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <ForgePageHeader
-        breadcrumb={t(
-          "WORKSPACE   /   SAÍDA E ARMAZENAMENTO",
-          "WORKSPACE   /   OUTPUT & STORAGE"
-        )}
-        rightMeta={`${profile.name}     ·     ${t(
-          "Alterações salvas localmente",
-          "Changes saved locally"
-        )}`}
-      />
-
-      <ElasticScrollArea
-        wrapperClassName="flex-1 min-h-0"
-        className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[20px]"
-      >
+      <ProjectPageBody gapClassName="gap-[20px]">
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
           {/* Card 1 */}
           <ForgeCard className="flex flex-col gap-[14px]">
@@ -657,18 +637,7 @@ export const OutputDiskView: React.FC<{
                 "The original build folder will be kept alongside the .zip archive. Enable post-ZIP cleanup above to save disk space."
               )}
         </ForgeCallout>
-      </ElasticScrollArea>
-
-      <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
-      >
-        <ForgeButton onClick={() => onNavigate("unreal")}>
-          {t("Voltar", "Back")}
-        </ForgeButton>
-        <ForgeButton variant="primary" onClick={() => onNavigate("steam")}>
-          {t("Configurar Steam", "Configure Steam")}
-        </ForgeButton>
-      </ForgeFooterBar>
+      </ProjectPageBody>
     </div>
   );
 };

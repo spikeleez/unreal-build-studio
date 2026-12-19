@@ -269,9 +269,9 @@ export const ProfileImportWizardModal: React.FC<ProfileImportWizardModalProps> =
                     <button
                       type="button"
                       onClick={() => setApplyMode("update_existing")}
-                      className={`h-[26px] px-[10px] rounded-[6px] text-[11.5px] font-medium cursor-pointer transition-all border ${
+                      className={`h-[26px] px-[10px] rounded-[6px] text-[11.5px] font-medium cursor-pointer transition-colors border ${
                         applyMode === "update_existing"
-                          ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
+                          ? "forge-tab-active text-[var(--profile-ink)]"
                           : "border-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
                       }`}
                     >
@@ -283,9 +283,9 @@ export const ProfileImportWizardModal: React.FC<ProfileImportWizardModalProps> =
                     <button
                       type="button"
                       onClick={() => setApplyMode("create_new")}
-                      className={`h-[26px] px-[10px] rounded-[6px] text-[11.5px] font-medium cursor-pointer transition-all border ${
+                      className={`h-[26px] px-[10px] rounded-[6px] text-[11.5px] font-medium cursor-pointer transition-colors border ${
                         applyMode === "create_new"
-                          ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
+                          ? "forge-tab-active text-[var(--profile-ink)]"
                           : "border-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
                       }`}
                     >

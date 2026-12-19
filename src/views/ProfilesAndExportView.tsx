@@ -1,27 +1,23 @@
 import React, { useState } from "react";
 import { useI18n } from "../i18n";
-import { ElasticScrollArea } from "../components/MotionPrimitives";
 import type { BuildProfile } from "../types/models";
 import {
   ForgeButton,
   ForgeCallout,
   ForgeCard,
   ForgeFieldLabel,
-  ForgeFooterBar,
   ForgeKeyValue,
-  ForgePageHeader,
   ForgeStatusBadge,
   ForgeTextField,
-  type ScreenId,
 } from "../components/ForgeUI";
+import { ProjectPageBody } from "../components/projectPage/ProjectPageBody";
 
 export const ExportConfigView: React.FC<{
   profile: BuildProfile;
   exportedJson: string;
   onSaveToFile: (fileName: string) => void;
   onSaveToRepo?: () => void;
-  onNavigate: (s: ScreenId) => void;
-}> = ({ profile, exportedJson, onSaveToFile, onSaveToRepo, onNavigate }) => {
+}> = ({ profile, exportedJson, onSaveToFile, onSaveToRepo }) => {
   const { t } = useI18n();
   const defaultFileName = `${
     profile.name
@@ -44,18 +40,19 @@ export const ExportConfigView: React.FC<{
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <ForgePageHeader
-        breadcrumb={t(
-          "PROJETO   /   EXPORTAR CONFIGURAÇÃO",
-          "PROJECT   /   EXPORT CONFIGURATION"
-        )}
-        rightMeta={`${profile.name}     ·     ${t("JSON portátil", "Portable JSON")}`}
-      />
-
-      <ElasticScrollArea
-        wrapperClassName="flex-1 min-h-0"
-        className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[16px]"
+      <ProjectPageBody
+        actions={
+          <>
+            {onSaveToRepo && profile.uprojectPath.trim() && (
+              <ForgeButton variant="secondary" onClick={onSaveToRepo}>
+                {t("Salvar no repositório (unreal-build.config.json)", "Save to repo (unreal-build.config.json)")}
+              </ForgeButton>
+            )}
+            <ForgeButton variant="primary" onClick={() => onSaveToFile(fileName)}>
+              {t("Exportar arquivo .json…", "Export .json file…")}
+            </ForgeButton>
+          </>
+        }
       >
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[12px] items-start">
           <ForgeCard className="flex flex-col gap-[12px]">
@@ -151,23 +148,7 @@ export const ExportConfigView: React.FC<{
             )}
           </p>
         </ForgeCard>
-      </ElasticScrollArea>
-
-      <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("EXPORTAÇÃO SEGURA", "SAFE EXPORT")}`}
-      >
-        <ForgeButton onClick={() => onNavigate("overview")}>
-          {t("Voltar ao Hub", "Back to Hub")}
-        </ForgeButton>
-        {onSaveToRepo && profile.uprojectPath.trim() && (
-          <ForgeButton variant="secondary" onClick={onSaveToRepo}>
-            {t("Salvar no repositório (unreal-build.config.json)", "Save to repo (unreal-build.config.json)")}
-          </ForgeButton>
-        )}
-        <ForgeButton variant="primary" onClick={() => onSaveToFile(fileName)}>
-          {t("Exportar arquivo .json…", "Export .json file…")}
-        </ForgeButton>
-      </ForgeFooterBar>
+      </ProjectPageBody>
     </div>
   );
 };

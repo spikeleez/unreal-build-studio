@@ -1,14 +1,18 @@
 import React, { useEffect } from "react";
 import type { ScreenId } from "../components/ForgeUI";
 import { ProjectConfigHeader } from "../components/ProjectConfigHeader";
+import { ProjectNavRail } from "../components/projectPage/ProjectNavRail";
 import {
   PROJECT_SCOPED_SCREENS,
+  findProjectSection,
   projectScreenIndex,
   rememberProjectScreen,
+  resolveSectionEntryScreen,
+  type ProjectSectionDef,
 } from "./projectSections";
 import { SlideCrossfade } from "../components/MotionPrimitives";
 import { useNavigationDirection } from "../hooks/useNavigationDirection";
-import { useAppControllerContext } from "./AppControllerContext";
+import { useAppControllerContext, useWorkspace } from "./AppControllerContext";
 import { AutomationScreen } from "./screens/AutomationScreen";
 import { AppearanceScreen } from "./screens/AppearanceScreen";
 import { CloudScreen } from "./screens/CloudScreen";
@@ -100,19 +104,37 @@ const ProjectScreenFrame: React.FC<{ screen: ScreenId; children: React.ReactNode
   screen,
   children,
 }) => {
+  const { openExportProfile, profile, setScreen } = useWorkspace();
   const direction = useNavigationDirection(projectScreenIndex(screen));
 
   useEffect(() => {
     rememberProjectScreen(screen);
   }, [screen]);
 
+  const openPage = (target: ScreenId) => {
+    if (target === screen) return;
+    if (target === "export_config") {
+      void openExportProfile(profile);
+      return;
+    }
+    setScreen(target);
+  };
+
+  const openSection = (section: ProjectSectionDef) => {
+    if (section.id === findProjectSection(screen)?.id) return;
+    openPage(resolveSectionEntryScreen(section));
+  };
+
   return (
     <div className="flex flex-col h-full min-h-0">
       <ProjectConfigHeader screen={screen} />
-      <div className="relative flex-1 min-h-0 overflow-hidden">
-        <SlideCrossfade contentKey={screen} direction={direction}>
-          {children}
-        </SlideCrossfade>
+      <div className="flex-1 min-h-0 flex">
+        <ProjectNavRail screen={screen} onSelectSection={openSection} onSelectPage={openPage} />
+        <div className="relative flex-1 min-w-0 min-h-0 overflow-hidden">
+          <SlideCrossfade contentKey={screen} direction={direction} axis="y">
+            {children}
+          </SlideCrossfade>
+        </div>
       </div>
     </div>
   );

@@ -18,6 +18,7 @@ import {
   ForgeStatusBadge,
   ForgeTextField,
 } from "../ForgeUI";
+import { ForgeChoiceButton } from "../ForgeChoiceButton";
 import { OutputStructureConfigurator } from "../OutputStructureConfigurator";
 import { useI18n } from "../../i18n";
 import type {
@@ -163,24 +164,20 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
           <span className="text-[11.5px] font-semibold text-[var(--label-secondary)] pr-[4px]">
             {t("Plataforma padrão:", "Default platform:")}
           </span>
-          {PLATFORMS.map((pl) => {
-            const active = activePlatform === pl.id;
-            return (
-              <button
-                key={pl.id}
-                type="button"
-                onClick={() => patchUc({ platform: pl.id })}
-                className={`h-[30px] px-[11px] rounded-[8px] border text-[11.5px] font-medium flex items-center gap-[6px] cursor-pointer transition-all ${
-                  active
-                    ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
-                    : "border-[var(--divider)] bg-[var(--surface-control)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
-                }`}
-              >
-                <PlatformBrandIcon platform={pl.id} className="w-[14px] h-[14px]" />
-                {pl.label}
-              </button>
-            );
-          })}
+          {PLATFORMS.map((pl) => (
+            <ForgeChoiceButton
+              key={pl.id}
+              role="radio"
+              variant="outlined"
+              indicatorId="project-build-platform"
+              active={activePlatform === pl.id}
+              onClick={() => patchUc({ platform: pl.id })}
+              className="h-[30px] px-[11px] rounded-[8px] text-[11.5px] font-medium gap-[6px]"
+            >
+              <PlatformBrandIcon platform={pl.id} className="w-[14px] h-[14px]" />
+              {pl.label}
+            </ForgeChoiceButton>
+          ))}
         </div>
 
         <div className="flex items-center gap-[6px] flex-wrap">
@@ -290,30 +287,26 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
             </div>
 
             <div className="inline-flex items-center gap-[4px] p-[3px] rounded-[10px] border border-[var(--divider)] bg-[var(--fill-primary)]">
-              <button
-                type="button"
+              <ForgeChoiceButton
+                role="radio"
+                indicatorId="project-build-output-mode"
+                active={!isGoogleDriveOutput}
                 onClick={() => handleSelectOutputMode("manual")}
-                className={`h-[28px] px-[10px] rounded-[7px] text-[11.5px] font-medium inline-flex items-center gap-[6px] cursor-pointer transition-all border ${
-                  !isGoogleDriveOutput
-                    ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
-                    : "border-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
-                }`}
+                className="h-[28px] px-[10px] rounded-[7px] text-[11.5px] font-medium gap-[6px]"
               >
                 <HardDrive className="w-[13px] h-[13px]" />
                 {t("Manual (PC)", "Manual (PC)")}
-              </button>
-              <button
-                type="button"
+              </ForgeChoiceButton>
+              <ForgeChoiceButton
+                role="radio"
+                indicatorId="project-build-output-mode"
+                active={isGoogleDriveOutput}
                 onClick={() => handleSelectOutputMode("google_drive")}
-                className={`h-[28px] px-[10px] rounded-[7px] text-[11.5px] font-medium inline-flex items-center gap-[6px] cursor-pointer transition-all border ${
-                  isGoogleDriveOutput
-                    ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
-                    : "border-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
-                }`}
+                className="h-[28px] px-[10px] rounded-[7px] text-[11.5px] font-medium gap-[6px]"
               >
                 <Cloud className="w-[13px] h-[13px]" />
                 Google Drive
-              </button>
+              </ForgeChoiceButton>
               <span
                 title={t(
                   "Suporte a Dropbox será adicionado em uma atualização futura.",

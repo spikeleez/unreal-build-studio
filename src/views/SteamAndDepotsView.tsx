@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import { useI18n } from "../i18n";
-import { ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   BuildProfile,
   ProfileSecretsStatus,
@@ -14,15 +13,14 @@ import {
   ForgeCard,
   ForgeCheckbox,
   ForgeFieldLabel,
-  ForgeFooterBar,
   ForgeKeyValue,
-  ForgePageHeader,
   ForgeSelect,
   ForgeStatusBadge,
   ForgeSwitch,
   ForgeTextField,
   type ScreenId,
 } from "../components/ForgeUI";
+import { ProjectPageBody } from "../components/projectPage/ProjectPageBody";
 
 export const SteamView: React.FC<{
   profile: BuildProfile;
@@ -38,7 +36,6 @@ export const SteamView: React.FC<{
   onReinspectSdk: () => void;
   onPickExistingArtifactDir: () => void;
   onOpenReviewUpload: () => void;
-  onOpenReviewFull: () => void;
   onTestSteamLogin: () => void;
   onNavigate: (s: ScreenId) => void;
 }> = ({
@@ -55,7 +52,6 @@ export const SteamView: React.FC<{
   onReinspectSdk,
   onPickExistingArtifactDir,
   onOpenReviewUpload,
-  onOpenReviewFull,
   onTestSteamLogin,
   onNavigate,
 }) => {
@@ -77,18 +73,14 @@ export const SteamView: React.FC<{
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <ForgePageHeader
-        breadcrumb="WORKSPACE   /   STEAM"
-        rightMeta={`${profile.name}     ·     ${t(
-          "Alterações salvas localmente",
-          "Changes saved locally"
-        )}`}
-      />
-
-      <ElasticScrollArea
-        wrapperClassName="flex-1 min-h-0"
-        className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[20px]"
+      <ProjectPageBody gapClassName="gap-[20px]"
+        actions={
+          <>
+            <ForgeButton disabled={!sdkInfo?.valid || isRunning} onClick={onTestSteamLogin}>
+              {t("Testar login Steam", "Test Steam login")}
+            </ForgeButton>
+          </>
+        }
       >
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-[16px] items-start">
           {/* Card 1 */}
@@ -403,19 +395,7 @@ export const SteamView: React.FC<{
             "Uploading never releases the game on the store. The default branch can only be promoted manually in Steamworks Partner."
           )}
         </ForgeCallout>
-      </ElasticScrollArea>
-
-      <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
-      >
-        <ForgeButton onClick={() => onNavigate("output")}>{t("Voltar", "Back")}</ForgeButton>
-        <ForgeButton disabled={!sdkInfo?.valid || isRunning} onClick={onTestSteamLogin}>
-          {t("Testar login Steam", "Test Steam login")}
-        </ForgeButton>
-        <ForgeButton variant="primary" onClick={onOpenReviewFull}>
-          {t("Revisar pipeline", "Review pipeline")}
-        </ForgeButton>
-      </ForgeFooterBar>
+      </ProjectPageBody>
     </div>
   );
 };
@@ -426,14 +406,12 @@ export const DepotsView: React.FC<{
   previewOutDir: string;
   onChangeProfile: (p: BuildProfile) => void;
   onPreviewDryRunSteam: () => void;
-  onNavigate: (s: ScreenId) => void;
 }> = ({
   profile,
   vdfPreview,
   previewOutDir,
   onChangeProfile,
   onPreviewDryRunSteam,
-  onNavigate,
 }) => {
   const { t } = useI18n();
   const sc = profile.steamConfig;
@@ -490,22 +468,7 @@ export const DepotsView: React.FC<{
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <ForgePageHeader
-        breadcrumb={t(
-          "WORKSPACE   /   STEAM   /   DEPOTS E ARQUIVOS",
-          "WORKSPACE   /   STEAM   /   DEPOTS & FILES"
-        )}
-        rightMeta={`${profile.name}     ·     ${t(
-          "Alterações salvas localmente",
-          "Changes saved locally"
-        )}`}
-      />
-
-      <ElasticScrollArea
-        wrapperClassName="flex-1 min-h-0"
-        className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[16px]"
-      >
+      <ProjectPageBody>
         <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)] gap-[16px] items-start">
           {/* Left card: Depots list */}
           <ForgeCard className="flex flex-col gap-[12px]">
@@ -820,16 +783,7 @@ export const DepotsView: React.FC<{
             "Mappings are evaluated per depot. Double-check symbol (.pdb) and temp exclusions before uploading."
           )}
         </ForgeCallout>
-      </ElasticScrollArea>
-
-      <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
-      >
-        <ForgeButton onClick={() => onNavigate("steam")}>{t("Voltar", "Back")}</ForgeButton>
-        <ForgeButton variant="primary" onClick={() => onNavigate("steam")}>
-          {t("Salvar depots", "Save depots")}
-        </ForgeButton>
-      </ForgeFooterBar>
+      </ProjectPageBody>
     </div>
   );
 };
@@ -870,21 +824,14 @@ export const SteamGuardView: React.FC<{
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <ForgePageHeader
-        breadcrumb={t(
-          "WORKSPACE   /   STEAM   /   AUTENTICAÇÃO",
-          "WORKSPACE   /   STEAM   /   AUTHENTICATION"
-        )}
-        rightMeta={`${profile.name}     ·     ${t(
-          "Alterações salvas localmente",
-          "Changes saved locally"
-        )}`}
-      />
-
-      <ElasticScrollArea
-        wrapperClassName="flex-1 min-h-0"
-        className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[16px]"
+      <ProjectPageBody
+        actions={
+          isRunning ? (
+            <ForgeButton onClick={onCancelPipeline}>
+              {t("Cancelar execução", "Cancel execution")}
+            </ForgeButton>
+          ) : undefined
+        }
       >
         <div className="flex items-center gap-[8px]">
           <ForgeStatusBadge tone="yellow">
@@ -1043,20 +990,7 @@ export const SteamGuardView: React.FC<{
             "The authenticated session remains strictly in SteamCMD on this PC. Never share config.vdf, passwords, or Steam Guard tokens."
           )}
         </ForgeCallout>
-      </ElasticScrollArea>
-
-      <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
-      >
-        {isRunning && (
-          <ForgeButton onClick={onCancelPipeline}>
-            {t("Cancelar execução", "Cancel execution")}
-          </ForgeButton>
-        )}
-        <ForgeButton variant="primary" onClick={() => onNavigate("steam")}>
-          {t("Voltar à configuração Steam", "Back to Steam settings")}
-        </ForgeButton>
-      </ForgeFooterBar>
+      </ProjectPageBody>
     </div>
   );
 };

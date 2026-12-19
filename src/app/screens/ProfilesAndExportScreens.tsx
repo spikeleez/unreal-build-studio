@@ -7,7 +7,6 @@ import { useWorkspace } from "../AppControllerContext";
 export const ExportConfigScreen: React.FC<{ target: BuildProfile }> = ({ target }) => {
   const {
     exportedJson,
-    setScreen,
     showToast,
     t,
   } = useWorkspace();
@@ -40,7 +39,6 @@ export const ExportConfigScreen: React.FC<{ target: BuildProfile }> = ({ target 
           showToast(String(e));
         }
       }}
-      onNavigate={setScreen}
     />
   );
 };
