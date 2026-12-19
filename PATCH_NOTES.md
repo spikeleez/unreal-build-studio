@@ -1,14 +1,13 @@
-## [v2.6.3] — Hotfix · Projetos duplicados, engines Source, menus com scroll e uploads
+## [v2.7.0] — Página do projeto
 
-### Correções
+### Novidades
 
-- **Projetos duplicados no Hub**: adicionar vários projetos de uma vez pela detecção automática usava uma lista desatualizada, sobrescrevendo o perfil anterior ou deixando projetos fora da tela (que depois eram adicionados de novo e apareciam duplicados). Também foi corrigido o salvamento automático pendente que recriava um projeto recém removido e a troca rápida entre projetos que descartava uma alteração ainda não salva.
-- **Projetos de Unreal Engine compilada da Source**: na detecção automática esses projetos agora vêm desmarcados e identificados como *Source · sem engine específica*. Projetos sem engine resolvida aparecem no Hub na seção **Sem engine específica**, onde você vincula a engine certa, e a build não usa mais outra engine instalada por engano.
-- **Menus e listas com muitos projetos**: menus (···), troca de branch, seletor de configurações e listas suspensas não são mais cortados pelo scroll; eles abrem para cima quando não há espaço e rolam por dentro. Os modais de detecção, adicionar engine e adicionar projeto mantêm os botões fixos no rodapé.
-- **Remover projeto pede confirmação** e não apaga mais o perfil com um clique acidental. A ordem dos projetos no Hub ficou estável (não pula mais para o topo ao salvar).
-- **Build com várias configurações enviava todas para a Steam**: com Shipping + Development selecionados, a última configuração da fila sobrescrevia a branch da Steam. Agora apenas uma configuração faz o upload (Shipping, ou a primeira selecionada); as demais só compilam, compactam e enviam para a nuvem.
-- **Link do Google Drive ausente nas notificações**: perfis importados ou carregados do `unreal-build.config.json` (que não levam a conta do Google de outro PC) e destinos na raiz do Meu Drive pulavam o envio para o Google Drive sem avisar. Agora o envio usa a conta conectada no PC e a pré-verificação avisa quando nenhuma conta está disponível.
-- **Importação de perfis**: atualizar um projeto existente por importação mantém os caminhos locais da Steam (ContentRoot, saída e content server de cada depot); caminhos de outro PC que não existem nesta máquina são descartados. Readicionar um projeto que já está no Hub não sobrescreve mais seus templates de notificação e configurações locais com o arquivo do repositório.
-- **Telas lembram o estado**: ao sair e voltar, o Histórico mantém busca e filtros, a tela de Build mantém o workflow escolhido em cada projeto, Configurações volta na mesma categoria e o painel do projeto reabre na última aba usada.
-- **Modo de build visível no Hub**: o rótulo ao lado dos botões Windows/Android/Linux agora diz *Build + Steam* ou *Só build*, e clicar nele abre a tela de Build do projeto, onde dá para escolher só compilar ou só enviar para a Steam.
-- **Detalhes da build sem histórico** não abrem mais uma tela em branco.
+- **Página do projeto**: clicar em um projeto no Hub abre uma página única com as abas **Visão geral**, **Build**, **Unreal**, **Git**, **Steam**, **Versionamento** e **Exportar**. As configurações detalhadas ficam como sub-abas da mesma seção (por exemplo, Steam › Essencial, Conta e destino, Depots), então cada configuração tem um lugar só.
+- **Botão de Build com modo visível**: o cabeçalho do projeto mostra *Build + Steam* ou *Só build* e, pela seta, deixa escolher entre **Build + enviar pra Steam**, **Só build** e **Só enviar pra Steam**. A escolha é a mesma no Hub e na aba Build.
+- **Branch sempre à mão**: a branch da build (com troca e pull) aparece no cabeçalho de todas as abas do projeto.
+- A página reabre na última aba usada, e cada seção lembra a sub-aba que estava aberta.
+
+### Removido
+
+- O painel flutuante do projeto (modal com Info, Build, Git, Steam e Versionamento), que duplicava as telas de configuração.
+- As abas de etapas (01 Origem, 02 Versão...) dentro das telas de Git e Versionamento.
