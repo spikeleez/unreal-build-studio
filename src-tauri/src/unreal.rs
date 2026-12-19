@@ -34,22 +34,31 @@ pub fn resolve_engine_for_project<'a>(
         }
     }
 
-    let assoc = project_association.trim();
-    if !assoc.is_empty() {
-        if let Some(found) = engines.iter().find(|e| {
-            e.id.eq_ignore_ascii_case(assoc)
-                || e.version.starts_with(assoc)
-                || format!("{}.{}", e.major_version, e.minor_version) == assoc
-        }) {
-            return Some(found);
-        }
-    }
+    // Never fall back to another install: building with a different engine version
+    // converts the project, so an unresolved project must be linked explicitly.
+    engines
+        .iter()
+        .find(|e| engine_matches_association(e, project_association))
+}
 
-    // A launcher project can still build with the closest install (a version warning is
-    // reported). A source-engine project must never silently fall back to another engine.
+/// `"5.4"` / `"5.4.4"` match any 5.4 install; anything else (registry GUID, custom id)
+/// must equal the engine id.
+pub fn engine_matches_association(engine: &EngineInstallation, association: &str) -> bool {
+    let assoc = association.trim();
+    if assoc.is_empty() {
+        return false;
+    }
+    if engine.id.eq_ignore_ascii_case(assoc) {
+        return true;
+    }
     match crate::discovery::classify_engine_association(assoc) {
-        ProjectEngineKind::Launcher => engines.first(),
-        ProjectEngineKind::Source => None,
+        ProjectEngineKind::Launcher => {
+            let mut parts = assoc.split('.');
+            let major = parts.next().and_then(|v| v.parse::<u32>().ok());
+            let minor = parts.next().and_then(|v| v.parse::<u32>().ok());
+            major == Some(engine.major_version) && minor == Some(engine.minor_version)
+        }
+        ProjectEngineKind::Source => false,
     }
 }
 
@@ -57,7 +66,10 @@ pub fn resolve_engine_for_project<'a>(
 pub fn engine_not_found_message(project_association: &str) -> String {
     match crate::discovery::classify_engine_association(project_association) {
         ProjectEngineKind::Source => "Este projeto usa uma Unreal Engine compilada da Source e não tem uma engine específica vinculada. Escolha a engine do projeto no Hub (Sem engine específica) ou em Build & Unreal.".to_string(),
-        ProjectEngineKind::Launcher => "Nenhuma instalação da Unreal Engine encontrada. Adicione uma engine no Hub.".to_string(),
+        ProjectEngineKind::Launcher => format!(
+            "A Unreal Engine {} usada por este projeto não está instalada ou não foi encontrada. Instale essa versão ou vincule outra engine ao projeto no Hub.",
+            project_association.trim()
+        ),
     }
 }
 
@@ -935,16 +947,22 @@ mod tests {
     }
 
     #[test]
-    fn launcher_project_resolves_by_version_then_falls_back() {
-        let engines = vec![sample_engine("5.4", 5, 4), sample_engine("5.3", 5, 3)];
+    fn launcher_project_resolves_by_major_minor_only() {
+        let engines = vec![
+            sample_engine("5.4", 5, 4),
+            sample_engine("5.3", 5, 3),
+            sample_engine("5.10", 5, 10),
+        ];
         assert_eq!(
             resolve_engine_for_project(&engines, None, "5.3").map(|e| e.id.as_str()),
             Some("5.3")
         );
         assert_eq!(
-            resolve_engine_for_project(&engines, None, "5.1").map(|e| e.id.as_str()),
-            Some("5.4")
+            resolve_engine_for_project(&engines, None, "5.10.1").map(|e| e.id.as_str()),
+            Some("5.10")
         );
+        assert!(resolve_engine_for_project(&engines, None, "5.1").is_none());
+        assert!(resolve_engine_for_project(&engines, Some("missing"), "5.2").is_none());
     }
 
     #[test]

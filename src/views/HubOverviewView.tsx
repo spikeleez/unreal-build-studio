@@ -12,6 +12,7 @@ import {
   FileCode2,
   FolderOpen,
   GitBranch,
+  ListChecks,
   Loader2,
   Lock,
   MoreHorizontal,
@@ -19,6 +20,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  ScanSearch,
   SlidersHorizontal,
   Terminal,
   Trash2,
@@ -47,7 +49,12 @@ import {
 } from "../components/BrandIcons";
 import { ProjectCoverCard } from "../components/ProjectCoverCard";
 import {
+  ProjectAuditModal,
+  type ProjectFixRequest,
+} from "../components/hub/ProjectAuditModal";
+import {
   ForgeButton,
+  ForgeCheckbox,
   ForgeConfirmDialog,
   ForgeFieldLabel,
   ForgeModal,
@@ -86,20 +93,11 @@ import {
   formatDurationSecs,
   formatPullBranchMessage,
   resolveEngineForProfile,
+  getEngineFolderLabel,
 } from "../utils/format";
 import { resolveSingleProjectCoverPalette, resolveUniqueProjectCoverMap } from "../utils/projectCover";
 import { getParentDir, normalizePathKey } from "../utils/paths";
 import { computeSmartVersionSummary } from "../utils/smartVersioning";
-
-function getEngineFolderLabel(engine: EngineInstallation): string {
-  const parts = engine.installDir.replace(/\//g, "\\").split("\\").filter(Boolean);
-  const tail = parts[parts.length - 1];
-  if (tail && /^ue_/i.test(tail)) return tail;
-  if (engine.majorVersion > 0) {
-    return `UE_${engine.majorVersion}.${engine.minorVersion}`;
-  }
-  return engine.id ? `UE_${engine.id}` : engine.name;
-}
 
 export function computeVisibleEngines(
   engines: EngineInstallation[],
@@ -167,7 +165,7 @@ export interface HubOverviewViewProps {
   onSaveToRepo: (p: BuildProfile) => Promise<void>;
   onExportConfig: (p: BuildProfile) => void;
   onImportConfig: () => Promise<void>;
-  onDeleteProfile: (p: BuildProfile) => Promise<void>;
+  onDeleteProfiles: (profiles: BuildProfile[]) => Promise<number>;
   onRefreshActiveGit: () => Promise<void>;
   onNavigate: (s: ScreenId) => void;
   onOpenProject: (profile: BuildProfile, screen?: ScreenId) => void;
@@ -183,6 +181,18 @@ const PLATFORM_PILLS: { id: "Win64" | "Android" | "Linux"; label: string }[] = [
   { id: "Android", label: "Android" },
   { id: "Linux", label: "Linux" },
 ];
+
+function summarizeNames(profiles: readonly BuildProfile[], max = 4): string {
+  const names = profiles.slice(0, max).map((p) => `"${p.name}"`);
+  const rest = profiles.length - names.length;
+  return rest > 0 ? `${names.join(", ")} +${rest}` : names.join(", ");
+}
+
+interface PendingRemoval {
+  profiles: BuildProfile[];
+  /** Set when the removal comes from removing the engine itself. */
+  engine: EngineInstallation | null;
+}
 
 export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
   profiles,
@@ -212,7 +222,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
   onSaveToRepo,
   onExportConfig,
   onImportConfig,
-  onDeleteProfile,
+  onDeleteProfiles,
   onRefreshActiveGit,
   onNavigate,
   onOpenProject,
@@ -258,8 +268,11 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
   const [addingEnginePath, setAddingEnginePath] = useState(false);
   const [addEngineError, setAddEngineError] = useState<string | null>(null);
 
-  const [pendingDelete, setPendingDelete] = useState<BuildProfile | null>(null);
+  const [pendingRemoval, setPendingRemoval] = useState<PendingRemoval | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [auditOpen, setAuditOpen] = useState(false);
   const [addGameEngineId, setAddGameEngineId] = useState<string | null>(null);
   const [addGameOpen, setAddGameOpen] = useState(false);
 
@@ -385,7 +398,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
     setOpenEngineMenuId(null);
   };
 
-  const handleRemoveEngine = async (engine: EngineInstallation) => {
+  const hideEngine = async (engine: EngineInstallation, removedProjects: number) => {
     const key = normalizePathKey(engine.installDir);
     const nextHidden = Array.from(
       new Set([...(settings.hiddenEngines || []).map(normalizePathKey), key])
@@ -398,11 +411,93 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
       customEngines: nextCustom,
       hiddenEngines: nextHidden,
     });
+    onShowToast(
+      removedProjects > 0
+        ? t(
+            `Engine ${getEngineFolderLabel(engine)} e ${removedProjects} projeto(s) removidos do Hub.`,
+            `Engine ${getEngineFolderLabel(engine)} and ${removedProjects} project(s) removed from Hub.`
+          )
+        : t(
+            `Engine ${getEngineFolderLabel(engine)} removida do Hub.`,
+            `Engine ${getEngineFolderLabel(engine)} removed from Hub.`
+          )
+    );
+  };
+
+  const projectsOfEngine = (engine: EngineInstallation): BuildProfile[] =>
+    groupedByEngine.get(normalizePathKey(engine.installDir)) ?? [];
+
+  const requestRemoveEngine = (engine: EngineInstallation) => {
     setOpenEngineMenuId(null);
+    const projects = projectsOfEngine(engine);
+    if (projects.length === 0) {
+      void hideEngine(engine, 0);
+      return;
+    }
+    setPendingRemoval({ profiles: projects, engine });
+  };
+
+  const requestRemoveProjects = (projects: BuildProfile[]) => {
+    setOpenEngineMenuId(null);
+    setOpenProjectMenuId(null);
+    if (projects.length > 0) setPendingRemoval({ profiles: projects, engine: null });
+  };
+
+  const toggleSelected = (ids: readonly string[], selected: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const id of ids) {
+        if (selected) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
+  };
+
+  const exitSelectionMode = () => {
+    setSelectionMode(false);
+    setSelectedIds(new Set());
+  };
+
+  const confirmRemoval = async () => {
+    if (!pendingRemoval) return;
+    const { profiles: targets, engine } = pendingRemoval;
+    setDeleting(true);
+    try {
+      // Settings are written before the profiles go, so the active-profile switch that follows
+      // a delete never persists over the hidden-engine list.
+      if (engine) await hideEngine(engine, targets.length);
+      const removed = await onDeleteProfiles(targets);
+      if (!engine) {
+        onShowToast(
+          t(`${removed} projeto(s) removido(s) do Hub.`, `${removed} project(s) removed from Hub.`)
+        );
+      }
+      if (selectionMode) exitSelectionMode();
+    } finally {
+      setDeleting(false);
+      setPendingRemoval(null);
+    }
+  };
+
+  const applyProjectFixes = async (requests: ProjectFixRequest[]) => {
+    const toRemove = requests.filter((r) => r.fix.kind === "remove").map((r) => r.profile);
+    let relinked = 0;
+    for (const { profile, fix } of requests) {
+      if (fix.kind === "link" || fix.kind === "unlink") {
+        await onSaveSpecificProfile({
+          ...profile,
+          engineIdOverride: fix.kind === "link" ? fix.engineId : null,
+        });
+        relinked += 1;
+      }
+    }
+    const removed = toRemove.length > 0 ? await onDeleteProfiles(toRemove) : 0;
+    setReloadNonce((n) => n + 1);
     onShowToast(
       t(
-        `Engine ${getEngineFolderLabel(engine)} removida do Hub.`,
-        `Engine ${getEngineFolderLabel(engine)} removed from Hub.`
+        `Projetos verificados: ${relinked} movido(s), ${removed} removido(s) do Hub.`,
+        `Projects checked: ${relinked} moved, ${removed} removed from Hub.`
       )
     );
   };
@@ -652,6 +747,22 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
             </span>
             <ForgeButton
               variant="secondary"
+              onClick={() => (selectionMode ? exitSelectionMode() : setSelectionMode(true))}
+              disabled={configuredProfiles.length === 0}
+            >
+              <ListChecks className="w-[14px] h-[14px]" />
+              {selectionMode ? t("Concluir seleção", "Done selecting") : t("Selecionar", "Select")}
+            </ForgeButton>
+            <ForgeButton
+              variant="secondary"
+              onClick={() => setAuditOpen(true)}
+              disabled={configuredProfiles.length === 0}
+            >
+              <ScanSearch className="w-[14px] h-[14px]" />
+              {t("Verificar projetos", "Check projects")}
+            </ForgeButton>
+            <ForgeButton
+              variant="secondary"
               onClick={() => void onImportConfig()}
             >
               <Upload className="w-[14px] h-[14px]" />
@@ -758,6 +869,18 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                         >
                           <FolderOpen className="w-[16px] h-[16px]" />
                         </button>
+                        {selectionMode && engineProjects.length > 0 && (
+                          <ForgeCheckbox
+                            checked={engineProjects.every((p) => selectedIds.has(p.id))}
+                            onChange={(checked) =>
+                              toggleSelected(
+                                engineProjects.map((p) => p.id),
+                                checked
+                              )
+                            }
+                            label={t("Todos desta engine", "All in this engine")}
+                          />
+                        )}
                         <span className="px-[8px] py-[2px] rounded-full bg-[var(--fill-primary)] border border-[var(--divider)] text-[11px] font-medium text-[var(--label-secondary)]">
                           {engineProjects.length === 1
                             ? t("1 projeto", "1 project")
@@ -813,7 +936,9 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                               setOpenEngineMenuId(null);
                               void handleOpenExplorer(engine.installDir);
                             }}
-                            onRemoveEngine={() => void handleRemoveEngine(engine)}
+                            onRemoveEngine={() => requestRemoveEngine(engine)}
+                            projectCount={engineProjects.length}
+                            onRemoveProjects={() => requestRemoveProjects(engineProjects)}
                           />
                     </div>
                   </div>
@@ -892,6 +1017,8 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                             className={`rounded-[13px] border transition-all duration-200 ease-out px-[var(--density-card-px)] py-[var(--density-card-py)] flex flex-col gap-[var(--density-gap)] ${
                               isLiveRunning || isCppCompiling
                                 ? "border-[var(--cyan)]/45 bg-[var(--tint-cyan)]/35"
+                                : selectionMode && selectedIds.has(proj.id)
+                                ? "border-[var(--profile-accent)]/60 bg-[var(--profile-tint)]/45"
                                 : openProjectMenuId === proj.id
                                 ? "border-[var(--profile-accent)]/45 bg-[var(--fill-hover)]/65"
                                 : "border-[var(--divider)] bg-[var(--fill-primary)]/45 hover:bg-[var(--fill-hover)]/55"
@@ -900,6 +1027,12 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                             <div className="flex items-center justify-between gap-[14px] flex-wrap xl:flex-nowrap">
                             {/* Left: Cover + Info + Direct Monochrome Tool Icons */}
                             <div className="flex items-center gap-[14px] min-w-0 flex-1">
+                              {selectionMode && (
+                                <ForgeCheckbox
+                                  checked={selectedIds.has(proj.id)}
+                                  onChange={(checked) => toggleSelected([proj.id], checked)}
+                                />
+                              )}
                               <button
                                 type="button"
                                 onClick={() => onOpenProject(proj)}
@@ -1121,10 +1254,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                               onSelectProfile(proj.id);
                                               void onImportConfig();
                                             }}
-                                            onDelete={() => {
-                                              setOpenProjectMenuId(null);
-                                              setPendingDelete(proj);
-                                            }}
+                                            onDelete={() => requestRemoveProjects([proj])}
                                           />
                                     </div>
                                   </div>
@@ -1454,12 +1584,53 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
               void onSaveSpecificProfile({ ...proj, engineIdOverride: engineId })
             }
             onOpenProject={(proj) => onOpenProject(proj)}
-            onRemove={(proj) => setPendingDelete(proj)}
+            onRemove={(proj) => requestRemoveProjects([proj])}
+            selectionMode={selectionMode}
+            selectedIds={selectedIds}
+            onToggleSelected={toggleSelected}
           />
         )}
       </div>
 
       {/* Bottom status bar */}
+      {selectionMode ? (
+        <div className="h-[54px] px-[var(--density-page-px)] border-t border-[var(--profile-accent)]/40 bg-[var(--profile-tint)]/40 shrink-0 flex items-center justify-between gap-[16px]">
+          <div className="flex items-center gap-[12px] min-w-0">
+            <ForgeCheckbox
+              checked={
+                configuredProfiles.length > 0 &&
+                configuredProfiles.every((p) => selectedIds.has(p.id))
+              }
+              onChange={(checked) =>
+                toggleSelected(
+                  configuredProfiles.map((p) => p.id),
+                  checked
+                )
+              }
+              label={t("Selecionar todos", "Select all")}
+            />
+            <span className="text-[12px] text-[var(--label-secondary)] truncate">
+              {t(`${selectedIds.size} selecionado(s)`, `${selectedIds.size} selected`)}
+            </span>
+          </div>
+          <div className="flex items-center gap-[8px] shrink-0">
+            <ForgeButton variant="secondary" size="sm" onClick={exitSelectionMode}>
+              {t("Cancelar", "Cancel")}
+            </ForgeButton>
+            <ForgeButton
+              variant="danger"
+              size="sm"
+              disabled={selectedIds.size === 0 || isRunning}
+              onClick={() =>
+                requestRemoveProjects(configuredProfiles.filter((p) => selectedIds.has(p.id)))
+              }
+            >
+              <Trash2 className="w-[14px] h-[14px]" />
+              {t(`Remover do Hub (${selectedIds.size})`, `Remove from Hub (${selectedIds.size})`)}
+            </ForgeButton>
+          </div>
+        </div>
+      ) : (
       <div className="h-[54px] px-[var(--density-page-px)] border-t border-[var(--divider)] bg-[var(--fill-tertiary)] shrink-0 flex items-center justify-between gap-[16px]">
         <span className="text-[12px] text-[var(--label-secondary)] truncate">
           {diskInfo && diskInfo.freeBytes > 0
@@ -1484,6 +1655,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
             : t("Console & Fila", "Console & Queue")}
         </ForgeButton>
       </div>
+      )}
 
       {/* Add Engine Modal */}
       <AddEngineModal
@@ -1501,24 +1673,48 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
       />
 
       <ForgeConfirmDialog
-        open={pendingDelete !== null}
+        open={pendingRemoval !== null}
         busy={deleting}
-        title={t("Remover projeto do Hub?", "Remove project from Hub?")}
-        message={t(
-          `O perfil de build de "${pendingDelete?.name ?? ""}" será apagado deste app. Os arquivos do projeto, o histórico de builds e as builds geradas no disco não são afetados.`,
-          `The build profile for "${pendingDelete?.name ?? ""}" will be deleted from this app. Project files, build history and generated builds on disk are not affected.`
-        )}
+        title={
+          pendingRemoval?.engine
+            ? t("Remover engine e seus projetos?", "Remove engine and its projects?")
+            : pendingRemoval && pendingRemoval.profiles.length > 1
+            ? t(
+                `Remover ${pendingRemoval.profiles.length} projetos do Hub?`,
+                `Remove ${pendingRemoval.profiles.length} projects from Hub?`
+              )
+            : t("Remover projeto do Hub?", "Remove project from Hub?")
+        }
+        message={
+          pendingRemoval
+            ? `${
+                pendingRemoval.engine
+                  ? t(
+                      `A engine ${getEngineFolderLabel(pendingRemoval.engine)} sai do Hub junto com ${pendingRemoval.profiles.length} projeto(s): ${summarizeNames(pendingRemoval.profiles)}.`,
+                      `Engine ${getEngineFolderLabel(pendingRemoval.engine)} leaves the Hub along with ${pendingRemoval.profiles.length} project(s): ${summarizeNames(pendingRemoval.profiles)}.`
+                    )
+                  : t(
+                      `Perfis de build que serão apagados deste app: ${summarizeNames(pendingRemoval.profiles)}.`,
+                      `Build profiles that will be deleted from this app: ${summarizeNames(pendingRemoval.profiles)}.`
+                    )
+              } ${t(
+                "Os arquivos dos projetos, o histórico de builds e as builds geradas no disco não são afetados.",
+                "Project files, build history and generated builds on disk are not affected."
+              )}`
+            : ""
+        }
         confirmLabel={t("Remover", "Remove")}
         cancelLabel={t("Cancelar", "Cancel")}
-        onCancel={() => setPendingDelete(null)}
-        onConfirm={() => {
-          if (!pendingDelete) return;
-          setDeleting(true);
-          void onDeleteProfile(pendingDelete).finally(() => {
-            setDeleting(false);
-            setPendingDelete(null);
-          });
-        }}
+        onCancel={() => setPendingRemoval(null)}
+        onConfirm={() => void confirmRemoval()}
+      />
+
+      <ProjectAuditModal
+        open={auditOpen}
+        profiles={configuredProfiles}
+        engines={visibleEngines}
+        onClose={() => setAuditOpen(false)}
+        onApply={applyProjectFixes}
       />
 
       {/* Add Game Modal */}
@@ -1546,7 +1742,19 @@ const UnassignedProjectsSection: React.FC<{
   onLinkEngine: (profile: BuildProfile, engineId: string) => void;
   onOpenProject: (profile: BuildProfile) => void;
   onRemove: (profile: BuildProfile) => void;
-}> = ({ profiles, engines, onLinkEngine, onOpenProject, onRemove }) => {
+  selectionMode: boolean;
+  selectedIds: ReadonlySet<string>;
+  onToggleSelected: (ids: readonly string[], selected: boolean) => void;
+}> = ({
+  profiles,
+  engines,
+  onLinkEngine,
+  onOpenProject,
+  onRemove,
+  selectionMode,
+  selectedIds,
+  onToggleSelected,
+}) => {
   const { t } = useI18n();
 
   return (
@@ -1561,11 +1769,25 @@ const UnassignedProjectsSection: React.FC<{
           </span>
           <span className="text-[12px] leading-[16px] text-[var(--label-secondary)] truncate">
             {t(
-              "Projetos de engine Source ou de uma engine oculta. Vincule uma engine para habilitar builds.",
-              "Source-engine projects or projects of a hidden engine. Link an engine to enable builds."
+              "Projetos de engine Source ou de uma versão que não está no Hub. Vincule uma engine para habilitar builds.",
+              "Source-engine projects or projects of a version that is not in the Hub. Link an engine to enable builds."
             )}
           </span>
         </div>
+        {selectionMode && (
+          <span className="ml-auto shrink-0">
+            <ForgeCheckbox
+              checked={profiles.every((p) => selectedIds.has(p.id))}
+              onChange={(checked) =>
+                onToggleSelected(
+                  profiles.map((p) => p.id),
+                  checked
+                )
+              }
+              label={t("Todos", "All")}
+            />
+          </span>
+        )}
       </div>
       <div className="p-[14px] flex flex-col gap-[8px]">
         {profiles.map((proj) => (
@@ -1573,6 +1795,12 @@ const UnassignedProjectsSection: React.FC<{
             key={proj.id}
             className="rounded-[12px] border border-[var(--divider)] bg-[var(--fill-primary)]/45 px-[14px] py-[10px] flex items-center justify-between gap-[12px] flex-wrap"
           >
+            {selectionMode && (
+              <ForgeCheckbox
+                checked={selectedIds.has(proj.id)}
+                onChange={(checked) => onToggleSelected([proj.id], checked)}
+              />
+            )}
             <button
               type="button"
               onClick={() => onOpenProject(proj)}
@@ -1668,6 +1896,8 @@ const EngineContextMenu: React.FC<{
   onMoveUp: () => void;
   onMoveDown: () => void;
   onOpenFolder: () => void;
+  projectCount: number;
+  onRemoveProjects: () => void;
   onRemoveEngine: () => void;
 }> = ({
   open,
@@ -1682,6 +1912,8 @@ const EngineContextMenu: React.FC<{
   onMoveUp,
   onMoveDown,
   onOpenFolder,
+  projectCount,
+  onRemoveProjects,
   onRemoveEngine,
 }) => {
   const { t } = useI18n();
@@ -1737,11 +1969,22 @@ const EngineContextMenu: React.FC<{
       <div className="my-[3px] border-t border-[var(--divider)]" />
       <button
         type="button"
+        disabled={projectCount === 0}
+        onClick={onRemoveProjects}
+        className="w-full px-[10px] py-[7px] rounded-[8px] flex items-center gap-[8px] text-[12.5px] leading-[16px] text-[var(--red)] hover:bg-[var(--tint-red)] cursor-pointer transition-colors text-left disabled:opacity-40 disabled:cursor-not-allowed"
+      >
+        <Trash2 className="w-[14px] h-[14px]" />
+        {t(`Remover todos os projetos (${projectCount})`, `Remove all projects (${projectCount})`)}
+      </button>
+      <button
+        type="button"
         onClick={onRemoveEngine}
         className="w-full px-[10px] py-[7px] rounded-[8px] flex items-center gap-[8px] text-[12.5px] leading-[16px] text-[var(--red)] hover:bg-[var(--tint-red)] cursor-pointer transition-colors text-left"
       >
         <Trash2 className="w-[14px] h-[14px]" />
-        {t("Remover Engine", "Remove Engine")}
+        {projectCount > 0
+          ? t("Remover engine e seus projetos", "Remove engine and its projects")
+          : t("Remover Engine", "Remove Engine")}
       </button>
     </ForgePopover>
   );

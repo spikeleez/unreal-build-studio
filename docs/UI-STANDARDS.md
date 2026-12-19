@@ -82,6 +82,16 @@ hand-styled controls; when you edit one of those blocks, move it to the primitiv
   (`resolveEngineForProfile`, `unreal::resolve_engine_for_project`). They show up in the
   Hub under "Sem engine específica" until the user links one.
 - Auto-detection pre-selects only launcher projects.
+- No project ever falls back to another install: `resolveEngineForProfile` /
+  `unreal::resolve_engine_for_project` return nothing when neither the engine link nor the
+  `.uproject` association matches, and the Hub shows the project under "Sem engine específica".
+  Association matching lives in one place per side (`engineMatchesAssociation` /
+  `unreal::engine_matches_association`, major.minor only).
+- One profile per `.uproject`: `ProfileService::save` rejects a second profile for the same file.
+- Removing projects goes through `deleteProfiles` (bulk, keeps the active profile valid).
+  Removing an engine removes the projects listed under it, after a `ForgeConfirmDialog`.
+- Project health checks (duplicates, missing files, wrong or broken engine links) are rules in
+  `src/utils/projectAudit.ts`; add a rule there instead of special-casing the Hub.
 
 ### Project page
 

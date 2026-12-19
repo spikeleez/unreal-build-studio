@@ -65,10 +65,7 @@ struct VsWhereItem {
 }
 
 fn normalize_path_key(p: &Path) -> String {
-    p.to_string_lossy()
-        .replace('/', "\\")
-        .trim_end_matches('\\')
-        .to_lowercase()
+    crate::path_keys::normalize_path_key(&p.to_string_lossy())
 }
 
 fn read_engine_entry(id: String, dir: PathBuf, source: &str) -> Option<EngineInstallation> {
@@ -837,17 +834,9 @@ fn match_engine_for_association(
     engines: &[EngineInstallation],
     association: &str,
 ) -> Option<String> {
-    let assoc = association.trim();
-    if assoc.is_empty() {
-        return None;
-    }
     engines
         .iter()
-        .find(|e| {
-            e.id.eq_ignore_ascii_case(assoc)
-                || e.version.starts_with(assoc)
-                || format!("{}.{}", e.major_version, e.minor_version) == assoc
-        })
+        .find(|e| crate::unreal::engine_matches_association(e, association))
         .map(|e| e.id.clone())
 }
 

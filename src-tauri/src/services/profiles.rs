@@ -1,4 +1,5 @@
 use crate::models::BuildProfile;
+use crate::path_keys::normalize_path_key;
 use crate::storage;
 use crate::vault;
 use std::path::PathBuf;
@@ -36,6 +37,7 @@ impl ProfileService {
     }
 
     pub(crate) fn save(&self, profile: BuildProfile) -> Result<BuildProfile, String> {
+        self.ensure_project_not_in_hub(&profile)?;
         let saved = storage::save_profile(&self.data_dir, profile)?;
         let target_ids: Vec<String> = saved
             .notification_config
@@ -77,8 +79,34 @@ impl ProfileService {
         let mut imported = storage::parse_imported_profile(raw_json)?;
         let history = storage::load_history(&self.data_dir).unwrap_or_default();
         crate::versioning::reconcile_imported_versioning(None, &mut imported, &history);
+        self.ensure_project_not_in_hub(&imported)?;
         storage::save_profile(&self.data_dir, imported)
     }
+
+    fn ensure_project_not_in_hub(&self, candidate: &BuildProfile) -> Result<(), String> {
+        let existing = storage::list_profiles(&self.data_dir)?;
+        match find_profile_for_same_project(&existing, candidate) {
+            Some(other) => Err(format!(
+                "Este projeto já está no Hub como \"{}\". Abra esse projeto em vez de adicioná-lo de novo.",
+                other.name
+            )),
+            None => Ok(()),
+        }
+    }
+}
+
+/// One profile per `.uproject`: another profile already pointing at the same file is a duplicate.
+fn find_profile_for_same_project<'a>(
+    existing: &'a [BuildProfile],
+    candidate: &BuildProfile,
+) -> Option<&'a BuildProfile> {
+    let key = normalize_path_key(&candidate.uproject_path);
+    if key.is_empty() {
+        return None;
+    }
+    existing
+        .iter()
+        .find(|p| p.id != candidate.id && normalize_path_key(&p.uproject_path) == key)
 }
 
 fn duplicated_profile(mut profile: BuildProfile, new_name: String) -> BuildProfile {
@@ -136,6 +164,23 @@ mod tests {
         assert_ne!(imported.id, original.id);
         assert!(imported.name.starts_with(&original.name));
         assert!(service.get(&imported.id).is_ok());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_rejects_a_second_profile_for_the_same_project() {
+        let (service, dir) = temp_service("same_project");
+        let mut first = service.create("Game").unwrap();
+        first.uproject_path = "D:\\Projects\\Game\\Game.uproject".to_string();
+        let first = service.save(first).unwrap();
+
+        let mut second = service.create("Game copy").unwrap();
+        second.uproject_path = "d:/projects/game/GAME.uproject".to_string();
+        assert!(service.save(second.clone()).is_err());
+
+        second.uproject_path = "D:\\Projects\\Other\\Other.uproject".to_string();
+        assert!(service.save(second).is_ok());
+        assert!(service.save(first).is_ok());
         let _ = fs::remove_dir_all(&dir);
     }
 

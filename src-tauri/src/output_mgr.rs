@@ -2,6 +2,7 @@ use crate::models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildProfile, DiskVolumeInfo, OutputConfig, OutputDateFormat,
     OutputPlatformFormat, OutputRetentionPolicy, StoredBuildFolderInfo, DEFAULT_ORGANIZATION_PATTERN,
 };
+use crate::path_keys::normalize_path_key;
 use crate::versioning::VersionParts;
 use chrono::{DateTime, Local};
 use std::collections::HashSet;
@@ -510,13 +511,6 @@ pub fn dir_size_bytes(dir: &Path) -> u64 {
         .filter(|m| m.is_file())
         .map(|m| m.len())
         .sum()
-}
-
-fn normalize_path_key(path: &str) -> String {
-    path.trim()
-        .replace('/', "\\")
-        .trim_end_matches('\\')
-        .to_lowercase()
 }
 
 struct RetainedArtifact {
