@@ -1179,11 +1179,11 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                           `Switching to "${switchingTargetBranch}"…`
                                         )
                                       : t(
-                                          "Clique para trocar de branch Git",
-                                          "Click to switch Git branch"
+                                          `${branchText} — Clique para trocar de branch Git`,
+                                          `${branchText} — Click to switch Git branch`
                                         )
                                   }
-                                  className={`h-[30px] max-w-[235px] px-[10px] rounded-[9px] border flex items-center gap-[6px] text-[12px] font-mono cursor-pointer transition-all duration-200 active:scale-[0.98] ${
+                                  className={`h-[30px] max-w-[340px] px-[10px] rounded-[9px] border flex items-center gap-[6px] text-[12px] font-mono cursor-pointer transition-all duration-200 active:scale-[0.98] ${
                                     switchingTargetBranch
                                       ? "border-[var(--profile-accent)] bg-[var(--profile-tint)] text-[var(--label-primary)]"
                                       : justSwitchedBranch

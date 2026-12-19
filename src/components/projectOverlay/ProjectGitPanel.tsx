@@ -147,7 +147,14 @@ export const ProjectGitPanel: React.FC<ProjectGitPanelProps> = ({
                 {hasGithubPat ? "PAT Global DPAPI ✓" : t("PAT opcional", "PAT optional")}
               </ForgeStatusBadge>
             </div>
-            <span className="text-[11.5px] text-[var(--label-secondary)] truncate">
+            <span
+              className="text-[11.5px] text-[var(--label-secondary)] truncate"
+              title={
+                gitStatus?.isGitRepo
+                  ? `${gitStatus.repoRoot} · Branch: ${activeBranch}`
+                  : undefined
+              }
+            >
               {gitStatus?.isGitRepo
                 ? `${t("Raiz local", "Local root")}: ${gitStatus.repoRoot} · Branch: ${activeBranch}`
                 : t(
