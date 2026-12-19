@@ -88,12 +88,14 @@ export const SourceView: React.FC<{
   defaultWorktreeRoot: string;
   fetchingGit: boolean;
   pullingBranch: string | null;
+  syncingSubmodules: boolean;
   isRunning: boolean;
   onChangeProfile: (p: BuildProfile) => void;
   onBrowseUproject: () => void;
   onRefreshGit: () => void;
   onFetchRemote: () => void;
   onPullBranch: (branch: string) => void;
+  onSyncSubmodules: () => void;
   onSyncNow: () => void;
   onSelectBranchOrMode: (
     mode: "default_branch" | "branch" | "commit",
@@ -111,12 +113,14 @@ export const SourceView: React.FC<{
   defaultWorktreeRoot,
   fetchingGit,
   pullingBranch,
+  syncingSubmodules,
   isRunning,
   onChangeProfile,
   onBrowseUproject,
   onRefreshGit,
   onFetchRemote,
   onPullBranch,
+  onSyncSubmodules,
   onSyncNow,
   onSelectBranchOrMode,
   onPickWorktreeDir,
@@ -430,8 +434,20 @@ export const SourceView: React.FC<{
                     : t(`Pull de "${branchValue}"`, `Pull "${branchValue}"`)}
                 </ForgeButton>
               )}
+              {gitStatus?.isGitRepo && gitStatus.hasSubmodules && (
+                <ForgeButton
+                  disabled={
+                    isRunning || isPullingSelected || fetchingGit || syncingSubmodules
+                  }
+                  onClick={onSyncSubmodules}
+                >
+                  {syncingSubmodules
+                    ? t("Atualizando submódulos…", "Updating submodules…")
+                    : t("Atualizar submódulos", "Update submodules")}
+                </ForgeButton>
+              )}
               <ForgeButton
-                disabled={isRunning || isPullingSelected || !gitStatus?.isGitRepo}
+                disabled={isRunning || isPullingSelected || syncingSubmodules || !gitStatus?.isGitRepo}
                 onClick={onSyncNow}
               >
                 {t("Sincronizar agora", "Sync now")}

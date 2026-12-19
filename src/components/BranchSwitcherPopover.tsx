@@ -273,11 +273,11 @@ export const BranchSwitcherPopover: React.FC<BranchSwitcherPopoverProps> = ({
                   </div>
                   {isSwitchingThis ? (
                     <span className="block text-[10.5px] font-medium text-[var(--profile-ink)] truncate mt-[1px]">
-                      {t("Trocando para esta branch…", "Switching to this branch…")}
+                      {t("Trocando branch e submódulos…", "Switching branch & submodules…")}
                     </span>
                   ) : isPullingThis ? (
                     <span className="block text-[10.5px] font-medium text-[var(--profile-ink)] truncate mt-[1px]">
-                      {t("Atualizando somente esta branch…", "Pulling only this branch…")}
+                      {t("Atualizando branch e submódulos…", "Pulling branch & submodules…")}
                     </span>
                   ) : isConfirmedThis ? (
                     <span className="block text-[10.5px] font-medium text-[var(--green)] truncate mt-[1px]">
@@ -370,11 +370,11 @@ export const BranchSwitcherPopover: React.FC<BranchSwitcherPopoverProps> = ({
 
         {switchingTo ? (
           <span className="text-[11px] font-mono text-[var(--profile-ink)] truncate max-w-[165px]">
-            {t("Aplicando checkout…", "Checking out…")}
+            {t("Checkout + submódulos…", "Checkout + submodules…")}
           </span>
         ) : pullingName ? (
           <span className="text-[11px] font-mono text-[var(--profile-ink)] truncate max-w-[165px]">
-            {t("Puxando branch…", "Pulling branch…")}
+            {t("Pull + submódulos…", "Pull + submodules…")}
           </span>
         ) : onOpenGitBash ? (
           <button

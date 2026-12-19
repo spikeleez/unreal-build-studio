@@ -1,14 +1,14 @@
 use crate::models::{
     GitBranchInfo, GitBranchPullResult, GitBranchesSnapshot, GitCommitInfo, GitDirtyPolicy,
-    GitHubPrInfo, GitHubRepoSummary, GitProfileConfig, GitRepoStatus, GitSyncMode, GitTargetMode,
-    GitWorktreeInfo,
+    GitHubPrInfo, GitHubRepoSummary, GitProfileConfig, GitRepoStatus, GitSubmoduleSyncResult,
+    GitSyncMode, GitTargetMode, GitWorktreeInfo,
 };
 use crate::http_client::build_http_client;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
@@ -156,19 +156,50 @@ pub fn base64_encode(bytes: &[u8]) -> String {
     out
 }
 
-fn git_cmd_with_pat(repo_dir: &Path, pat: Option<&str>, remote_url: Option<&str>) -> Command {
-    let mut cmd = git_cmd(repo_dir);
-    cmd.env("GIT_TERMINAL_PROMPT", "0");
-    if let (Some(token), Some(url)) = (pat, remote_url) {
+fn apply_github_pat_config(cmd: &mut Command, pat: Option<&str>, rewrite_ssh_to_https: bool) {
+    if let Some(token) = pat {
         let trimmed = token.trim();
-        if !trimmed.is_empty() && url.to_lowercase().contains("github.com") && url.starts_with("http")
-        {
+        if !trimmed.is_empty() {
             let creds = format!("x-access-token:{trimmed}");
             let b64 = base64_encode(creds.as_bytes());
             cmd.arg("-c")
-                .arg(format!("http.extraHeader=Authorization: Basic {b64}"));
+                .arg(format!("http.https://github.com/.extraHeader=Authorization: Basic {b64}"));
+            if rewrite_ssh_to_https {
+                cmd.arg("-c")
+                    .arg("url.https://github.com/.insteadOf=git@github.com:")
+                    .arg("-c")
+                    .arg("url.https://github.com/.insteadOf=ssh://git@github.com/");
+            }
         }
     }
+}
+
+fn git_cmd_with_pat(repo_dir: &Path, pat: Option<&str>, remote_url: Option<&str>) -> Command {
+    let mut cmd = git_cmd(repo_dir);
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    if let Some(url) = remote_url {
+        if url.to_lowercase().contains("github.com") && url.starts_with("http") {
+            apply_github_pat_config(&mut cmd, pat, false);
+        }
+    }
+    cmd
+}
+
+fn git_cmd_for_submodules(
+    repo_dir: &Path,
+    pat: Option<&str>,
+    rewrite_ssh_to_https: bool,
+) -> Command {
+    let mut cmd = git_cmd(repo_dir);
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    cmd.env("LC_ALL", "C");
+    apply_github_pat_config(&mut cmd, pat, rewrite_ssh_to_https);
+    cmd
+}
+
+fn git_cmd_no_submodule_recurse(repo_dir: &Path) -> Command {
+    let mut cmd = git_cmd(repo_dir);
+    cmd.args(["-c", "submodule.recurse=false"]);
     cmd
 }
 
@@ -486,6 +517,8 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
                 branches: Vec::new(),
                 tags: Vec::new(),
                 worktrees: Vec::new(),
+                has_submodules: false,
+                submodule_warning: None,
             });
         }
     };
@@ -757,6 +790,8 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
         });
     }
 
+    let has_submodules = repo_root.join(".gitmodules").is_file();
+
     Ok(GitRepoStatus {
         is_git_repo: true,
         repo_root: repo_root.to_string_lossy().to_string(),
@@ -774,6 +809,8 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
         branches,
         tags,
         worktrees,
+        has_submodules,
+        submodule_warning: None,
     })
 }
 
@@ -925,7 +962,7 @@ pub fn fetch_remote(repo_dir: &Path, pat: Option<&str>) -> Result<String, String
     let remote_url = run_git_readonly_capture(repo_dir, &["remote", "get-url", &remote]).ok();
     let out = git_cmd_with_pat(repo_dir, pat, remote_url.as_deref())
         .env("GIT_TERMINAL_PROMPT", "0")
-        .args(["fetch", "--all", "--prune", "--tags"])
+        .args(["fetch", "--all", "--prune", "--tags", "--no-recurse-submodules"])
         .output()
         .map_err(|e| format!("Falha ao executar git fetch: {e}"))?;
 
@@ -1176,7 +1213,10 @@ where
 {
     if config.target_mode == GitTargetMode::Commit {
         log("info", &format!("Fazendo checkout do commit {target_ref}..."));
-        run_git_capture(repo_root, &["checkout", "--detach", target_ref])?;
+        run_git_cmd_capture(
+            git_cmd_no_submodule_recurse(repo_root),
+            &["checkout", "--detach", target_ref],
+        )?;
     } else {
         let local_branch = target_ref
             .strip_prefix(remote_prefix)
@@ -1190,7 +1230,10 @@ where
 
         if has_local {
             log("info", &format!("Trocando para branch '{local_branch}'..."));
-            run_git_capture(repo_root, &["checkout", local_branch])?;
+            run_git_cmd_capture(
+                git_cmd_no_submodule_recurse(repo_root),
+                &["checkout", local_branch],
+            )?;
             if config.auto_pull && has_remote {
                 log(
                     "info",
@@ -1198,7 +1241,14 @@ where
                 );
                 let out = git_cmd_with_pat(repo_root, pat, remote_url)
                     .env("GIT_TERMINAL_PROMPT", "0")
-                    .args(["pull", "--ff-only", primary_remote, local_branch])
+                    .args([
+                        "-c",
+                        "submodule.recurse=false",
+                        "pull",
+                        "--ff-only",
+                        primary_remote,
+                        local_branch,
+                    ])
                     .output()
                     .map_err(|e| format!("Falha no git pull: {e}"))?;
                 if !out.status.success() {
@@ -1230,8 +1280,8 @@ where
                     "Criando branch local '{local_branch}' a partir de {primary_remote}/{local_branch}..."
                 ),
             );
-            run_git_capture(
-                repo_root,
+            run_git_cmd_capture(
+                git_cmd_no_submodule_recurse(repo_root),
                 &[
                     "checkout",
                     "-b",
@@ -1313,13 +1363,21 @@ where
     }
 }
 
-fn rollback_direct_checkout<F>(repo_root: &Path, previous_branch: Option<&str>, log: &mut F)
-where
+fn rollback_direct_checkout<F>(
+    repo_root: &Path,
+    previous_branch: Option<&str>,
+    pat: Option<&str>,
+    log: &mut F,
+) where
     F: FnMut(&str, &str),
 {
     if let Some(prev) = previous_branch {
-        if let Err(e) = run_git_capture(repo_root, &["checkout", prev]) {
+        if let Err(e) =
+            run_git_cmd_capture(git_cmd_no_submodule_recurse(repo_root), &["checkout", prev])
+        {
             log("warn", &format!("Não foi possível voltar para a branch '{prev}': {e}"));
+        } else if let Err(e) = sync_and_update_submodules(repo_root, pat, log) {
+            log("warn", &format!("Aviso realinhando submódulos ao voltar para '{prev}': {e}"));
         }
     }
     pop_auto_stash(repo_root, log);
@@ -1444,7 +1502,7 @@ where
                 &mut log,
             ) {
                 if did_stash {
-                    rollback_direct_checkout(&repo_root, previous_branch.as_deref(), &mut log);
+                    rollback_direct_checkout(&repo_root, previous_branch.as_deref(), pat, &mut log);
                 }
                 return Err(err);
             }
@@ -1525,8 +1583,11 @@ where
                     ),
                 );
                 run_git_capture(&wt_dir, &["reset", "--hard"])?;
-                run_git_capture(&wt_dir, &["clean", "-fd"])?;
-                run_git_capture(&wt_dir, &["checkout", "--detach", &target_sha])?;
+                run_git_capture(&wt_dir, &["clean", "-ffd"])?;
+                run_git_cmd_capture(
+                    git_cmd_no_submodule_recurse(&wt_dir),
+                    &["checkout", "--detach", &target_sha],
+                )?;
             } else {
                 if let Some(parent) = wt_dir.parent() {
                     fs::create_dir_all(parent)
@@ -1590,6 +1651,635 @@ where
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SubmoduleEntry {
+    name: String,
+    path: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SubmoduleStatusKind {
+    Clean,
+    Uninitialized,
+    OutOfSync,
+    Conflicted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SubmoduleStatusEntry {
+    kind: SubmoduleStatusKind,
+    sha: String,
+    path: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SubmoduleSyncOutcome {
+    pub has_submodules: bool,
+    pub total_submodules: usize,
+    pub updated_count: usize,
+    pub repaired_paths: Vec<String>,
+    pub used_https_fallback: bool,
+}
+
+fn parse_gitmodules_paths(null_delimited: &str) -> Vec<SubmoduleEntry> {
+    let mut entries = Vec::new();
+    for record in null_delimited.split('\0') {
+        if record.is_empty() {
+            continue;
+        }
+        let Some((key, value)) = record.split_once('\n') else {
+            continue;
+        };
+        let Some(name) = key
+            .strip_prefix("submodule.")
+            .and_then(|rest| rest.strip_suffix(".path"))
+        else {
+            continue;
+        };
+        let path = value.trim().replace('\\', "/");
+        if !name.is_empty() && !path.is_empty() {
+            entries.push(SubmoduleEntry {
+                name: name.to_string(),
+                path,
+            });
+        }
+    }
+    entries
+}
+
+fn parse_gitlink_shas(ls_files_stage: &str) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    for line in ls_files_stage.lines() {
+        let Some((meta, raw_path)) = line.split_once('\t') else {
+            continue;
+        };
+        let mut parts = meta.split_whitespace();
+        let Some(mode) = parts.next() else {
+            continue;
+        };
+        if mode != "160000" {
+            continue;
+        }
+        let Some(sha) = parts.next() else {
+            continue;
+        };
+        let stage = parts.next().unwrap_or("0");
+        let path = raw_path.trim().trim_matches('"').replace('\\', "/");
+        if path.is_empty() || sha.is_empty() {
+            continue;
+        }
+        if stage == "0" || !map.contains_key(&path) {
+            map.insert(path, sha.to_string());
+        }
+    }
+    map
+}
+
+fn parse_submodule_status(stdout: &str) -> Vec<SubmoduleStatusEntry> {
+    let mut entries = Vec::new();
+    for line in stdout.lines() {
+        let mut chars = line.chars();
+        let Some(prefix) = chars.next() else {
+            continue;
+        };
+        let kind = match prefix {
+            ' ' => SubmoduleStatusKind::Clean,
+            '-' => SubmoduleStatusKind::Uninitialized,
+            '+' => SubmoduleStatusKind::OutOfSync,
+            'U' => SubmoduleStatusKind::Conflicted,
+            _ => continue,
+        };
+        let rest = chars.as_str().trim_start();
+        let mut parts = rest.split_whitespace();
+        let Some(sha) = parts.next() else {
+            continue;
+        };
+        let Some(path) = parts.next() else {
+            continue;
+        };
+        entries.push(SubmoduleStatusEntry {
+            kind,
+            sha: sha.to_string(),
+            path: path.replace('\\', "/"),
+        });
+    }
+    entries
+}
+
+fn count_checked_out_submodules(output: &str) -> usize {
+    output
+        .lines()
+        .filter(|line| {
+            let trimmed = line.trim();
+            trimmed.starts_with("Submodule path ") || trimmed.starts_with("Cloning into ")
+        })
+        .count()
+}
+
+fn is_ssh_auth_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("permission denied (publickey)")
+        || lower.contains("host key verification failed")
+        || lower.contains("could not read from remote repository")
+        || lower.contains("ssh: connect to host")
+        || lower.contains("ssh: could not resolve hostname")
+        || lower.contains("publickey")
+}
+
+fn resolve_safe_relative_subpath(base: &Path, rel: &str) -> Option<PathBuf> {
+    let trimmed = rel.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let rel_path = Path::new(trimmed);
+    let mut out = base.to_path_buf();
+    let mut has_normal = false;
+    for comp in rel_path.components() {
+        match comp {
+            Component::Normal(part) => {
+                out.push(part);
+                has_normal = true;
+            }
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => return None,
+        }
+    }
+    has_normal.then_some(out)
+}
+
+fn resolve_git_dir(repo_dir: &Path) -> Option<PathBuf> {
+    let raw = run_git_readonly_capture(repo_dir, &["rev-parse", "--git-dir"]).ok()?;
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(repo_dir.join(trimmed.replace('/', "\\")))
+}
+
+fn run_git_cmd_capture_timeout(
+    mut cmd: Command,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<String, String> {
+    cmd.args(args);
+    let out = run_command_with_timeout(cmd, timeout)?;
+    if !out.status.success() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return Err(if err.is_empty() { stdout } else { err });
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn list_configured_submodules(repo_dir: &Path) -> Vec<SubmoduleEntry> {
+    let gitmodules = repo_dir.join(".gitmodules");
+    if !gitmodules.is_file() {
+        return Vec::new();
+    }
+    let raw = run_git_readonly_capture(
+        repo_dir,
+        &[
+            "config",
+            "--file",
+            ".gitmodules",
+            "--null",
+            "--get-regexp",
+            r"^submodule\..*\.path$",
+        ],
+    )
+    .unwrap_or_default();
+    parse_gitmodules_paths(&raw)
+}
+
+fn list_tracked_gitlinks(repo_dir: &Path) -> HashMap<String, String> {
+    let raw = run_git_readonly_capture(repo_dir, &["ls-files", "--stage"]).unwrap_or_default();
+    parse_gitlink_shas(&raw)
+}
+
+fn check_submodule_status_problems(repo_dir: &Path) -> Result<Vec<SubmoduleStatusEntry>, String> {
+    let raw = run_git_readonly_capture_c_locale(repo_dir, &["submodule", "status", "--recursive"])?;
+    Ok(parse_submodule_status(&raw)
+        .into_iter()
+        .filter(|e| e.kind != SubmoduleStatusKind::Clean)
+        .collect())
+}
+
+fn abort_in_progress_git_ops(sub_dir: &Path, sub_git_dir: &Path) -> bool {
+    let mut aborted = false;
+    if sub_git_dir.join("MERGE_HEAD").exists() {
+        let _ = run_git_capture(sub_dir, &["merge", "--abort"]);
+        aborted = true;
+    }
+    if sub_git_dir.join("rebase-merge").exists() || sub_git_dir.join("rebase-apply").exists() {
+        let _ = run_git_capture(sub_dir, &["rebase", "--abort"]);
+        aborted = true;
+    }
+    if sub_git_dir.join("CHERRY_PICK_HEAD").exists() {
+        let _ = run_git_capture(sub_dir, &["cherry-pick", "--abort"]);
+        aborted = true;
+    }
+    if sub_git_dir.join("REVERT_HEAD").exists() {
+        let _ = run_git_capture(sub_dir, &["revert", "--abort"]);
+        aborted = true;
+    }
+    aborted
+}
+
+fn push_unique_path(list: &mut Vec<String>, path: &str) {
+    if !list.iter().any(|p| p == path) {
+        list.push(path.to_string());
+    }
+}
+
+fn repair_submodules_in_repo<F>(
+    repo_dir: &Path,
+    pat: Option<&str>,
+    use_https_fallback: &mut bool,
+    repaired_paths: &mut Vec<String>,
+    depth: u8,
+    log: &mut F,
+) where
+    F: FnMut(&str, &str),
+{
+    if depth > 4 {
+        return;
+    }
+    let configured = list_configured_submodules(repo_dir);
+    let gitlinks = list_tracked_gitlinks(repo_dir);
+    if configured.is_empty() || gitlinks.is_empty() {
+        return;
+    }
+    let has_pat = pat.map(|p| !p.trim().is_empty()).unwrap_or(false);
+    let repo_git_dir = resolve_git_dir(repo_dir);
+
+    for entry in &configured {
+        let Some(expected_sha) = gitlinks.get(&entry.path) else {
+            continue;
+        };
+        let Some(sub_dir) = resolve_safe_relative_subpath(repo_dir, &entry.path) else {
+            continue;
+        };
+
+        // 1. Non-empty directory without a .git marker blocks `git submodule update --init`.
+        if sub_dir.exists() && !sub_dir.join(".git").exists() {
+            let _ = run_git_capture(repo_dir, &["submodule", "deinit", "-f", "--", &entry.path]);
+            if fs::remove_dir_all(&sub_dir).is_ok() {
+                push_unique_path(repaired_paths, &entry.path);
+                log(
+                    "warn",
+                    &format!(
+                        "Submódulo '{}': diretório residual sem .git limpo para reinicialização.",
+                        entry.path
+                    ),
+                );
+            }
+            continue;
+        }
+
+        // 2. Broken .git pointer or corrupted .git/modules cache.
+        if sub_dir.join(".git").exists() && resolve_git_dir(&sub_dir).is_none() {
+            let _ = run_git_capture(repo_dir, &["submodule", "deinit", "-f", "--", &entry.path]);
+            let _ = fs::remove_dir_all(&sub_dir);
+            if let Some(ref git_dir) = repo_git_dir {
+                let modules_root = git_dir.join("modules");
+                for candidate in [&entry.name, &entry.path] {
+                    if let Some(mod_dir) = resolve_safe_relative_subpath(&modules_root, candidate) {
+                        if mod_dir.exists() && resolve_git_dir(&mod_dir).is_none() {
+                            let _ = fs::remove_dir_all(&mod_dir);
+                        }
+                    }
+                }
+            }
+            push_unique_path(repaired_paths, &entry.path);
+            log(
+                "warn",
+                &format!(
+                    "Submódulo '{}': metadados Git corrompidos removidos para reinicialização limpa.",
+                    entry.path
+                ),
+            );
+            continue;
+        }
+
+        // 3. Initialized submodule: resolve conflicts, missing commits, and dirty state.
+        if let Some(sub_git_dir) = resolve_git_dir(&sub_dir) {
+            if abort_in_progress_git_ops(&sub_dir, &sub_git_dir) {
+                push_unique_path(repaired_paths, &entry.path);
+                log(
+                    "warn",
+                    &format!(
+                        "Submódulo '{}': merge/rebase pendente abortado.",
+                        entry.path
+                    ),
+                );
+            }
+
+            let commit_spec = format!("{expected_sha}^{{commit}}");
+            let has_commit =
+                run_git_readonly_capture(&sub_dir, &["cat-file", "-e", &commit_spec]).is_ok();
+            if !has_commit {
+                let _ = run_git_cmd_capture_timeout(
+                    git_cmd_for_submodules(repo_dir, pat, *use_https_fallback),
+                    &["submodule", "sync", "--", &entry.path],
+                    Duration::from_secs(60),
+                );
+                let fetch_res = run_git_cmd_capture_timeout(
+                    git_cmd_for_submodules(&sub_dir, pat, *use_https_fallback),
+                    &["fetch", "--all", "--tags", "--prune"],
+                    Duration::from_secs(180),
+                );
+                if let Err(ref err) = fetch_res {
+                    if has_pat && !*use_https_fallback && is_ssh_auth_error(err) {
+                        *use_https_fallback = true;
+                        log(
+                            "info",
+                            &format!(
+                                "Submódulo '{}': autenticação SSH falhou; tentando via HTTPS com GitHub PAT...",
+                                entry.path
+                            ),
+                        );
+                        let _ = run_git_cmd_capture_timeout(
+                            git_cmd_for_submodules(&sub_dir, pat, true),
+                            &["fetch", "--all", "--tags", "--prune"],
+                            Duration::from_secs(180),
+                        );
+                    }
+                }
+                if run_git_readonly_capture(&sub_dir, &["cat-file", "-e", &commit_spec]).is_err() {
+                    let sub_remote =
+                        get_primary_remote(&sub_dir).unwrap_or_else(|| "origin".to_string());
+                    let _ = run_git_cmd_capture_timeout(
+                        git_cmd_for_submodules(&sub_dir, pat, *use_https_fallback),
+                        &["fetch", &sub_remote, expected_sha],
+                        Duration::from_secs(180),
+                    );
+                }
+                if run_git_readonly_capture(&sub_dir, &["cat-file", "-e", &commit_spec]).is_ok() {
+                    push_unique_path(repaired_paths, &entry.path);
+                    log(
+                        "info",
+                        &format!(
+                            "Submódulo '{}': commit esperado {} obtido do remoto.",
+                            entry.path,
+                            expected_sha.chars().take(8).collect::<String>()
+                        ),
+                    );
+                }
+            }
+
+            let current_head = run_git_readonly_capture(&sub_dir, &["rev-parse", "HEAD"])
+                .ok()
+                .map(|s| s.trim().to_string())
+                .unwrap_or_default();
+            let sub_dirty = run_git_readonly_capture(
+                &sub_dir,
+                &["status", "--porcelain", IGNORE_SUBMODULES_ARG],
+            )
+            .map(|s| !s.trim().is_empty())
+            .unwrap_or(false);
+
+            if current_head != *expected_sha || sub_dirty {
+                let _ = run_git_capture(&sub_dir, &["reset", "--hard"]);
+                let _ = run_git_capture(&sub_dir, &["clean", "-fd"]);
+                push_unique_path(repaired_paths, &entry.path);
+                log(
+                    "warn",
+                    &format!(
+                        "Submódulo '{}': estado local limpo para alinhar ao commit esperado.",
+                        entry.path
+                    ),
+                );
+            }
+
+            if sub_dir.join(".gitmodules").is_file() {
+                repair_submodules_in_repo(
+                    &sub_dir,
+                    pat,
+                    use_https_fallback,
+                    repaired_paths,
+                    depth + 1,
+                    log,
+                );
+            }
+        }
+    }
+}
+
+fn format_submodule_error(err: &str, has_pat: bool) -> String {
+    if err.contains("index.lock") && err.contains("File exists") {
+        return format!(
+            "{err}. Dica: existe um arquivo 'index.lock' em um dos submódulos (outro cliente Git/IDE aberto ou trava órfã)."
+        );
+    }
+    if is_ssh_auth_error(err) && !has_pat {
+        return format!(
+            "{err}. Dica: algum submódulo usa URL SSH (git@github.com:...). Configure sua chave SSH ou adicione um GitHub PAT nas Configurações para fallback automático via HTTPS."
+        );
+    }
+    err.to_string()
+}
+
+/// Synchronizes and updates all Git submodules recursively, automatically diagnosing and
+/// resolving common submodule problems (out-of-sync URLs, dirty/conflicted submodule trees,
+/// leftover non-git directories, corrupted `.git/modules` pointers, unfetched commits, and
+/// SSH-to-HTTPS fallback when a GitHub PAT is available).
+pub fn sync_and_update_submodules<F>(
+    repo_dir: &Path,
+    pat: Option<&str>,
+    log: &mut F,
+) -> Result<SubmoduleSyncOutcome, String>
+where
+    F: FnMut(&str, &str),
+{
+    if !repo_dir.join(".gitmodules").is_file() {
+        return Ok(SubmoduleSyncOutcome::default());
+    }
+    let gitlinks = list_tracked_gitlinks(repo_dir);
+    let total_submodules = gitlinks.len();
+    if total_submodules == 0 {
+        return Ok(SubmoduleSyncOutcome {
+            has_submodules: true,
+            total_submodules: 0,
+            ..Default::default()
+        });
+    }
+
+    let has_pat = pat.map(|p| !p.trim().is_empty()).unwrap_or(false);
+    let mut use_https_fallback = false;
+    let mut repaired_paths = Vec::new();
+    let mut updated_count = 0usize;
+
+    // 1. Align submodule URLs from .gitmodules before fetching/updating.
+    let _ = run_git_cmd_capture_timeout(
+        git_cmd_for_submodules(repo_dir, pat, false),
+        &["submodule", "sync", "--recursive"],
+        Duration::from_secs(60),
+    );
+
+    // 2. Clean fast-path update.
+    let first_attempt = run_git_cmd_capture_timeout(
+        git_cmd_for_submodules(repo_dir, pat, false),
+        &["submodule", "update", "--init", "--recursive"],
+        Duration::from_secs(300),
+    );
+
+    let first_problems = check_submodule_status_problems(repo_dir);
+    if let Ok(ref stdout) = first_attempt {
+        updated_count += count_checked_out_submodules(stdout);
+        if matches!(first_problems, Ok(ref list) if list.is_empty()) {
+            return Ok(SubmoduleSyncOutcome {
+                has_submodules: true,
+                total_submodules,
+                updated_count,
+                repaired_paths,
+                used_https_fallback: false,
+            });
+        }
+    }
+
+    // 3. Recovery path: SSH fallback and/or per-submodule repair.
+    if let Err(ref err) = first_attempt {
+        log(
+            "warn",
+            &format!("Problema ao atualizar submódulos; tentando resolver automaticamente: {err}"),
+        );
+        if has_pat && is_ssh_auth_error(err) {
+            use_https_fallback = true;
+            log(
+                "info",
+                "Autenticação SSH falhou em submódulo; tentando via HTTPS com o GitHub PAT configurado...",
+            );
+            let _ = run_git_cmd_capture_timeout(
+                git_cmd_for_submodules(repo_dir, pat, true),
+                &["submodule", "sync", "--recursive"],
+                Duration::from_secs(60),
+            );
+            if let Ok(stdout) = run_git_cmd_capture_timeout(
+                git_cmd_for_submodules(repo_dir, pat, true),
+                &["submodule", "update", "--init", "--recursive"],
+                Duration::from_secs(300),
+            ) {
+                updated_count += count_checked_out_submodules(&stdout);
+                if matches!(check_submodule_status_problems(repo_dir), Ok(ref list) if list.is_empty())
+                {
+                    return Ok(SubmoduleSyncOutcome {
+                        has_submodules: true,
+                        total_submodules,
+                        updated_count,
+                        repaired_paths,
+                        used_https_fallback: true,
+                    });
+                }
+            }
+        }
+    } else if let Ok(ref problems) = first_problems {
+        if !problems.is_empty() {
+            log(
+                "warn",
+                &format!(
+                    "{} submódulo(s) ainda desalinhado(s) após update padrão; iniciando reparo automático...",
+                    problems.len()
+                ),
+            );
+        }
+    }
+
+    repair_submodules_in_repo(
+        repo_dir,
+        pat,
+        &mut use_https_fallback,
+        &mut repaired_paths,
+        0,
+        log,
+    );
+
+    let _ = run_git_cmd_capture_timeout(
+        git_cmd_for_submodules(repo_dir, pat, use_https_fallback),
+        &["submodule", "sync", "--recursive"],
+        Duration::from_secs(60),
+    );
+
+    let mut forced_attempt = run_git_cmd_capture_timeout(
+        git_cmd_for_submodules(repo_dir, pat, use_https_fallback),
+        &["submodule", "update", "--init", "--recursive", "--force"],
+        Duration::from_secs(300),
+    );
+
+    if let Err(ref err) = forced_attempt {
+        if has_pat && !use_https_fallback && is_ssh_auth_error(err) {
+            use_https_fallback = true;
+            log(
+                "info",
+                "Autenticação SSH falhou no reparo; tentando via HTTPS com GitHub PAT...",
+            );
+            let _ = run_git_cmd_capture_timeout(
+                git_cmd_for_submodules(repo_dir, pat, true),
+                &["submodule", "sync", "--recursive"],
+                Duration::from_secs(60),
+            );
+            forced_attempt = run_git_cmd_capture_timeout(
+                git_cmd_for_submodules(repo_dir, pat, true),
+                &["submodule", "update", "--init", "--recursive", "--force"],
+                Duration::from_secs(300),
+            );
+        }
+    }
+
+    match forced_attempt {
+        Ok(stdout) => {
+            updated_count += count_checked_out_submodules(&stdout);
+        }
+        Err(err) => {
+            return Err(format_submodule_error(&err, has_pat));
+        }
+    }
+
+    // Override `update = none` or inactive submodules if any tracked gitlink remained uninitialized.
+    if let Ok(remaining) = check_submodule_status_problems(repo_dir) {
+        if !remaining.is_empty() {
+            for item in &remaining {
+                let _ = run_git_cmd_capture_timeout(
+                    git_cmd_for_submodules(repo_dir, pat, use_https_fallback),
+                    &["submodule", "init", "--", &item.path],
+                    Duration::from_secs(60),
+                );
+                let _ = run_git_cmd_capture_timeout(
+                    git_cmd_for_submodules(repo_dir, pat, use_https_fallback),
+                    &[
+                        "submodule",
+                        "update",
+                        "--init",
+                        "--checkout",
+                        "--force",
+                        "--",
+                        &item.path,
+                    ],
+                    Duration::from_secs(180),
+                );
+                push_unique_path(&mut repaired_paths, &item.path);
+            }
+        }
+    }
+
+    match check_submodule_status_problems(repo_dir) {
+        Ok(remaining) if remaining.is_empty() => Ok(SubmoduleSyncOutcome {
+            has_submodules: true,
+            total_submodules,
+            updated_count,
+            repaired_paths,
+            used_https_fallback: use_https_fallback,
+        }),
+        Ok(remaining) => {
+            let paths: Vec<&str> = remaining.iter().map(|r| r.path.as_str()).collect();
+            Err(format!(
+                "Submódulo(s) ainda desalinhado(s) após tentativa de reparo: {}",
+                paths.join(", ")
+            ))
+        }
+        Err(err) => Err(format_submodule_error(&err, has_pat)),
+    }
+}
+
 pub fn run_post_sync_steps<F>(
     checkout_dir: &Path,
     config: &GitProfileConfig,
@@ -1609,18 +2299,27 @@ where
 
     if has_submodules {
         log("info", "Atualizando submódulos (git submodule update --init --recursive)...");
-        let updated = run_git_cmd_capture(
-            git_cmd_with_pat(&repo_dir, pat, remote_url.as_deref()),
-            &["submodule", "sync", "--recursive"],
-        )
-        .and_then(|_| {
-            run_git_cmd_capture(
-                git_cmd_with_pat(&repo_dir, pat, remote_url.as_deref()),
-                &["submodule", "update", "--init", "--recursive"],
-            )
-        });
-        match updated {
-            Ok(_) => log("success", "Submódulos atualizados."),
+        match sync_and_update_submodules(&repo_dir, pat, &mut log) {
+            Ok(outcome) if !outcome.repaired_paths.is_empty() => log(
+                "success",
+                &format!(
+                    "Submódulos atualizados ({} total · {} problema(s) resolvido(s): {}).",
+                    outcome.total_submodules,
+                    outcome.repaired_paths.len(),
+                    outcome.repaired_paths.join(", ")
+                ),
+            ),
+            Ok(outcome) if outcome.used_https_fallback => log(
+                "success",
+                &format!(
+                    "Submódulos atualizados via HTTPS/PAT ({} total).",
+                    outcome.total_submodules
+                ),
+            ),
+            Ok(outcome) => log(
+                "success",
+                &format!("Submódulos atualizados ({} total).", outcome.total_submodules),
+            ),
             Err(e) => log(
                 "warn",
                 &format!("Falha atualizando submódulos, a build segue com o conteúdo atual deles: {e}"),
@@ -1695,14 +2394,23 @@ impl SyncedWorkspace {
     }
 }
 
-pub fn restore_after_build<F>(ws: &SyncedWorkspace, mut log: F)
+pub fn restore_after_build<F>(ws: &SyncedWorkspace, pat: Option<&str>, mut log: F)
 where
     F: FnMut(&str, &str),
 {
     if let Some(prev) = &ws.previous_branch {
         log("info", &format!("Restaurando branch anterior '{prev}'..."));
-        if let Err(e) = run_git_capture(&ws.repo_root, &["checkout", prev]) {
+        if let Err(e) =
+            run_git_cmd_capture(git_cmd_no_submodule_recurse(&ws.repo_root), &["checkout", prev])
+        {
             log("warn", &format!("Não foi possível restaurar branch '{prev}': {e}"));
+        } else if ws.repo_root.join(".gitmodules").is_file() {
+            if let Err(e) = sync_and_update_submodules(&ws.repo_root, pat, &mut log) {
+                log(
+                    "warn",
+                    &format!("Aviso realinhando submódulos da branch '{prev}': {e}"),
+                );
+            }
         }
     }
     if ws.did_stash {
@@ -1710,7 +2418,11 @@ where
     }
 }
 
-pub fn checkout_branch(project_or_repo_dir: &Path, branch: &str) -> Result<GitRepoStatus, String> {
+pub fn checkout_branch(
+    project_or_repo_dir: &Path,
+    branch: &str,
+    pat: Option<&str>,
+) -> Result<GitRepoStatus, String> {
     let trimmed = branch.trim();
     if trimmed.is_empty() || trimmed.starts_with('-') {
         return Err("Nome de branch inválido.".to_string());
@@ -1719,25 +2431,52 @@ pub fn checkout_branch(project_or_repo_dir: &Path, branch: &str) -> Result<GitRe
         .ok_or_else(|| "Nenhum repositório Git encontrado neste projeto.".to_string())?;
 
     if ref_exists(&repo_dir, &format!("refs/heads/{trimmed}")) {
-        run_git_capture(&repo_dir, &["checkout", trimmed])
+        run_git_cmd_capture(git_cmd_no_submodule_recurse(&repo_dir), &["checkout", trimmed])
             .map_err(|e| format!("Falha ao trocar para branch '{trimmed}': {e}"))?;
     } else if let Some((_, local_name)) = trimmed.split_once('/') {
         if ref_exists(&repo_dir, &format!("refs/heads/{local_name}")) {
-            run_git_capture(&repo_dir, &["checkout", local_name])
-                .map_err(|e| format!("Falha ao trocar para branch '{local_name}': {e}"))?;
+            run_git_cmd_capture(
+                git_cmd_no_submodule_recurse(&repo_dir),
+                &["checkout", local_name],
+            )
+            .map_err(|e| format!("Falha ao trocar para branch '{local_name}': {e}"))?;
         } else if ref_exists(&repo_dir, &format!("refs/remotes/{trimmed}")) {
-            run_git_capture(&repo_dir, &["checkout", "-t", trimmed])
-                .map_err(|e| format!("Falha ao criar tracking local de '{trimmed}': {e}"))?;
+            run_git_cmd_capture(
+                git_cmd_no_submodule_recurse(&repo_dir),
+                &["checkout", "-t", trimmed],
+            )
+            .map_err(|e| format!("Falha ao criar tracking local de '{trimmed}': {e}"))?;
         } else {
-            run_git_capture(&repo_dir, &["checkout", trimmed])
+            run_git_cmd_capture(git_cmd_no_submodule_recurse(&repo_dir), &["checkout", trimmed])
                 .map_err(|e| format!("Falha ao trocar para branch '{trimmed}': {e}"))?;
         }
     } else {
-        run_git_capture(&repo_dir, &["checkout", trimmed])
+        run_git_cmd_capture(git_cmd_no_submodule_recurse(&repo_dir), &["checkout", trimmed])
             .map_err(|e| format!("Falha ao trocar para branch '{trimmed}': {e}"))?;
     }
 
-    inspect_git_repo(&repo_dir)
+    let submodule_warning = sync_and_update_submodules(&repo_dir, pat, &mut |_, _| {}).err();
+    let mut status = inspect_git_repo(&repo_dir)?;
+    status.submodule_warning = submodule_warning;
+    Ok(status)
+}
+
+pub fn sync_submodules_now(
+    project_or_repo_dir: &Path,
+    pat: Option<&str>,
+) -> Result<GitSubmoduleSyncResult, String> {
+    let repo_dir = get_git_repo_root(project_or_repo_dir)
+        .ok_or_else(|| "Nenhum repositório Git encontrado neste projeto.".to_string())?;
+    let outcome = sync_and_update_submodules(&repo_dir, pat, &mut |_, _| {})?;
+    let status = inspect_git_repo(&repo_dir)?;
+    Ok(GitSubmoduleSyncResult {
+        has_submodules: outcome.has_submodules,
+        total_submodules: outcome.total_submodules,
+        updated_count: outcome.updated_count,
+        repaired_paths: outcome.repaired_paths,
+        used_https_fallback: outcome.used_https_fallback,
+        status,
+    })
 }
 
 fn is_non_fast_forward_fetch_error(stderr: &str) -> bool {
@@ -1778,7 +2517,13 @@ pub fn pull_branch(
 
     let mut fetch_cmd = git_cmd_with_pat(&repo_root, pat, remote_url.as_deref());
     fetch_cmd.env("LC_ALL", "C");
-    fetch_cmd.args(["fetch", "--no-tags", &remote, &fetch_spec]);
+    fetch_cmd.args([
+        "fetch",
+        "--no-tags",
+        "--no-recurse-submodules",
+        &remote,
+        &fetch_spec,
+    ]);
     let fetch_out = run_command_with_timeout(fetch_cmd, Duration::from_secs(60))?;
     if !fetch_out.status.success() {
         let err = String::from_utf8_lossy(&fetch_out.stderr).trim().to_string();
@@ -1829,14 +2574,16 @@ pub fn pull_branch(
 
     let mut created_local = false;
     let mut updated = false;
+    let mut working_tree_on_branch = false;
 
     if !has_local {
         if checkout {
-            run_git_capture(
-                &repo_root,
+            run_git_cmd_capture(
+                git_cmd_no_submodule_recurse(&repo_root),
                 &["checkout", "-b", &local_branch, "--track", &remote_ref],
             )
             .map_err(|e| format!("Falha ao criar e trocar para a branch '{local_branch}': {e}"))?;
+            working_tree_on_branch = true;
         } else {
             run_git_capture(&repo_root, &["branch", "--track", &local_branch, &remote_ref])
                 .map_err(|e| format!("Falha ao criar branch local '{local_branch}': {e}"))?;
@@ -1844,12 +2591,13 @@ pub fn pull_branch(
         created_local = true;
         updated = true;
     } else if current_branch.as_deref() == Some(local_branch.as_str()) {
+        working_tree_on_branch = true;
         let needs_ff = previous_commit
             .as_deref()
             .map(|prev| prev != remote_commit && !is_commit_ancestor(&repo_root, &remote_commit, prev))
             .unwrap_or(true);
         if needs_ff {
-            let mut merge_cmd = git_cmd(&repo_root);
+            let mut merge_cmd = git_cmd_no_submodule_recurse(&repo_root);
             merge_cmd.env("LC_ALL", "C");
             merge_cmd.env("GIT_TERMINAL_PROMPT", "0");
             run_git_cmd_capture(merge_cmd, &["merge", "--ff-only", &remote_ref]).map_err(|err| {
@@ -1889,8 +2637,25 @@ pub fn pull_branch(
             updated = true;
         }
         if checkout {
-            run_git_capture(&repo_root, &["checkout", &local_branch])
-                .map_err(|e| format!("Branch '{local_branch}' atualizada, mas falhou ao trocar para ela: {e}"))?;
+            run_git_cmd_capture(
+                git_cmd_no_submodule_recurse(&repo_root),
+                &["checkout", &local_branch],
+            )
+            .map_err(|e| format!("Branch '{local_branch}' atualizada, mas falhou ao trocar para ela: {e}"))?;
+            working_tree_on_branch = true;
+        }
+    }
+
+    let mut submodules_updated = false;
+    let mut submodule_warning = None;
+    if working_tree_on_branch && repo_root.join(".gitmodules").is_file() {
+        match sync_and_update_submodules(&repo_root, pat, &mut |_, _| {}) {
+            Ok(outcome) => {
+                submodules_updated = outcome.total_submodules > 0;
+            }
+            Err(err) => {
+                submodule_warning = Some(err);
+            }
         }
     }
 
@@ -1909,6 +2674,8 @@ pub fn pull_branch(
         updated,
         commits_pulled: if updated { commits_ahead_remote } else { 0 },
         created_local,
+        submodules_updated,
+        submodule_warning,
         status,
     })
 }
@@ -1984,9 +2751,45 @@ mod tests {
     #[test]
     fn checkout_branch_rejects_empty_or_flag_names() {
         let tmp = std::env::temp_dir();
-        assert!(checkout_branch(&tmp, "").is_err());
-        assert!(checkout_branch(&tmp, "   ").is_err());
-        assert!(checkout_branch(&tmp, "--detach").is_err());
+        assert!(checkout_branch(&tmp, "", None).is_err());
+        assert!(checkout_branch(&tmp, "   ", None).is_err());
+        assert!(checkout_branch(&tmp, "--detach", None).is_err());
+    }
+
+    #[test]
+    fn submodule_parsers_handle_gitmodules_gitlinks_and_status() {
+        let raw_gm = "submodule.Plugins/ActorIO.path\nPlugins/ActorIO\0submodule.Plugins/My Plugin.path\nPlugins/My Plugin\0";
+        let entries = parse_gitmodules_paths(raw_gm);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].name, "Plugins/ActorIO");
+        assert_eq!(entries[0].path, "Plugins/ActorIO");
+        assert_eq!(entries[1].name, "Plugins/My Plugin");
+        assert_eq!(entries[1].path, "Plugins/My Plugin");
+
+        let stage = "100644 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 0\tREADME.md\n160000 1111111111111111111111111111111111111111 0\tPlugins/ActorIO\n160000 2222222222222222222222222222222222222222 0\tPlugins/OmniParty\n";
+        let links = parse_gitlink_shas(stage);
+        assert_eq!(links.len(), 2);
+        assert_eq!(
+            links.get("Plugins/ActorIO").map(String::as_str),
+            Some("1111111111111111111111111111111111111111")
+        );
+        assert!(!links.contains_key("README.md"));
+
+        let status = " 1111111111111111111111111111111111111111 Plugins/ActorIO (heads/main)\n-2222222222222222222222222222222222222222 Plugins/OmniParty\n+3333333333333333333333333333333333333333 Plugins/CommonCamera (heads/dev)\nU4444444444444444444444444444444444444444 Plugins/CommonCheats\n";
+        let parsed = parse_submodule_status(status);
+        assert_eq!(parsed.len(), 4);
+        assert_eq!(parsed[0].kind, SubmoduleStatusKind::Clean);
+        assert_eq!(parsed[1].kind, SubmoduleStatusKind::Uninitialized);
+        assert_eq!(parsed[2].kind, SubmoduleStatusKind::OutOfSync);
+        assert_eq!(parsed[3].kind, SubmoduleStatusKind::Conflicted);
+
+        assert!(is_ssh_auth_error("git@github.com: Permission denied (publickey)."));
+        assert!(!is_ssh_auth_error("fatal: repository not found"));
+
+        let base = Path::new("C:\\repo\\.git\\modules");
+        assert!(resolve_safe_relative_subpath(base, "Plugins/ActorIO").is_some());
+        assert!(resolve_safe_relative_subpath(base, "../escape").is_none());
+        assert!(resolve_safe_relative_subpath(base, "/abs/path").is_none());
     }
 
     #[test]
@@ -2204,5 +3007,167 @@ mod tests {
 
         let err = pull_branch(&work_b, "Test", false, None).unwrap_err();
         assert!(err.contains("divergiu"), "unexpected error: {err}");
+    }
+
+    fn setup_superproject_with_submodule(name: &str) -> (TempGitSandbox, PathBuf, PathBuf, PathBuf, String, String) {
+        let sb = TempGitSandbox::new(name);
+        let sub_remote = sb.root.join("sub_remote.git");
+        let sub_work = sb.root.join("sub_work");
+        let super_remote = sb.root.join("super_remote.git");
+        let super_a = sb.root.join("super_a");
+        let super_b = sb.root.join("super_b");
+        fs::create_dir_all(&sub_remote).unwrap();
+        fs::create_dir_all(&super_remote).unwrap();
+
+        git_ok(&sub_remote, &["init", "--bare", "-b", "main"]);
+        git_ok(
+            &sb.root,
+            &["clone", &sub_remote.to_string_lossy(), &sub_work.to_string_lossy()],
+        );
+        fs::write(sub_work.join("plugin.txt"), "v1\n").unwrap();
+        git_ok(&sub_work, &["add", "."]);
+        git_ok(&sub_work, &["commit", "-m", "plugin v1"]);
+        git_ok(&sub_work, &["push", "-u", "origin", "main"]);
+        let sub_sha_v1 = git_ok(&sub_work, &["rev-parse", "HEAD"]);
+
+        fs::write(sub_work.join("plugin.txt"), "v2\n").unwrap();
+        fs::write(sub_work.join("extra.txt"), "from v2\n").unwrap();
+        git_ok(&sub_work, &["add", "."]);
+        git_ok(&sub_work, &["commit", "-m", "plugin v2"]);
+        git_ok(&sub_work, &["push", "origin", "main"]);
+        let sub_sha_v2 = git_ok(&sub_work, &["rev-parse", "HEAD"]);
+
+        git_ok(&super_remote, &["init", "--bare", "-b", "develop"]);
+        git_ok(
+            &sb.root,
+            &["clone", &super_remote.to_string_lossy(), &super_a.to_string_lossy()],
+        );
+        git_ok(
+            &super_a,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                &sub_remote.to_string_lossy(),
+                "Plugins/MyPlugin",
+            ],
+        );
+        git_ok(&super_a.join("Plugins/MyPlugin"), &["checkout", &sub_sha_v1]);
+        git_ok(&super_a, &["add", "."]);
+        git_ok(&super_a, &["commit", "-m", "add submodule at v1"]);
+        git_ok(&super_a, &["push", "-u", "origin", "develop"]);
+
+        git_ok(&super_a, &["checkout", "-b", "feature"]);
+        git_ok(&super_a.join("Plugins/MyPlugin"), &["checkout", &sub_sha_v2]);
+        git_ok(&super_a, &["add", "Plugins/MyPlugin"]);
+        git_ok(&super_a, &["commit", "-m", "bump submodule to v2 on feature"]);
+        git_ok(&super_a, &["push", "-u", "origin", "feature"]);
+
+        git_ok(&super_a, &["checkout", "develop"]);
+
+        git_ok(
+            &sb.root,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "clone",
+                "--recurse-submodules",
+                &super_remote.to_string_lossy(),
+                &super_b.to_string_lossy(),
+            ],
+        );
+        git_ok(&super_b, &["checkout", "-t", "origin/feature"]);
+        git_ok(&super_b, &["checkout", "develop"]);
+        git_ok(
+            &super_b,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "update",
+                "--init",
+                "--recursive",
+            ],
+        );
+
+        (sb, super_a, super_b, sub_remote, sub_sha_v1, sub_sha_v2)
+    }
+
+    #[test]
+    fn checkout_branch_and_pull_branch_update_submodules_and_heal_issues() {
+        let (_sb, super_a, super_b, _sub_remote, sub_sha_v1, sub_sha_v2) =
+            setup_superproject_with_submodule("submodule_ops");
+        let sub_dir = super_b.join("Plugins/MyPlugin");
+
+        // 1. Checkout feature -> submodule must automatically move from v1 to v2.
+        let status = checkout_branch(&super_b, "feature", None).unwrap();
+        assert!(status.has_submodules);
+        assert_eq!(status.submodule_warning, None);
+        assert_eq!(git_ok(&sub_dir, &["rev-parse", "HEAD"]), sub_sha_v2);
+        assert_eq!(fs::read_to_string(sub_dir.join("plugin.txt")).unwrap().trim(), "v2");
+
+        // 2. Dirty/conflicting local file inside submodule while switching back to develop ->
+        // must auto-resolve and align to v1.
+        fs::write(sub_dir.join("plugin.txt"), "dirty local modification\n").unwrap();
+        let status_dev = checkout_branch(&super_b, "develop", None).unwrap();
+        assert_eq!(status_dev.submodule_warning, None);
+        assert_eq!(git_ok(&sub_dir, &["rev-parse", "HEAD"]), sub_sha_v1);
+        assert_eq!(fs::read_to_string(sub_dir.join("plugin.txt")).unwrap().trim(), "v1");
+
+        // 3. Untracked file colliding with v2 + remote update on develop ->
+        // pull_branch must fast-forward develop AND heal/update submodule to v2.
+        git_ok(&super_a, &["checkout", "develop"]);
+        git_ok(&super_a.join("Plugins/MyPlugin"), &["checkout", &sub_sha_v2]);
+        git_ok(&super_a, &["add", "Plugins/MyPlugin"]);
+        git_ok(&super_a, &["commit", "-m", "advance develop submodule to v2"]);
+        git_ok(&super_a, &["push", "origin", "develop"]);
+
+        fs::write(sub_dir.join("extra.txt"), "colliding untracked file\n").unwrap();
+        let pull_res = pull_branch(&super_b, "develop", false, None).unwrap();
+        assert!(pull_res.updated);
+        assert!(pull_res.submodules_updated);
+        assert_eq!(pull_res.submodule_warning, None);
+        assert_eq!(git_ok(&sub_dir, &["rev-parse", "HEAD"]), sub_sha_v2);
+        assert_eq!(fs::read_to_string(sub_dir.join("extra.txt")).unwrap().trim(), "from v2");
+    }
+
+    #[test]
+    fn sync_and_update_submodules_heals_leftover_non_git_folder_and_broken_git_pointer() {
+        let (_sb, _super_a, super_b, _sub_remote, sub_sha_v1, _sub_sha_v2) =
+            setup_superproject_with_submodule("submodule_leftover");
+        let sub_dir = super_b.join("Plugins/MyPlugin");
+
+        // Case 1: Deinit and leave behind a colliding file without .git so plain `submodule update --init` fails.
+        git_ok(&super_b, &["submodule", "deinit", "-f", "--", "Plugins/MyPlugin"]);
+        fs::create_dir_all(sub_dir.join("Binaries")).unwrap();
+        fs::write(sub_dir.join("Binaries/stale.dll"), "leftover").unwrap();
+        fs::write(sub_dir.join("plugin.txt"), "colliding untracked copy\n").unwrap();
+        assert!(!sub_dir.join(".git").exists());
+
+        let mut logs = Vec::new();
+        let outcome = sync_and_update_submodules(&super_b, None, &mut |lvl, msg| {
+            logs.push(format!("[{lvl}] {msg}"));
+        })
+        .unwrap();
+
+        assert!(outcome.has_submodules);
+        assert_eq!(outcome.total_submodules, 1);
+        assert!(sub_dir.join(".git").exists());
+        assert_eq!(git_ok(&sub_dir, &["rev-parse", "HEAD"]), sub_sha_v1);
+        assert_eq!(fs::read_to_string(sub_dir.join("plugin.txt")).unwrap().trim(), "v1");
+
+        // Case 2: Corrupted `.git` pointer file pointing to a missing gitdir while `.git/modules` is intact.
+        fs::write(sub_dir.join(".git"), "gitdir: ../../.git/modules/does-not-exist\n").unwrap();
+        let mut logs2 = Vec::new();
+        let outcome2 = sync_and_update_submodules(&super_b, None, &mut |lvl, msg| {
+            logs2.push(format!("[{lvl}] {msg}"));
+        })
+        .unwrap();
+        assert!(
+            outcome2.repaired_paths.iter().any(|p| p == "Plugins/MyPlugin"),
+            "expected Plugins/MyPlugin broken pointer repair, logs: {logs2:?}"
+        );
+        assert_eq!(git_ok(&sub_dir, &["rev-parse", "HEAD"]), sub_sha_v1);
     }
 }

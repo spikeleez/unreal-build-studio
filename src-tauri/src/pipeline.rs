@@ -383,15 +383,17 @@ struct IniBackup {
 
 struct WorkspaceRestorer<'a> {
     sink: &'a LogSink,
+    data_dir: &'a Path,
     restore_branch_after_build: bool,
     workspace: Option<SyncedWorkspace>,
     ini_backup: Option<IniBackup>,
 }
 
 impl<'a> WorkspaceRestorer<'a> {
-    fn new(sink: &'a LogSink, restore_branch_after_build: bool) -> Self {
+    fn new(sink: &'a LogSink, data_dir: &'a Path, restore_branch_after_build: bool) -> Self {
         Self {
             sink,
+            data_dir,
             restore_branch_after_build,
             workspace: None,
             ini_backup: None,
@@ -429,7 +431,9 @@ impl<'a> WorkspaceRestorer<'a> {
         }
         if let Some(ws) = self.workspace.take() {
             if ws.requires_restore(self.restore_branch_after_build) {
-                restore_after_build(&ws, |l, m| self.sink.emit("git", l, m));
+                let pat = get_github_pat(self.data_dir).unwrap_or_default();
+                let pat_opt = (!pat.trim().is_empty()).then_some(pat.as_str());
+                restore_after_build(&ws, pat_opt, |l, m| self.sink.emit("git", l, m));
             }
         }
     }
@@ -631,7 +635,8 @@ fn execute_inner(
     let mut commit_hash = String::new();
     let mut short_commit = String::new();
     let mut commit_subject = String::new();
-    let mut restorer = WorkspaceRestorer::new(sink, profile.git_config.restore_branch_after_build);
+    let mut restorer =
+        WorkspaceRestorer::new(sink, data_dir, profile.git_config.restore_branch_after_build);
 
     {
         let ctx = &mut artifacts.hook_context;

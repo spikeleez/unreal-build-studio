@@ -21,6 +21,7 @@ import type {
   GitCommitInfo,
   GitHubRepoSummary,
   GitRepoStatus,
+  GitSubmoduleSyncResult,
   GlobalSecretsStatus,
   GlobalSettings,
   HubProjectQuickInfo,
@@ -204,6 +205,8 @@ export const api = {
     invoke<GitRepoStatus>("git_checkout_branch", { repoDir, branch }),
   gitPullBranch: (repoDir: string, branch: string, checkout = false) =>
     invoke<GitBranchPullResult>("git_pull_branch", { repoDir, branch, checkout }),
+  gitSyncSubmodules: (repoDir: string) =>
+    invoke<GitSubmoduleSyncResult>("git_sync_submodules", { repoDir }),
   gitListCommits: (repoDir: string, branchOrRef: string, limit = 50) =>
     invoke<GitCommitInfo[]>("git_list_commits", { repoDir, branchOrRef, limit }),
   githubFetchSummary: (ownerRepo: string) =>

@@ -1,7 +1,7 @@
-## [v2.6.0] — Builds Multi-Configuração em Fila (Development, Shipping, DebugGame, Test)
+## [v2.6.1] — Hotfix · Atualização e reparo automático de submódulos Git
 
-### Novidades
+### Correções
 
-- **Seletor multi-configuração com checkboxes**: selecione 1 ou mais configurações da Unreal (**Shipping**, **Development**, **DebugGame**, **Test**) no mesmo dropdown de *Configuração* (salvo no perfil, no `unreal-build.config.json` e na exportação `.json`).
-- **Execução automática em fila**: ao iniciar a build com várias configurações marcadas (pelo Hub, Overlay, tela de plataforma ou Fila), o app roda todas em sequência na fila, cada uma com seu próprio progresso, log e entrada no histórico.
-- **Compactação `.zip` separada por configuração**: cada configuração gera sua própria pasta e arquivo `.zip` separado (ex.: `MeuJogo_Shipping.zip` e `MeuJogo_Development.zip`), mesmo em presets que não usam `{Config}`, com retenção de disco por configuração e prévia ao vivo de todas as saídas na árvore.
+- **Submódulos atualizados automaticamente em trocas de branch, pulls e restauração pós-build**: além do passo Git da pipeline, trocar de branch no Hub/Origem (`git checkout`), fazer pull de branch (`git pull`) e restaurar a branch anterior ao final da build agora sincronizam e atualizam automaticamente todos os submódulos (`git submodule sync --recursive` + `update --init --recursive`), evitando plugins presos em commits de outra branch.
+- **Resolução automática de problemas em submódulos**: quando o `submodule update` falha ou deixa submódulos desalinhados, o app agora diagnostica e corrige automaticamente conflitos e estados quebrados — limpa arquivos locais/não rastreados conflitantes no submódulo, aborta merges/rebases pendentes, remove pastas residuais sem `.git` ou ponteiros `.git` corrompidos preservando `.git/modules` íntegro, busca commits ausentes direto do remoto e faz fallback automático de URLs SSH (`git@github.com:`) para HTTPS usando o GitHub PAT configurado.
+- **Fetch e checkout resilientes a submódulos + botão sob demanda**: `git fetch` usa `--no-recurse-submodules` para que uma URL antiga de submódulo não quebre a sincronização do repositório principal, `checkout`/`pull` desativam `submodule.recurse` antes do realinhamento dedicado, worktrees isolados limpam submódulos removidos (`clean -ffd`), e repositórios com `.gitmodules` ganham o botão **Submódulos** (em *Git & GitHub* e *Origem*) para sincronizar e reparar submódulos em 1 clique.

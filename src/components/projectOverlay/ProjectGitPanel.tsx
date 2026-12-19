@@ -37,10 +37,12 @@ export interface ProjectGitPanelProps {
   defaultWorktreeRoot: string;
   fetchingGit: boolean;
   pullingBranch: string | null;
+  syncingSubmodules: boolean;
   isRunning: boolean;
   onChangeProfile: (updated: BuildProfile) => void;
   onFetchRemote: () => void;
   onPullBranch: (branch: string) => void;
+  onSyncSubmodules: () => void;
   onSelectBranchOrMode: (mode: "default_branch" | "branch" | "commit", branch: string) => void;
   onPickWorktreeDir: () => void;
   onOpenGlobalGithubSettings: () => void;
@@ -56,10 +58,12 @@ export const ProjectGitPanel: React.FC<ProjectGitPanelProps> = ({
   defaultWorktreeRoot,
   fetchingGit,
   pullingBranch,
+  syncingSubmodules,
   isRunning,
   onChangeProfile,
   onFetchRemote,
   onPullBranch,
+  onSyncSubmodules,
   onSelectBranchOrMode,
   onPickWorktreeDir,
   onOpenGlobalGithubSettings,
@@ -168,7 +172,7 @@ export const ProjectGitPanel: React.FC<ProjectGitPanelProps> = ({
           {canPull && (
             <ForgeButton
               size="sm"
-              disabled={Boolean(pullingBranch) || isRunning}
+              disabled={Boolean(pullingBranch) || syncingSubmodules || isRunning}
               onClick={() => onPullBranch(branchValue)}
             >
               <ArrowDown className="w-[13px] h-[13px]" />
@@ -177,6 +181,24 @@ export const ProjectGitPanel: React.FC<ProjectGitPanelProps> = ({
                 : behindCount > 0
                 ? `Pull (↓${behindCount})`
                 : "Pull"}
+            </ForgeButton>
+          )}
+          {gitStatus?.isGitRepo && gitStatus.hasSubmodules && (
+            <ForgeButton
+              size="sm"
+              disabled={syncingSubmodules || fetchingGit || Boolean(pullingBranch) || isRunning}
+              onClick={onSyncSubmodules}
+              title={t(
+                "Executa submodule sync + update --init --recursive e resolve problemas de submódulos automaticamente",
+                "Runs submodule sync + update --init --recursive and automatically resolves submodule issues"
+              )}
+            >
+              <RefreshCw
+                className={`w-[13px] h-[13px] ${syncingSubmodules ? "animate-spin" : ""}`}
+              />
+              {syncingSubmodules
+                ? t("Submódulos…", "Submodules…")
+                : t("Submódulos", "Submodules")}
             </ForgeButton>
           )}
           {ghOwnerRepo && (

@@ -41,7 +41,8 @@ use models::{
     CloudAccountSecret, CloudAuthKind, CloudDriveRoot, CloudLinkInfo, CloudProviderKind,
     CloudRemoteFolder, DiscoveredUnrealProject, DiskVolumeInfo, EngineInstallation,
     GitBranchPullResult, GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary,
-    GitRepoStatus, GlobalSecretsStatus, GlobalSettings, HubProjectQuickInfo, IdeInstallation,
+    GitRepoStatus, GitSubmoduleSyncResult, GlobalSecretsStatus, GlobalSettings,
+    HubProjectQuickInfo, IdeInstallation,
     OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileImportPreview,
     ProfileSecretsInput, ProfileSecretsStatus, ProjectInspection, ProjectRepoConfigStatus,
     SteamSdkInfo, VdfPreview,
@@ -482,8 +483,30 @@ async fn git_fetch(state: State<'_, AppState>, repo_dir: String) -> Result<Strin
 }
 
 #[tauri::command]
-async fn git_checkout_branch(repo_dir: String, branch: String) -> Result<GitRepoStatus, String> {
-    run_blocking(move || git_ops::checkout_branch(Path::new(&repo_dir), &branch)).await
+async fn git_checkout_branch(
+    state: State<'_, AppState>,
+    repo_dir: String,
+    branch: String,
+) -> Result<GitRepoStatus, String> {
+    let data_dir = state.data_dir.clone();
+    run_blocking(move || {
+        let pat = vault::get_github_pat(&data_dir).unwrap_or_default();
+        git_ops::checkout_branch(Path::new(&repo_dir), &branch, optional_pat(&pat))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_sync_submodules(
+    state: State<'_, AppState>,
+    repo_dir: String,
+) -> Result<GitSubmoduleSyncResult, String> {
+    let data_dir = state.data_dir.clone();
+    run_blocking(move || {
+        let pat = vault::get_github_pat(&data_dir).unwrap_or_default();
+        git_ops::sync_submodules_now(Path::new(&repo_dir), optional_pat(&pat))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1256,6 +1279,7 @@ pub fn run() {
             git_fetch,
             git_checkout_branch,
             git_pull_branch,
+            git_sync_submodules,
             git_list_commits,
             github_fetch_summary,
             preview_output_paths,

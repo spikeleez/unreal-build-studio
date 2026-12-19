@@ -6,6 +6,7 @@ import type {
   GitBranchPullResult,
   GitHubRepoSummary,
   GitRepoStatus,
+  GitSubmoduleSyncResult,
   ProfileAccentColor,
   ThemeMode,
 } from "../types/models";
@@ -186,35 +187,92 @@ export function formatPullBranchMessage(
   res: GitBranchPullResult,
   t: (pt: string, en: string) => string
 ): string {
+  let base: string;
   if (res.createdLocal) {
-    return t(
+    base = t(
       `Branch "${res.branch}" criada a partir de ${res.remote}/${res.branch} (${res.shortCommit}).`,
       `Branch "${res.branch}" created from ${res.remote}/${res.branch} (${res.shortCommit}).`
     );
-  }
-  if (!res.updated) {
-    return t(
+  } else if (!res.updated) {
+    base = t(
       `Branch "${res.branch}" já está atualizada (${res.shortCommit}).`,
       `Branch "${res.branch}" is already up to date (${res.shortCommit}).`
     );
-  }
-  const prevShort = res.previousCommit ? res.previousCommit.slice(0, 7) : "";
-  const countLabel =
-    res.commitsPulled > 0
+  } else {
+    const prevShort = res.previousCommit ? res.previousCommit.slice(0, 7) : "";
+    const countLabel =
+      res.commitsPulled > 0
+        ? t(
+            ` · +${res.commitsPulled} commit(s)`,
+            ` · +${res.commitsPulled} commit(s)`
+          )
+        : "";
+    base = prevShort
       ? t(
-          ` · +${res.commitsPulled} commit(s)`,
-          ` · +${res.commitsPulled} commit(s)`
+          `Branch "${res.branch}" atualizada (${prevShort} → ${res.shortCommit}${countLabel}).`,
+          `Branch "${res.branch}" updated (${prevShort} → ${res.shortCommit}${countLabel}).`
         )
-      : "";
-  return prevShort
-    ? t(
-        `Branch "${res.branch}" atualizada (${prevShort} → ${res.shortCommit}${countLabel}).`,
-        `Branch "${res.branch}" updated (${prevShort} → ${res.shortCommit}${countLabel}).`
-      )
-    : t(
-        `Branch "${res.branch}" atualizada para ${res.shortCommit}${countLabel}.`,
-        `Branch "${res.branch}" updated to ${res.shortCommit}${countLabel}.`
-      );
+      : t(
+          `Branch "${res.branch}" atualizada para ${res.shortCommit}${countLabel}.`,
+          `Branch "${res.branch}" updated to ${res.shortCommit}${countLabel}.`
+        );
+  }
+
+  if (res.submoduleWarning) {
+    return `${base} ${t(
+      `Aviso nos submódulos: ${res.submoduleWarning}`,
+      `Submodule warning: ${res.submoduleWarning}`
+    )}`;
+  }
+  if (res.submodulesUpdated) {
+    return `${base} ${t("Submódulos sincronizados.", "Submodules synced.")}`;
+  }
+  return base;
+}
+
+export function formatCheckoutBranchMessage(
+  branch: string,
+  status: GitRepoStatus,
+  t: (pt: string, en: string) => string
+): string {
+  if (status.submoduleWarning) {
+    return t(
+      `Branch alterada para "${branch}", mas houve aviso nos submódulos: ${status.submoduleWarning}`,
+      `Switched branch to "${branch}", with a submodule warning: ${status.submoduleWarning}`
+    );
+  }
+  if (status.hasSubmodules) {
+    return t(
+      `Branch alterada para "${branch}" e submódulos sincronizados.`,
+      `Switched branch to "${branch}" and synced submodules.`
+    );
+  }
+  return t(
+    `Branch alterada para "${branch}".`,
+    `Switched branch to "${branch}".`
+  );
+}
+
+export function formatSubmoduleSyncMessage(
+  res: GitSubmoduleSyncResult,
+  t: (pt: string, en: string) => string
+): string {
+  if (!res.hasSubmodules || res.totalSubmodules === 0) {
+    return t(
+      "Nenhum submódulo configurado neste repositório.",
+      "No submodules configured in this repository."
+    );
+  }
+  if (res.repairedPaths.length > 0) {
+    return t(
+      `Submódulos atualizados (${res.totalSubmodules}) · ${res.repairedPaths.length} problema(s) resolvido(s).`,
+      `Submodules updated (${res.totalSubmodules}) · ${res.repairedPaths.length} issue(s) resolved.`
+    );
+  }
+  return t(
+    `Submódulos atualizados (${res.totalSubmodules}).`,
+    `Submodules updated (${res.totalSubmodules}).`
+  );
 }
 
 export function gitBranchExists(

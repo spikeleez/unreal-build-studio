@@ -76,6 +76,7 @@ import type {
 import {
   findLocalBranchInfo,
   formatBytes,
+  formatCheckoutBranchMessage,
   formatDurationSecs,
   formatPullBranchMessage,
   resolveEngineForProfile,
@@ -576,12 +577,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
         });
       }, 1800);
 
-      onShowToast(
-        t(
-          `Branch alterada para "${confirmedBranch}".`,
-          `Switched branch to "${confirmedBranch}".`
-        )
-      );
+      onShowToast(formatCheckoutBranchMessage(confirmedBranch, nextStatus, t));
       return true;
     } catch (e) {
       onShowToast(String(e));

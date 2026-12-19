@@ -24,6 +24,8 @@ export const SourceScreen: React.FC = () => {
     setScreen,
     settings,
     startPipeline,
+    syncSubmodules,
+    syncingSubmodules,
     t,
   } = useWorkspace();
 
@@ -44,12 +46,14 @@ export const SourceScreen: React.FC = () => {
       defaultWorktreeRoot={settings.defaultWorktreeRoot}
       fetchingGit={fetchingGit}
       pullingBranch={pullingBranch}
+      syncingSubmodules={syncingSubmodules}
       isRunning={isRunning}
       onChangeProfile={changeProfile}
       onBrowseUproject={() => void browseUproject()}
       onRefreshGit={() => void refreshProjectAndGit(profile, true)}
       onFetchRemote={() => void fetchRemote()}
       onPullBranch={(branch) => void pullBranch(branch, false)}
+      onSyncSubmodules={() => void syncSubmodules()}
       onSyncNow={() => void startPipeline("git_only")}
       onSelectBranchOrMode={async (mode, branch) => {
         const updated: BuildProfile = {
