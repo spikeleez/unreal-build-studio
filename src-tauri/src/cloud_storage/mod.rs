@@ -253,37 +253,55 @@ pub fn run_cloud_upload_stage(
         }
     }
 
-    // Optional SSD cleanup after verified cloud upload
-    if target.delete_local_after_upload {
-        if output_dir.is_dir() {
-            if let Err(e) = fs::remove_dir_all(output_dir) {
-                log(
-                    "warn",
-                    &format!("Build enviada à nuvem, mas não foi possível limpar pasta local: {e}"),
-                );
-            } else {
-                log(
-                    "info",
-                    "Arquivos temporários locais removidos após confirmação do upload na nuvem.",
-                );
-            }
-        }
-        if let Some(zp) = zip_path {
-            if zp.is_file() {
-                let _ = fs::remove_file(zp);
-            }
-        }
-        let stop_roots = vec![
-            resolve_auto_cloud_staging_root(),
-            output_mgr::resolve_effective_root_dir(&profile.output_config),
-        ];
-        output_mgr::prune_empty_ancestor_dirs(output_dir.parent(), &stop_roots);
-        if let Some(zp) = zip_path {
-            output_mgr::prune_empty_ancestor_dirs(zp.parent(), &stop_roots);
-        }
+    Ok(record)
+}
+
+/// Removes local build artifacts (output folder, optional zip, and empty parent folders)
+/// when `delete_local_after_upload` is enabled.
+///
+/// Must run only after all downstream stages that consume `output_dir` (such as SteamPipe
+/// upload and post-build hooks) have finished.
+pub fn cleanup_local_artifacts_after_cloud_upload(
+    cfg: &OutputConfig,
+    output_dir: &Path,
+    zip_path: Option<&Path>,
+    log: impl Fn(&str, &str),
+) {
+    if !cfg.cloud_target.delete_local_after_upload {
+        return;
     }
 
-    Ok(record)
+    if output_dir.is_dir() {
+        if let Err(e) = fs::remove_dir_all(output_dir) {
+            log(
+                "warn",
+                &format!("Build enviada à nuvem, mas não foi possível limpar pasta local: {e}"),
+            );
+        } else {
+            log(
+                "info",
+                "Arquivos temporários locais removidos após conclusão da pipeline.",
+            );
+        }
+    }
+    if let Some(zp) = zip_path {
+        if zp.is_file() {
+            if let Err(e) = fs::remove_file(zp) {
+                log(
+                    "warn",
+                    &format!("Não foi possível remover .zip local após envio à nuvem: {e}"),
+                );
+            }
+        }
+    }
+    let stop_roots = vec![
+        resolve_auto_cloud_staging_root(),
+        output_mgr::resolve_effective_root_dir(cfg),
+    ];
+    output_mgr::prune_empty_ancestor_dirs(output_dir.parent(), &stop_roots);
+    if let Some(zp) = zip_path {
+        output_mgr::prune_empty_ancestor_dirs(zp.parent(), &stop_roots);
+    }
 }
 
 #[cfg(test)]
@@ -351,5 +369,65 @@ mod tests {
         let (resolved, used_fallback) = resolve_cloud_account(&settings, &target).unwrap();
         assert_eq!(resolved.id, "local-acc-1");
         assert!(used_fallback);
+    }
+
+    fn sample_output_config(root: &Path, delete_local: bool) -> OutputConfig {
+        OutputConfig {
+            output_root_dir: root.to_string_lossy().to_string(),
+            folder_name_pattern: String::new(),
+            retention_policy: crate::models::OutputRetentionPolicy::KeepLastN,
+            keep_last_count: 1,
+            create_zip: true,
+            zip_name_pattern: String::new(),
+            zip_output_dir: String::new(),
+            organize_builds: false,
+            organization_pattern: String::new(),
+            date_format: crate::models::OutputDateFormat::DdMmYyyy,
+            platform_format: crate::models::OutputPlatformFormat::Friendly,
+            channel: String::new(),
+            storage_target_ids: Vec::new(),
+            cloud_target: CloudUploadTarget {
+                mode: OutputDestinationMode::Manual,
+                delete_local_after_upload: delete_local,
+                ..Default::default()
+            },
+        }
+    }
+
+    #[test]
+    fn cleanup_keeps_local_artifacts_when_flag_disabled() {
+        let root = std::env::temp_dir().join(format!("ubs_cloud_keep_{}", uuid::Uuid::new_v4()));
+        let output_dir = root.join("group").join("Build");
+        let zip_path = root.join("group").join("Build.zip");
+        fs::create_dir_all(&output_dir).unwrap();
+        fs::write(output_dir.join("game.exe"), b"bin").unwrap();
+        fs::write(&zip_path, b"zip").unwrap();
+
+        let cfg = sample_output_config(&root, false);
+        cleanup_local_artifacts_after_cloud_upload(&cfg, &output_dir, Some(&zip_path), |_, _| {});
+
+        assert!(output_dir.is_dir());
+        assert!(zip_path.is_file());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cleanup_removes_output_zip_and_empty_group_when_flag_enabled() {
+        let root = std::env::temp_dir().join(format!("ubs_cloud_clean_{}", uuid::Uuid::new_v4()));
+        let group_dir = root.join("group");
+        let output_dir = group_dir.join("Build");
+        let zip_path = group_dir.join("Build.zip");
+        fs::create_dir_all(&output_dir).unwrap();
+        fs::write(output_dir.join("game.exe"), b"bin").unwrap();
+        fs::write(&zip_path, b"zip").unwrap();
+
+        let cfg = sample_output_config(&root, true);
+        cleanup_local_artifacts_after_cloud_upload(&cfg, &output_dir, Some(&zip_path), |_, _| {});
+
+        assert!(!output_dir.exists());
+        assert!(!zip_path.exists());
+        assert!(!group_dir.exists());
+        assert!(root.is_dir());
+        let _ = fs::remove_dir_all(&root);
     }
 }
