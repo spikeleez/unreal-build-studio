@@ -50,7 +50,7 @@ export const OverviewScreen: React.FC = () => {
     compileProjectCpp,
     cppCompileByProfile,
     createHubGameProfile,
-    deleteProfile,
+    deleteProfiles,
     dismissCppCompileStatus,
     diskInfo,
     elapsedSecs,
@@ -121,9 +121,7 @@ export const OverviewScreen: React.FC = () => {
       }}
       onExportConfig={(p) => void openExportProfile(p)}
       onImportConfig={importProfileJson}
-      onDeleteProfile={async (p) => {
-        await deleteProfile(p);
-      }}
+      onDeleteProfiles={deleteProfiles}
       onRefreshActiveGit={async () => {
         await refreshProjectAndGit(profile, true);
       }}

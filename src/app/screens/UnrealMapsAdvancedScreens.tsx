@@ -32,7 +32,6 @@ export const MapsScreen: React.FC = () => {
     refreshProjectAndGit,
     resetProjectToRepo,
     saveProjectToRepo,
-    setScreen,
   } = useWorkspace();
 
   return (
@@ -43,7 +42,6 @@ export const MapsScreen: React.FC = () => {
       onReinspectProject={() => void refreshProjectAndGit(profile, false)}
       onResetToRepo={() => void resetProjectToRepo(profile, profile.unrealConfig.configuration)}
       onSaveToRepo={() => void saveProjectToRepo(profile)}
-      onNavigate={setScreen}
     />
   );
 };
@@ -57,7 +55,6 @@ export const AdvancedScreen: React.FC = () => {
     profile,
     profileSecrets,
     setProfileSecrets,
-    setScreen,
     showToast,
     t,
     uatPreviewCmd,
@@ -116,11 +113,6 @@ export const AdvancedScreen: React.FC = () => {
           )
         );
       }}
-      onSaveAndBack={() => {
-        void api.saveProfile(profile);
-        setScreen("unreal");
-      }}
-      onNavigate={setScreen}
     />
   );
 };

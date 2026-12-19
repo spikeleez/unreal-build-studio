@@ -16,6 +16,7 @@ mod models;
 mod notifications;
 mod output_mgr;
 mod output_presets;
+mod path_keys;
 mod pipeline;
 mod plan;
 mod preflight;

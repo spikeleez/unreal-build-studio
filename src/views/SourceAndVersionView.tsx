@@ -1,6 +1,5 @@
 import React from "react";
 import { useI18n } from "../i18n";
-import { ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -15,9 +14,7 @@ import {
   ForgeCard,
   ForgeCheckbox,
   ForgeFieldLabel,
-  ForgeFooterBar,
   ForgeKeyValue,
-  ForgePageHeader,
   ForgeRadio,
   ForgeSelect,
   ForgeStatusBadge,
@@ -34,6 +31,7 @@ import {
   stripRemotePrefix,
 } from "../utils/format";
 import { api } from "../api/tauri";
+import { ProjectPageBody } from "../components/projectPage/ProjectPageBody";
 
 export const SourceView: React.FC<{
   profile: BuildProfile;
@@ -127,22 +125,7 @@ export const SourceView: React.FC<{
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <ForgePageHeader
-        breadcrumb={t(
-          "WORKSPACE   /   CÓDIGO-FONTE",
-          "WORKSPACE   /   SOURCE CONTROL"
-        )}
-        rightMeta={`${profile.name}     ·     ${t(
-          "Alterações salvas localmente",
-          "Changes saved locally"
-        )}`}
-      />
-
-      <ElasticScrollArea
-        wrapperClassName="flex-1 min-h-0"
-        className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[18px]"
-      >
+      <ProjectPageBody gapClassName="gap-[18px]">
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px] gap-[12px] items-start">
           {/* Left card */}
           <ForgeCard className="flex flex-col gap-[14px]">
@@ -761,18 +744,7 @@ export const SourceView: React.FC<{
             `Selected: ${activeBranch} @ ${shortSha}. The exact commit SHA will be recorded in history even if the branch advances.`
           )}
         </ForgeCallout>
-      </ElasticScrollArea>
-
-      <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
-      >
-        <ForgeButton onClick={() => onNavigate("overview")}>
-          {t("Voltar", "Back")}
-        </ForgeButton>
-        <ForgeButton variant="primary" onClick={() => onNavigate("version")}>
-          {t("Continuar para versão", "Continue to version")}
-        </ForgeButton>
-      </ForgeFooterBar>
+      </ProjectPageBody>
     </div>
   );
 };
@@ -783,14 +755,12 @@ export const VersionView: React.FC<{
   history: BuildHistoryEntry[];
   authorName: string;
   onChangeProfile: (p: BuildProfile) => void;
-  onNavigate: (s: ScreenId) => void;
 }> = ({
   profile,
   gitStatus,
   history,
   authorName,
   onChangeProfile,
-  onNavigate,
 }) => {
   const { t, lang } = useI18n();
   const vc = profile.versionConfig;
@@ -831,22 +801,7 @@ export const VersionView: React.FC<{
 
   return (
     <div className="flex flex-col h-full min-h-0">
-      <ForgePageHeader
-        breadcrumb={t(
-          "WORKSPACE   /   VERSIONAMENTO",
-          "WORKSPACE   /   VERSIONING"
-        )}
-        rightMeta={`${profile.name}     ·     ${t(
-          "Alterações salvas localmente",
-          "Changes saved locally"
-        )}`}
-      />
-
-      <ElasticScrollArea
-        wrapperClassName="flex-1 min-h-0"
-        className="px-[40px] pb-[28px]"
-        contentClassName="flex flex-col gap-[18px]"
-      >
+      <ProjectPageBody gapClassName="gap-[18px]">
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_380px] gap-[12px] items-start">
           {/* Left card */}
           <ForgeCard className="flex flex-col gap-[14px]">
@@ -1044,18 +999,7 @@ export const VersionView: React.FC<{
             </div>
           </div>
         </ForgeCard>
-      </ElasticScrollArea>
-
-      <ForgeFooterBar
-        leftMeta={`${profile.name.toUpperCase()}     ·     ${t("PERFIL LOCAL", "LOCAL PROFILE")}`}
-      >
-        <ForgeButton onClick={() => onNavigate("source")}>
-          {t("Voltar", "Back")}
-        </ForgeButton>
-        <ForgeButton variant="primary" onClick={() => onNavigate("unreal")}>
-          {t("Configurar Unreal", "Configure Unreal")}
-        </ForgeButton>
-      </ForgeFooterBar>
+      </ProjectPageBody>
     </div>
   );
 };

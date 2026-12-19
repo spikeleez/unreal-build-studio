@@ -333,7 +333,7 @@ export const ProjectVersionPanel: React.FC<ProjectVersionPanelProps> = ({
                     type="button"
                     title={m.tooltip}
                     onClick={() => handleSelectMode(m.id)}
-                    className={`rounded-[9px] border px-[9px] py-[8px] text-left flex flex-col gap-[2px] cursor-pointer transition-all ${
+                    className={`rounded-[9px] border px-[9px] py-[8px] text-left flex flex-col gap-[2px] cursor-pointer transition-colors ${
                       active
                         ? "forge-tab-active"
                         : "border-[var(--divider)] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)]"

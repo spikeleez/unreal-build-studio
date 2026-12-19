@@ -487,7 +487,7 @@ export const CloudStorageView: React.FC<CloudStorageViewProps> = ({
                 setConnectMode("oauth");
                 setConnectError(null);
               }}
-              className={`rounded-[11px] border px-[12px] py-[10px] text-left flex flex-col gap-[2px] cursor-pointer transition-all ${
+              className={`rounded-[11px] border px-[12px] py-[10px] text-left flex flex-col gap-[2px] cursor-pointer transition-colors ${
                 connectMode === "oauth"
                   ? "forge-tab-active"
                   : "border-[var(--divider)] bg-[var(--fill-secondary)] hover:bg-[var(--fill-hover)]"
@@ -507,7 +507,7 @@ export const CloudStorageView: React.FC<CloudStorageViewProps> = ({
                 setConnectMode("service_account");
                 setConnectError(null);
               }}
-              className={`rounded-[11px] border px-[12px] py-[10px] text-left flex flex-col gap-[2px] cursor-pointer transition-all ${
+              className={`rounded-[11px] border px-[12px] py-[10px] text-left flex flex-col gap-[2px] cursor-pointer transition-colors ${
                 connectMode === "service_account"
                   ? "forge-tab-active"
                   : "border-[var(--divider)] bg-[var(--fill-secondary)] hover:bg-[var(--fill-hover)]"

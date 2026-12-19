@@ -20,6 +20,8 @@ hand-styled controls; when you edit one of those blocks, move it to the primitiv
 | Destructive confirmation | `ForgeConfirmDialog` | Deleting on a single click |
 | Status chip | `ForgeStatusBadge` | Ad-hoc pill spans |
 | Page header | `ForgePageHeader` (breadcrumb + actions, no headline) | Big marketing titles |
+| Tab, segmented option, selectable chip | `ForgeChoiceButton` (same `indicatorId` per single-choice group) | Swapping `forge-tab-active` + `font-semibold` on the button itself |
+| Project page body | `ProjectPageBody` (centered column, `actions` on top) | A page footer with Back/Continue buttons |
 
 ## 2. Floating UI (menus, dropdowns, popovers)
 
@@ -82,6 +84,16 @@ hand-styled controls; when you edit one of those blocks, move it to the primitiv
   (`resolveEngineForProfile`, `unreal::resolve_engine_for_project`). They show up in the
   Hub under "Sem engine específica" until the user links one.
 - Auto-detection pre-selects only launcher projects.
+- No project ever falls back to another install: `resolveEngineForProfile` /
+  `unreal::resolve_engine_for_project` return nothing when neither the engine link nor the
+  `.uproject` association matches, and the Hub shows the project under "Sem engine específica".
+  Association matching lives in one place per side (`engineMatchesAssociation` /
+  `unreal::engine_matches_association`, major.minor only).
+- One profile per `.uproject`: `ProfileService::save` rejects a second profile for the same file.
+- Removing projects goes through `deleteProfiles` (bulk, keeps the active profile valid).
+  Removing an engine removes the projects listed under it, after a `ForgeConfirmDialog`.
+- Project health checks (duplicates, missing files, wrong or broken engine links) are rules in
+  `src/utils/projectAudit.ts`; add a rule there instead of special-casing the Hub.
 
 ### Project page
 
@@ -89,8 +101,13 @@ hand-styled controls; when you edit one of those blocks, move it to the primitiv
   sections (Overview, Build, Unreal, Git, Steam, Versioning, Export) and the sub-pages of each.
   A new project setting goes into an existing section's page, or becomes a new page in that list.
   Never open a second place (modal, drawer, standalone screen) to edit the same settings.
-- Screens in `PROJECT_SCOPED_SCREENS` are rendered under `ProjectConfigHeader`; they do not draw
-  their own "Back to Hub" button, project title or step tabs.
+- Screens in `PROJECT_SCOPED_SCREENS` are rendered under `ProjectConfigHeader` (breadcrumb
+  `Hub › Project`, branch, build button) next to `ProjectNavRail`. The rail is the only project
+  navigation: every section is always listed and the sub-pages of the current one unfold under it.
+  Never add a second row of tabs, a "Back" button or a footer that chains pages like a wizard.
+- Project pages draw no `ForgePageHeader` or `ForgeFooterBar`. They render inside
+  `ProjectPageBody`, which centers them on the shared `PROJECT_PAGE_COLUMN`; page actions go in
+  its `actions` slot. Settings autosave, so there are no "Save and go back" buttons.
 - The build mode (build + Steam, build only, Steam only) comes from `useBuildWorkflow`, so the
   Hub, the header button and the Build tab always show the same choice.
 
@@ -106,6 +123,10 @@ hand-styled controls; when you edit one of those blocks, move it to the primitiv
 - Use the tokens from `useMotionTokens()` (`popover`, `dialog`, `press`, ...).
 - Do not put CSS `hover:scale-*` on bordered or rounded elements (WebView2 blurs and
   clips them). Animate the inner glyph with the `press` variants instead.
+- Selection never changes a control's size: keep the same `font-weight` in both states and use
+  `transition-colors`, never `transition-all` (it animates weight and box-shadow and makes
+  tabs flicker). Draw the selected state with `ForgeChoiceButton` or `ActiveIndicator`, so the
+  highlight slides between options instead of popping.
 
 ## 9. Before opening a PR
 

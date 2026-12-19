@@ -292,7 +292,7 @@ export const AnimatedTabContent: React.FC<{
 };
 
 /**
- * Overlapping horizontal crossfade between keyed contents: the outgoing and incoming views
+ * Overlapping directional crossfade between keyed contents: the outgoing and incoming views
  * share the same box, so the area never goes blank mid-transition. The container must
  * provide a positioned, sized box.
  */
@@ -300,14 +300,15 @@ export const SlideCrossfade: React.FC<{
   contentKey: string;
   direction: number;
   children: React.ReactNode;
+  axis?: "x" | "y";
   className?: string;
-}> = ({ contentKey, direction, children, className = "" }) => (
+}> = ({ contentKey, direction, children, axis = "x", className = "" }) => (
   <AnimatePresence initial={false} custom={direction}>
     <AnimatedTabContent
       key={contentKey}
       tabKey={contentKey}
       direction={direction}
-      axis="x"
+      axis={axis}
       className={`absolute inset-0 ${className}`}
     >
       {children}

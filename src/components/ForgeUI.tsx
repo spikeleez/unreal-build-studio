@@ -554,16 +554,23 @@ interface NavEntry {
   icon: React.FC<{ className?: string }>;
 }
 
-const PRIMARY_NAV: NavEntry[] = [
-  { id: "overview", pt: "Hub", en: "Hub", icon: ForgeIconOverview },
-  { id: "history", pt: "Histórico de builds", en: "Build history", icon: ForgeIconHistory },
-  { id: "automation", pt: "Fila & agendamento", en: "Queue & schedule", icon: ForgeIconAutomation },
-  { id: "cloud", pt: "Nuvem", en: "Cloud", icon: Cloud },
-  { id: "notifications", pt: "Notificações", en: "Notifications", icon: ForgeIconBell },
+/** Sidebar entries, grouped; groups are split by a divider. */
+const PRIMARY_NAV_GROUPS: readonly (readonly NavEntry[])[] = [
+  [
+    { id: "overview", pt: "Hub", en: "Hub", icon: ForgeIconOverview },
+    { id: "history", pt: "Histórico de builds", en: "Build history", icon: ForgeIconHistory },
+  ],
+  [
+    { id: "automation", pt: "Fila & agendamento", en: "Queue & schedule", icon: ForgeIconAutomation },
+    { id: "cloud", pt: "Nuvem", en: "Cloud", icon: Cloud },
+    { id: "notifications", pt: "Notificações", en: "Notifications", icon: ForgeIconBell },
+  ],
 ];
 
 export const ForgeSidebar: React.FC<{
   screen: ScreenId;
+  /** Screens that live under the Hub (project pages, runs), so the Hub entry stays selected. */
+  hubScreens: ReadonlySet<ScreenId>;
   onNavigate: (s: ScreenId) => void;
   theme: ThemeMode;
   onChangeTheme: (t: ThemeMode, ev?: React.MouseEvent<HTMLButtonElement>) => void;
@@ -576,6 +583,7 @@ export const ForgeSidebar: React.FC<{
   onOpenUpdates?: () => void;
 }> = ({
   screen,
+  hubScreens,
   onNavigate,
   theme,
   onChangeTheme,
@@ -604,28 +612,7 @@ export const ForgeSidebar: React.FC<{
   const isNavActive = (id: ScreenId): boolean => {
     if (screen === id) return true;
     if (id === "history" && screen === "build_details") return true;
-    if (
-      id === "overview" &&
-      (screen === "platform_build" ||
-        screen === "source" ||
-        screen === "version" ||
-        screen === "unreal" ||
-        screen === "maps" ||
-        screen === "advanced" ||
-        screen === "output" ||
-        screen === "steam" ||
-        screen === "depots" ||
-        screen === "steam_guard" ||
-        screen === "review" ||
-        screen === "run" ||
-        screen === "failure" ||
-        screen === "cancelled" ||
-        screen === "export_config" ||
-        screen === "onboarding")
-    ) {
-      return true;
-    }
-    return false;
+    return id === "overview" && hubScreens.has(screen);
   };
 
   const showCompactTooltip = (
@@ -765,7 +752,17 @@ export const ForgeSidebar: React.FC<{
             </span>
           )}
           <nav className="flex flex-col gap-[4px]">
-            {PRIMARY_NAV.map((item) => renderNavItem(item, false))}
+            {PRIMARY_NAV_GROUPS.map((group, index) => (
+              <React.Fragment key={group[0].id}>
+                {index > 0 && (
+                  <span
+                    aria-hidden="true"
+                    className={`my-[6px] h-[1px] bg-[var(--divider)] ${isCompact ? "mx-[8px]" : "mx-[10px]"}`}
+                  />
+                )}
+                {group.map((item) => renderNavItem(item, false))}
+              </React.Fragment>
+            ))}
           </nav>
         </div>
       </div>

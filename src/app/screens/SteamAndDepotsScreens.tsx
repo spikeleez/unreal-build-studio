@@ -79,7 +79,6 @@ export const SteamScreen: React.FC = () => {
         if (dir) setExistingUploadDir(dir);
       }}
       onOpenReviewUpload={() => openReview("upload")}
-      onOpenReviewFull={() => openReview("full")}
       onTestSteamLogin={() => void startPipeline("steam_login_test")}
       onNavigate={setScreen}
     />
@@ -92,7 +91,6 @@ export const DepotsScreen: React.FC = () => {
     openReview,
     previewOutDir,
     profile,
-    setScreen,
     vdfPreview,
   } = useWorkspace();
 
@@ -109,7 +107,6 @@ export const DepotsScreen: React.FC = () => {
         });
         openReview("upload");
       }}
-      onNavigate={setScreen}
     />
   );
 };

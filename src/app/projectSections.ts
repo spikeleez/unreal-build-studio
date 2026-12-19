@@ -1,4 +1,7 @@
+import type React from "react";
+import { GitBranch, LayoutDashboard, Play, Share2, Tag } from "lucide-react";
 import type { ScreenId } from "../components/ForgeUI";
+import { BrandIconSteamMono, BrandIconUnreal } from "../components/BrandIcons";
 import { readRememberedState, writeRememberedState } from "../hooks/useRememberedState";
 
 export type ProjectSectionId =
@@ -16,10 +19,15 @@ export interface ProjectPageDef {
   en: string;
 }
 
+/** Sections of the same group are listed together; groups are split by a divider. */
+export type ProjectSectionGroup = "workspace" | "configuration" | "sharing";
+
 export interface ProjectSectionDef {
   id: ProjectSectionId;
   pt: string;
   en: string;
+  group: ProjectSectionGroup;
+  icon: React.FC<{ className?: string }>;
   pages: readonly ProjectPageDef[];
   /** Screens that belong to the section without having a sub-tab of their own. */
   innerScreens?: readonly ScreenId[];
@@ -30,18 +38,24 @@ export const PROJECT_SECTIONS: readonly ProjectSectionDef[] = [
     id: "overview",
     pt: "Visão geral",
     en: "Overview",
+    group: "workspace",
+    icon: LayoutDashboard,
     pages: [{ screen: "project_overview", pt: "Visão geral", en: "Overview" }],
   },
   {
     id: "build",
     pt: "Build",
     en: "Build",
+    group: "workspace",
+    icon: Play,
     pages: [{ screen: "platform_build", pt: "Build", en: "Build" }],
   },
   {
     id: "unreal",
     pt: "Unreal",
     en: "Unreal",
+    group: "configuration",
+    icon: BrandIconUnreal,
     pages: [
       { screen: "project_unreal", pt: "Essencial", en: "Essentials" },
       { screen: "unreal", pt: "Engine e configurações", en: "Engine & configurations" },
@@ -54,6 +68,8 @@ export const PROJECT_SECTIONS: readonly ProjectSectionDef[] = [
     id: "git",
     pt: "Git",
     en: "Git",
+    group: "configuration",
+    icon: GitBranch,
     pages: [
       { screen: "project_git", pt: "Essencial", en: "Essentials" },
       { screen: "source", pt: "Checkout e origem", en: "Checkout & source" },
@@ -63,6 +79,8 @@ export const PROJECT_SECTIONS: readonly ProjectSectionDef[] = [
     id: "steam",
     pt: "Steam",
     en: "Steam",
+    group: "configuration",
+    icon: BrandIconSteamMono,
     pages: [
       { screen: "project_steam", pt: "Essencial", en: "Essentials" },
       { screen: "steam", pt: "Conta e destino", en: "Account & target" },
@@ -74,6 +92,8 @@ export const PROJECT_SECTIONS: readonly ProjectSectionDef[] = [
     id: "version",
     pt: "Versionamento",
     en: "Versioning",
+    group: "configuration",
+    icon: Tag,
     pages: [
       { screen: "project_version", pt: "Essencial", en: "Essentials" },
       { screen: "version", pt: "Detalhes da versão", en: "Version details" },
@@ -81,8 +101,10 @@ export const PROJECT_SECTIONS: readonly ProjectSectionDef[] = [
   },
   {
     id: "export",
-    pt: "Exportar",
-    en: "Export",
+    pt: "Exportar perfil",
+    en: "Export profile",
+    group: "sharing",
+    icon: Share2,
     pages: [{ screen: "export_config", pt: "Exportar", en: "Export" }],
   },
 ];

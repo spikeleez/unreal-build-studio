@@ -11,6 +11,7 @@ import {
   ForgeStatusBadge,
   ForgeTextField,
 } from "../ForgeUI";
+import { ForgeChoiceButton } from "../ForgeChoiceButton";
 import { useI18n } from "../../i18n";
 import type {
   BuildProfile,
@@ -239,9 +240,11 @@ export const ProjectGitPanel: React.FC<ProjectGitPanelProps> = ({
             ).map((opt) => {
               const active = gc.targetMode === opt.id;
               return (
-                <button
+                <ForgeChoiceButton
                   key={opt.id}
-                  type="button"
+                  role="radio"
+                  indicatorId="project-git-target-mode"
+                  active={active}
                   onClick={() => {
                     const nextBranch =
                       opt.id === "default_branch"
@@ -253,14 +256,10 @@ export const ProjectGitPanel: React.FC<ProjectGitPanelProps> = ({
                           "";
                     onSelectBranchOrMode(opt.id, nextBranch);
                   }}
-                  className={`h-[30px] rounded-[8px] text-[11.5px] cursor-pointer transition-all ${
-                    active
-                      ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
-                      : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
-                  }`}
+                  className="h-[30px] rounded-[8px] text-[11.5px] font-medium"
                 >
                   {t(opt.pt, opt.en)}
-                </button>
+                </ForgeChoiceButton>
               );
             })}
           </div>

@@ -453,9 +453,10 @@ export function useAppController() {
 
   const selectProfile = (id: string) => {
     setActiveProfileId(id);
-    const target = profiles.find((p) => p.id === id) ?? null;
-    if (settings) {
-      void persistSettings({ ...settings, activeProfileId: id });
+    const target = profilesRef.current.find((p) => p.id === id) ?? null;
+    const currentSettings = settingsRef.current;
+    if (currentSettings) {
+      void persistSettings({ ...currentSettings, activeProfileId: id });
     }
     if (target) {
       api
@@ -463,7 +464,7 @@ export function useAppController() {
         .then(setProfileSecrets)
         .catch(() => setProfileSecrets(EMPTY_PROFILE_SECRETS));
       void refreshProjectAndGit(target, false);
-      void refreshDiskAndSdk(target, settings);
+      void refreshDiskAndSdk(target, currentSettings);
     }
   };
 
@@ -1128,31 +1129,47 @@ export function useAppController() {
     }
   };
 
-  const deleteProfile = async (profile: BuildProfile) => {
-    if (profiles.length <= 1) {
-      // Clear uproject binding cleanly instead of refusing removal on the only project
-      const cleared: BuildProfile = {
-        ...profile,
-        uprojectPath: "",
-        name: t("Novo Projeto", "New Project"),
-      };
-      await saveSpecificProfile(cleared);
-      showToast(t(`Projeto "${profile.name}" removido do Hub.`, `Project "${profile.name}" removed from Hub.`));
-      return;
+  /** Removes profiles from the Hub and returns how many were removed. The last profile left is cleared instead of deleted. */
+  const deleteProfiles = async (targets: BuildProfile[]): Promise<number> => {
+    if (targets.length === 0) return 0;
+    const targetIds = new Set(targets.map((p) => p.id));
+    const wasActiveRemoved = targetIds.has(activeProfileId);
+    const keepCleared = profilesRef.current.every((p) => targetIds.has(p.id))
+      ? targets[0]
+      : null;
+
+    let removed = 0;
+    for (const profile of targets) {
+      if (keepCleared && profile.id === keepCleared.id) {
+        await saveSpecificProfile({
+          ...profile,
+          uprojectPath: "",
+          engineIdOverride: null,
+          name: t("Novo Projeto", "New Project"),
+        });
+        removed += 1;
+        continue;
+      }
+      removeProfile(profile.id);
+      try {
+        await api.deleteProfile(profile.id);
+        removed += 1;
+      } catch (e) {
+        upsertProfile(profile);
+        showToast(
+          t(
+            `Erro removendo "${profile.name}": ${String(e)}`,
+            `Error removing "${profile.name}": ${String(e)}`
+          )
+        );
+      }
     }
-    removeProfile(profile.id);
-    try {
-      await api.deleteProfile(profile.id);
-    } catch (e) {
-      upsertProfile(profile);
-      showToast(t(`Erro removendo projeto: ${String(e)}`, `Error removing project: ${String(e)}`));
-      return;
-    }
+
     const remaining = profilesRef.current;
-    if (activeProfileId === profile.id && remaining[0]) {
+    if (wasActiveRemoved && !keepCleared && remaining[0]) {
       await selectProfile(remaining[0].id);
     }
-    showToast(t(`Projeto "${profile.name}" removido do Hub.`, `Project "${profile.name}" removed from Hub.`));
+    return removed;
   };
 
   const openExportProfile = async (target: BuildProfile) => {
@@ -1471,7 +1488,7 @@ export function useAppController() {
       syncSubmodules,
       startPipeline,
       importProfileJson,
-      deleteProfile,
+      deleteProfiles,
       openExportProfile,
       exportLogsTxt,
       exportHistoryCsv,

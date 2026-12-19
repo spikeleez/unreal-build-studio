@@ -547,7 +547,7 @@ export const OutputStructureConfigurator: React.FC<OutputStructureConfiguratorPr
               onClick={() => setBuilderOpen((v) => !v)}
               className={`h-[26px] px-[9px] rounded-[7px] border text-[11px] font-medium flex items-center gap-[5px] cursor-pointer transition-colors ${
                 builderOpen
-                  ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
+                  ? "forge-tab-active text-[var(--profile-ink)]"
                   : "border-[var(--divider)] bg-[var(--fill-primary)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
               }`}
             >

@@ -1,6 +1,6 @@
 import React, { useEffect } from "react";
 import { api } from "../../api/tauri";
-import { ElasticScrollArea } from "../../components/MotionPrimitives";
+import { ProjectPageBody } from "../../components/projectPage/ProjectPageBody";
 import { ProjectBuildPanel } from "../../components/projectPage/ProjectBuildPanel";
 import { ProjectGitPanel } from "../../components/projectPage/ProjectGitPanel";
 import { ProjectInfoPanel } from "../../components/projectPage/ProjectInfoPanel";
@@ -9,18 +9,6 @@ import { ProjectVersionPanel } from "../../components/projectPage/ProjectVersion
 import { useI18n } from "../../i18n";
 import type { BuildProfile } from "../../types/models";
 import { useWorkspace } from "../AppControllerContext";
-
-const ProjectPanelPage: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <div className="h-full flex flex-col min-w-0 overflow-hidden">
-    <ElasticScrollArea
-      wrapperClassName="flex-1 min-h-0"
-      className="px-[40px] pt-[18px] pb-[28px]"
-      contentClassName="flex flex-col gap-[16px] max-w-[1120px]"
-    >
-      {children}
-    </ElasticScrollArea>
-  </div>
-);
 
 export const ProjectOverviewScreen: React.FC = () => {
   const {
@@ -40,7 +28,7 @@ export const ProjectOverviewScreen: React.FC = () => {
   } = useWorkspace();
 
   return (
-    <ProjectPanelPage>
+    <ProjectPageBody>
       <ProjectInfoPanel
         profile={profile}
         engines={engines}
@@ -60,7 +48,7 @@ export const ProjectOverviewScreen: React.FC = () => {
         }}
         onShowToast={showToast}
       />
-    </ProjectPanelPage>
+    </ProjectPageBody>
   );
 };
 
@@ -81,7 +69,7 @@ export const ProjectUnrealScreen: React.FC = () => {
   } = useWorkspace();
 
   return (
-    <ProjectPanelPage>
+    <ProjectPageBody>
       <ProjectBuildPanel
         profile={profile}
         settings={settings}
@@ -96,7 +84,7 @@ export const ProjectUnrealScreen: React.FC = () => {
         onChangeProfile={changeProfile}
         onOpenCloudTab={() => setScreen("cloud")}
       />
-    </ProjectPanelPage>
+    </ProjectPageBody>
   );
 };
 
@@ -166,7 +154,7 @@ export const ProjectGitScreen: React.FC = () => {
   };
 
   return (
-    <ProjectPanelPage>
+    <ProjectPageBody>
       <ProjectGitPanel
         profile={profile}
         inspection={inspection}
@@ -187,7 +175,7 @@ export const ProjectGitScreen: React.FC = () => {
         onPickWorktreeDir={() => void handlePickWorktreeDir()}
         onOpenGlobalGithubSettings={() => openSettings("integrations")}
       />
-    </ProjectPanelPage>
+    </ProjectPageBody>
   );
 };
 
@@ -252,7 +240,7 @@ export const ProjectSteamScreen: React.FC = () => {
   };
 
   return (
-    <ProjectPanelPage>
+    <ProjectPageBody>
       <ProjectSteamPanel
         profile={profile}
         defaultSdkPath={settings.defaultSteamSdkPath}
@@ -272,7 +260,7 @@ export const ProjectSteamScreen: React.FC = () => {
         onOpenGlobalSteamSettings={() => openSettings("integrations")}
         onUploadExistingBuild={() => void handleUploadExistingBuild()}
       />
-    </ProjectPanelPage>
+    </ProjectPageBody>
   );
 };
 
@@ -281,7 +269,7 @@ export const ProjectVersionScreen: React.FC = () => {
     useWorkspace();
 
   return (
-    <ProjectPanelPage>
+    <ProjectPageBody>
       <ProjectVersionPanel
         profile={profile}
         gitStatus={gitStatus}
@@ -293,6 +281,6 @@ export const ProjectVersionScreen: React.FC = () => {
         }}
         onShowToast={showToast}
       />
-    </ProjectPanelPage>
+    </ProjectPageBody>
   );
 };

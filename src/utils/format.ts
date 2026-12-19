@@ -150,18 +150,22 @@ export function resolveEngineForProfile(
     );
     if (exact) return exact;
   }
+  // Mirrors unreal::resolve_engine_for_project: no fallback to another install, an
+  // unresolved project stays unlinked until the user picks its engine.
+  return engines.find((e) => engineMatchesAssociation(e, association)) ?? null;
+}
+
+/** Mirrors unreal::engine_matches_association in the backend. */
+export function engineMatchesAssociation(
+  engine: EngineInstallation,
+  association: string
+): boolean {
   const assoc = association.trim();
-  if (assoc) {
-    const matched = engines.find(
-      (e) =>
-        e.id.toLowerCase() === assoc.toLowerCase() ||
-        e.version.startsWith(assoc) ||
-        `${e.majorVersion}.${e.minorVersion}` === assoc
-    );
-    if (matched) return matched;
-  }
-  // Mirrors unreal::resolve_engine_for_project: source-engine projects never fall back.
-  return classifyEngineAssociation(assoc) === "launcher" ? engines[0] ?? null : null;
+  if (!assoc) return false;
+  if (engine.id.toLowerCase() === assoc.toLowerCase()) return true;
+  if (classifyEngineAssociation(assoc) !== "launcher") return false;
+  const [major, minor] = assoc.split(".").map((part) => Number(part));
+  return major === engine.majorVersion && minor === engine.minorVersion;
 }
 
 /** Mirrors discovery::classify_engine_association in the backend. */
@@ -373,4 +377,14 @@ export function buildSteamRecommendedUnrealConfig(
     additionalPakOptions: "",
     cmdline: "",
   };
+}
+
+export function getEngineFolderLabel(engine: EngineInstallation): string {
+  const parts = engine.installDir.replace(/\//g, "\\").split("\\").filter(Boolean);
+  const tail = parts[parts.length - 1];
+  if (tail && /^ue_/i.test(tail)) return tail;
+  if (engine.majorVersion > 0) {
+    return `UE_${engine.majorVersion}.${engine.minorVersion}`;
+  }
+  return engine.id ? `UE_${engine.id}` : engine.name;
 }

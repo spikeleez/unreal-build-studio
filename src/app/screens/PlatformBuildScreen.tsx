@@ -46,7 +46,6 @@ export const PlatformBuildScreen: React.FC = () => {
       isRunning={isRunning}
       onChangeProfile={changeProfile}
       onChangeExistingUploadDir={setExistingUploadDir}
-      onBackToHub={() => setScreen("overview")}
       onNavigate={setScreen}
       onStartPipeline={(mode) =>
         startPipeline(mode, mode === "steam_only" ? existingUploadDir : null)
