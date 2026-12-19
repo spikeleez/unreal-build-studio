@@ -5,7 +5,6 @@ import { useWorkspace } from "../AppControllerContext";
 export const PlatformBuildScreen: React.FC = () => {
   const {
     changeProfile,
-    checkoutActiveBranch,
     engines,
     existingUploadDir,
     gitStatus,
@@ -19,8 +18,6 @@ export const PlatformBuildScreen: React.FC = () => {
     previewConfigLayouts,
     profile,
     profiles,
-    pullBranch,
-    pullingBranch,
     resetProjectToRepo,
     saveProjectToRepo,
     sdkInfo,
@@ -47,11 +44,8 @@ export const PlatformBuildScreen: React.FC = () => {
       previewConfigLayouts={previewConfigLayouts}
       existingUploadDir={existingUploadDir}
       isRunning={isRunning}
-      pullingBranch={pullingBranch}
       onChangeProfile={changeProfile}
       onChangeExistingUploadDir={setExistingUploadDir}
-      onSelectBranch={checkoutActiveBranch}
-      onPullBranch={(b) => pullBranch(b, false)}
       onBackToHub={() => setScreen("overview")}
       onNavigate={setScreen}
       onStartPipeline={(mode) =>

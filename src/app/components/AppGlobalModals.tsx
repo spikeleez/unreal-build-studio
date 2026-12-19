@@ -3,7 +3,6 @@ import { api } from "../../api/tauri";
 import { AutoDetectModal } from "../../components/AutoDetectModal";
 import { McpApprovalModal } from "../../components/McpApprovalModal";
 import { ProfileImportWizardModal } from "../../components/ProfileImportWizardModal";
-import { ProjectOverlayModal } from "../../components/projectOverlay/ProjectOverlayModal";
 import { UpdateAvailableModal } from "../../components/UpdateAvailableModal";
 import { ActiveTaskExitModal, CloseAppModal } from "../../components/TrayUI";
 import type { ArtifactCleanupResult } from "../../types/models";
@@ -15,7 +14,7 @@ import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
 import { useMcpApprovals } from "../hooks/useMcpApprovals";
 
 export const AppGlobalModals: React.FC = () => {
-  const { modals, closeFlow, traySnapshot, actions, autoDetect, profileImport, projectOverlay, updates } =
+  const { modals, closeFlow, traySnapshot, actions, autoDetect, profileImport, updates } =
     useAppControllerContext();
   const mcpApprovals = useMcpApprovals();
   const {
@@ -52,8 +51,6 @@ export const AppGlobalModals: React.FC = () => {
 
   return (
     <>
-      <ProjectOverlayModal />
-
       <ProfileImportWizardModal
         open={profileImport.open}
         applying={profileImport.applying}
@@ -64,7 +61,6 @@ export const AppGlobalModals: React.FC = () => {
         onApply={profileImport.apply}
         onOpenCloudTab={() => {
           profileImport.dismiss();
-          projectOverlay.closeOverlay();
           setScreen("cloud");
         }}
       />

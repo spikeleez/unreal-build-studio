@@ -27,7 +27,6 @@ import {
   XCircle,
 } from "lucide-react";
 import { api } from "../api/tauri";
-import type { ProjectOverlayTab } from "../app/hooks/useProjectOverlay";
 import type { HubGameProfileRequest } from "../app/useAppController";
 import {
   getCachedHubQuick,
@@ -171,7 +170,7 @@ export interface HubOverviewViewProps {
   onDeleteProfile: (p: BuildProfile) => Promise<void>;
   onRefreshActiveGit: () => Promise<void>;
   onNavigate: (s: ScreenId) => void;
-  onOpenProjectOverlay: (profile: BuildProfile, tab?: ProjectOverlayTab) => void;
+  onOpenProject: (profile: BuildProfile, screen?: ScreenId) => void;
   onQuickStartPlatformBuild: (profile: BuildProfile, platform: "Win64" | "Android" | "Linux") => Promise<void>;
   onOpenPlatformBuild: (profile: BuildProfile) => Promise<void>;
   onOpenBuildDetails: (entry: BuildHistoryEntry) => void;
@@ -216,7 +215,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
   onDeleteProfile,
   onRefreshActiveGit,
   onNavigate,
-  onOpenProjectOverlay,
+  onOpenProject,
   onQuickStartPlatformBuild,
   onOpenPlatformBuild,
   onOpenBuildDetails,
@@ -903,8 +902,8 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                             <div className="flex items-center gap-[14px] min-w-0 flex-1">
                               <button
                                 type="button"
-                                onClick={() => onOpenProjectOverlay(proj)}
-                                title={t("Abrir painel do projeto sobre o Hub", "Open project panel over Hub")}
+                                onClick={() => onOpenProject(proj)}
+                                title={t("Abrir a página do projeto", "Open the project page")}
                                 className="cursor-pointer shrink-0 group focus:outline-none"
                               >
                                 <ProjectCoverCard
@@ -921,7 +920,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                 <div className="flex items-center gap-[8px] flex-wrap">
                                   <button
                                     type="button"
-                                    onClick={() => onOpenProjectOverlay(proj)}
+                                    onClick={() => onOpenProject(proj)}
                                     title={t("Abrir informações e configurações do projeto", "Open project info & settings")}
                                     className="text-[14.5px] leading-[19px] font-bold text-[var(--label-primary)] hover:text-[var(--profile-ink)] transition-colors cursor-pointer truncate max-w-[230px] text-left"
                                   >
@@ -930,7 +929,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
 
                                   <button
                                     type="button"
-                                    onClick={() => onOpenProjectOverlay(proj, "version")}
+                                    onClick={() => onOpenProject(proj, "project_version")}
                                     title={t(
                                       "Versionamento Inteligente — clique para ajustar incremento",
                                       "Smart Versioning — click to adjust increment"
@@ -1072,8 +1071,8 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                     <div className="relative">
                                       <HubToolIconButton
                                         title={t(
-                                          "Painéis do projeto (Info, Build, Git, Steam, Versionamento)",
-                                          "Project panels (Info, Build, Git, Steam, Versioning)"
+                                          "Mais ações do projeto",
+                                          "More project actions"
                                         )}
                                         onClick={(e) => {
                                           projectMenuAnchorRef.current = e.currentTarget;
@@ -1093,7 +1092,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                             onClose={() => setOpenProjectMenuId(null)}
                                             onConfigureProject={() => {
                                               setOpenProjectMenuId(null);
-                                              onOpenProjectOverlay(proj, "info");
+                                              onOpenProject(proj, "project_overview");
                                             }}
                                             onCompileCpp={() => {
                                               setOpenProjectMenuId(null);
@@ -1454,7 +1453,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
             onLinkEngine={(proj, engineId) =>
               void onSaveSpecificProfile({ ...proj, engineIdOverride: engineId })
             }
-            onOpenProject={(proj) => onOpenProjectOverlay(proj)}
+            onOpenProject={(proj) => onOpenProject(proj)}
             onRemove={(proj) => setPendingDelete(proj)}
           />
         )}
@@ -1469,8 +1468,8 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                 `${formatBytes(diskInfo.freeBytes, lang)} free · Click platform icons to build or (···) to configure.`
               )
             : t(
-                "Clique em Windows, Android ou Linux para iniciar uma build, ou em (···) para configurar o projeto.",
-                "Click Windows, Android or Linux to start building, or (···) to configure a project."
+                "Clique em Windows, Android ou Linux para iniciar uma build, ou no nome do projeto para abrir a página dele.",
+                "Click Windows, Android or Linux to start building, or a project's name to open its page."
               )}
         </span>
 
@@ -1808,7 +1807,7 @@ const ProjectMoreMenu: React.FC<{
               {t("Configurar projeto", "Configure project")}
             </span>
             <span className="text-[10.5px] text-[var(--label-secondary)] truncate">
-              {t("Info, Build, Git, Steam & Versão", "Info, Build, Git, Steam & Version")}
+              {t("Página do projeto: Build, Unreal, Git, Steam e versão", "Project page: Build, Unreal, Git, Steam & version")}
             </span>
           </div>
         </div>

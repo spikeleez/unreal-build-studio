@@ -1,20 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  getCachedRepoConfig,
-  setCachedRepoConfig,
-  warmBranchesInBackground,
-} from "../app/services/fastCache";
+import React, { useEffect, useMemo, useState } from "react";
+import { getCachedRepoConfig, setCachedRepoConfig } from "../app/services/fastCache";
 import {
   AlertTriangle,
-  ArrowDown,
-  ArrowLeft,
-  ChevronDown,
   ChevronRight,
   Download,
   FileCode2,
   FolderOpen,
   GitBranch,
-  Loader2,
   Package,
   Play,
   Rocket,
@@ -23,7 +15,6 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { api } from "../api/tauri";
-import { BranchSwitcherPopover } from "../components/BranchSwitcherPopover";
 import {
   BrandIconSteamMono,
   BrandIconUnreal,
@@ -44,7 +35,6 @@ import { useI18n } from "../i18n";
 import type {
   BuildProfile,
   EngineInstallation,
-  GitBranchPullResult,
   GitRepoStatus,
   GlobalSettings,
   PipelineActionMode,
@@ -64,11 +54,9 @@ import { ProjectCoverCard } from "../components/ProjectCoverCard";
 import { formatReadablePath } from "../utils/outputPattern";
 import { resolveSingleProjectCoverPalette } from "../utils/projectCover";
 import {
-  findLocalBranchInfo,
   resolveEngineForProfile,
   resolveTargetBranchDisplay,
 } from "../utils/format";
-import { getParentDir } from "../utils/paths";
 import {
   ConfigVariantOptions,
   VARIANTS_FOLDER_NAME,
@@ -76,9 +64,9 @@ import {
   resolveConfigVariantSelectValue,
   withConfigVariant,
 } from "../components/ConfigVariants";
-import { useRememberedState } from "../hooks/useRememberedState";
+import { useBuildWorkflow, type BuildWorkflowMode } from "../app/hooks/useBuildWorkflow";
 
-export type PlatformWorkflowMode = "full_pipeline" | "unreal_only" | "steam_only";
+export type PlatformWorkflowMode = BuildWorkflowMode;
 
 const PLATFORMS: {
   id: "Win64" | "Android" | "Linux";
@@ -106,11 +94,8 @@ export const PlatformBuildView: React.FC<{
   previewConfigLayouts?: ConfigLayoutPreview[];
   existingUploadDir: string | null;
   isRunning: boolean;
-  pullingBranch: string | null;
   onChangeProfile: (p: BuildProfile) => void;
   onChangeExistingUploadDir: (dir: string | null) => void;
-  onSelectBranch: (branchName: string) => Promise<boolean>;
-  onPullBranch: (branchName: string) => Promise<GitBranchPullResult | null>;
   onBackToHub: () => void;
   onNavigate: (s: ScreenId) => void;
   onStartPipeline: (mode: PipelineActionMode) => Promise<void>;
@@ -133,11 +118,8 @@ export const PlatformBuildView: React.FC<{
   previewConfigLayouts,
   existingUploadDir,
   isRunning,
-  pullingBranch,
   onChangeProfile,
   onChangeExistingUploadDir,
-  onSelectBranch,
-  onPullBranch,
   onBackToHub,
   onNavigate,
   onStartPipeline,
@@ -153,8 +135,6 @@ export const PlatformBuildView: React.FC<{
       : null
   );
   const [repoBusy, setRepoBusy] = useState(false);
-  const [branchPopoverOpen, setBranchPopoverOpen] = useState(false);
-  const branchAnchorRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -181,13 +161,7 @@ export const PlatformBuildView: React.FC<{
     };
   }, [profile]);
 
-  const initialWorkflow: PlatformWorkflowMode = profile.steamConfig.enabledInPipeline
-    ? "full_pipeline"
-    : "unreal_only";
-  const [workflow, setWorkflow] = useRememberedState<PlatformWorkflowMode>(
-    `platformBuild.workflow.${profile.id}`,
-    initialWorkflow
-  );
+  const [workflow, handleSelectWorkflow] = useBuildWorkflow(profile, onChangeProfile);
   const showSteamPanel = workflow !== "unreal_only";
   const motionTokens = useMotionTokens();
 
@@ -212,22 +186,9 @@ export const PlatformBuildView: React.FC<{
 
   const projectDisplayName =
     inspection?.displayName || inspection?.projectName || profile.name;
-  const projectDir =
-    inspection?.projectDir || getParentDir(profile.uprojectPath) || "—";
   const configVariants = inspection?.configVariants ?? [];
   const selectedConfigVariant = getSelectedConfigVariant(profile);
   const branchDisplay = resolveTargetBranchDisplay(profile, gitStatus);
-  const activeBranchInfo = findLocalBranchInfo(gitStatus, branchDisplay);
-  const branchBehind = activeBranchInfo?.behind ?? 0;
-  const gitRootDir = gitStatus?.repoRoot || (projectDir !== "—" ? projectDir : "");
-  const canPullActiveBranch =
-    Boolean(gitStatus?.isGitRepo) &&
-    workflow !== "steam_only" &&
-    profile.gitConfig.targetMode !== "commit" &&
-    Boolean(branchDisplay) &&
-    branchDisplay !== "HEAD" &&
-    branchDisplay !== "default";
-  const isPullingActiveBranch = Boolean(pullingBranch);
 
   const sdkReady = Boolean(sdkInfo?.valid);
   const hasUproject = profile.uprojectPath.trim().length > 0;
@@ -276,15 +237,6 @@ export const PlatformBuildView: React.FC<{
       ...profile,
       steamConfig: { ...sc, ...partial },
     });
-  };
-
-  const handleSelectWorkflow = (next: PlatformWorkflowMode) => {
-    setWorkflow(next);
-    if (next === "full_pipeline" && !sc.enabledInPipeline) {
-      patchSc({ enabledInPipeline: true });
-    } else if (next === "unreal_only" && sc.enabledInPipeline) {
-      patchSc({ enabledInPipeline: false });
-    }
   };
 
   const handlePickOutputRoot = async () => {
@@ -379,24 +331,11 @@ export const PlatformBuildView: React.FC<{
 
   return (
     <div className="h-full flex flex-col min-w-0 overflow-hidden">
-      {/* Top Back Row + Platform Switcher */}
+      {/* Platform Switcher */}
       <div className="px-[40px] pt-[18px] pb-[20px] flex items-center justify-between gap-[16px] shrink-0">
-        <div className="flex items-center gap-[12px] min-w-0">
-          <button
-            type="button"
-            onClick={onBackToHub}
-            className="h-[32px] px-[12px] rounded-[9px] border border-[var(--divider)] bg-[var(--fill-primary)] hover:bg-[var(--fill-hover)] text-[12px] font-medium text-[var(--label-primary)] flex items-center gap-[6px] cursor-pointer transition-colors shrink-0"
-          >
-            <ArrowLeft className="w-[13px] h-[13px]" />
-            {t("Voltar ao Hub", "Back to Hub")}
-          </button>
-          <span className="text-[11px] leading-[14px] uppercase tracking-[0.05em] text-[var(--label-secondary)] truncate">
-            {t(
-              `HUB  /  ${projectDisplayName}  /  PLATAFORMA ${platformMeta.label}`,
-              `HUB  /  ${projectDisplayName}  /  PLATFORM ${platformMeta.label}`
-            )}
-          </span>
-        </div>
+        <span className="text-[11px] leading-[14px] uppercase tracking-[0.05em] text-[var(--label-secondary)] truncate">
+          {t(`PLATAFORMA ${platformMeta.label}`, `PLATFORM ${platformMeta.label}`)}
+        </span>
 
         {/* Platform Segmented Switcher */}
         <div className="h-[36px] rounded-[11px] border border-[var(--divider)] bg-[var(--fill-tertiary)] p-[3px] flex items-center gap-[3px] shrink-0">
@@ -441,94 +380,6 @@ export const PlatformBuildView: React.FC<{
             />
 
             <div className="flex items-center gap-[8px] flex-wrap min-w-0">
-              <div className="relative flex items-center gap-[4px]">
-                <button
-                  ref={branchAnchorRef}
-                  type="button"
-                  onMouseEnter={() => {
-                    if (gitRootDir) warmBranchesInBackground(gitRootDir);
-                  }}
-                  onClick={() => {
-                    if (gitStatus?.isGitRepo && gitRootDir) {
-                      setBranchPopoverOpen((prev) => !prev);
-                    } else {
-                      onNavigate("source");
-                    }
-                  }}
-                  title={
-                    gitStatus?.isGitRepo
-                      ? t(
-                          `${branchDisplay} — Trocar ou atualizar (pull) uma branch específica`,
-                          `${branchDisplay} — Switch or pull a specific branch`
-                        )
-                      : projectDir
-                  }
-                  className="h-[26px] px-[9px] rounded-[7px] border border-[var(--divider)] bg-[var(--fill-primary)] hover:bg-[var(--fill-hover)] flex items-center gap-[5px] text-[11.5px] font-mono text-[var(--label-primary)] cursor-pointer transition-colors"
-                >
-                  <GitBranch className="w-[12px] h-[12px] text-[var(--cyan)] shrink-0" />
-                  <span className="max-w-[320px] truncate">{branchDisplay}</span>
-                  {branchBehind > 0 && (
-                    <span
-                      className="inline-flex items-center gap-[1px] px-[4px] py-[0.5px] rounded bg-[rgba(255,214,10,0.16)] text-[10px] font-mono text-[var(--yellow)] shrink-0"
-                      title={t(
-                        `${branchBehind} commit(s) atrás do remoto`,
-                        `${branchBehind} commit(s) behind remote`
-                      )}
-                    >
-                      <ArrowDown className="w-[9px] h-[9px]" />
-                      {branchBehind}
-                    </span>
-                  )}
-                  {gitStatus?.isGitRepo && (
-                    <ChevronDown className="w-[11px] h-[11px] text-[var(--label-secondary)] shrink-0" />
-                  )}
-                </button>
-
-                {canPullActiveBranch && (
-                  <button
-                    type="button"
-                    disabled={isRunning || isPullingActiveBranch}
-                    onClick={() => void onPullBranch(branchDisplay)}
-                    title={t(
-                      `Fazer pull somente da branch "${branchDisplay}" (sem alterar outras branches)`,
-                      `Pull only branch "${branchDisplay}" (without affecting other branches)`
-                    )}
-                    className={`h-[26px] px-[8px] rounded-[7px] border flex items-center gap-[4px] text-[11px] font-medium cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-default ${
-                      branchBehind > 0
-                        ? "border-[rgba(255,214,10,0.45)] bg-[rgba(255,214,10,0.14)] text-[var(--yellow)] hover:bg-[rgba(255,214,10,0.22)]"
-                        : "border-[var(--divider)] bg-[var(--fill-primary)] text-[var(--label-secondary)] hover:bg-[var(--fill-hover)] hover:text-[var(--label-primary)]"
-                    }`}
-                  >
-                    {isPullingActiveBranch ? (
-                      <Loader2 className="w-[11px] h-[11px] animate-spin" />
-                    ) : (
-                      <ArrowDown className="w-[11px] h-[11px]" />
-                    )}
-                    <span>
-                      {isPullingActiveBranch
-                        ? t("Atualizando…", "Pulling…")
-                        : branchBehind > 0
-                        ? t(`Pull (${branchBehind})`, `Pull (${branchBehind})`)
-                        : "Pull"}
-                    </span>
-                  </button>
-                )}
-
-                {gitRootDir && (
-                    <BranchSwitcherPopover
-                      open={branchPopoverOpen}
-                      anchorRef={branchAnchorRef}
-                      projectDir={gitRootDir}
-                      currentBranch={branchDisplay}
-                      align="start"
-                      onSelectBranch={onSelectBranch}
-                      onPullBranch={onPullBranch}
-                      onOpenSourceSettings={() => onNavigate("source")}
-                      onClose={() => setBranchPopoverOpen(false)}
-                      onShowToast={onShowToast}
-                    />
-                )}
-              </div>
               <span className="h-[26px] px-[9px] rounded-[7px] border border-[var(--divider)] bg-[var(--fill-primary)] flex items-center gap-[5px] text-[11.5px] font-mono text-[var(--label-secondary)]">
                 <BrandIconUnreal className="w-[12px] h-[12px]" />
                 {resolvedEngine

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/tauri";
 import type { ScreenId } from "../../components/ForgeUI";
-import type { ProjectOverlayTab } from "./useProjectOverlay";
 import type {
   BuildConfiguration,
   BuildProfile,
@@ -16,7 +15,7 @@ import { resolveTargetBranchDisplay, resolveTargetCommitDisplay } from "../../ut
 
 const PREVIEW_DEBOUNCE_MS = 65;
 const UNREAL_PREVIEW_SCREENS: ReadonlySet<ScreenId> = new Set(["unreal", "advanced", "review"]);
-const STEAM_PREVIEW_SCREENS: ReadonlySet<ScreenId> = new Set(["steam", "depots"]);
+const STEAM_PREVIEW_SCREENS: ReadonlySet<ScreenId> = new Set(["steam", "depots", "project_steam"]);
 
 export interface ConfigLayoutPreview {
   configuration: BuildConfiguration;
@@ -50,8 +49,7 @@ export function useLivePreviews(
   inspection: ProjectInspection | null,
   gitStatus: GitRepoStatus | null,
   ghSummary: GitHubRepoSummary | null,
-  screen: ScreenId,
-  overlayTab: ProjectOverlayTab | null = null
+  screen: ScreenId
 ): LivePreviews {
   const [previewRootDir, setPreviewRootDir] = useState("");
   const [previewGroupDir, setPreviewGroupDir] = useState<string | null>(null);
@@ -95,7 +93,7 @@ export function useLivePreviews(
         })
         .catch(() => {});
 
-      if (UNREAL_PREVIEW_SCREENS.has(screen) || overlayTab === "build") {
+      if (UNREAL_PREVIEW_SCREENS.has(screen)) {
         api
           .previewUnrealCommand(
             activeProfile,
@@ -110,7 +108,7 @@ export function useLivePreviews(
           .catch(() => {});
       }
 
-      if (STEAM_PREVIEW_SCREENS.has(screen) || overlayTab === "steam") {
+      if (STEAM_PREVIEW_SCREENS.has(screen)) {
         api
           .previewSteamVdf(activeProfile, projName, branch, shortSha)
           .then((vdf) => {
@@ -124,7 +122,7 @@ export function useLivePreviews(
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [activeProfile, inspection, gitStatus, ghSummary, screen, overlayTab]);
+  }, [activeProfile, inspection, gitStatus, ghSummary, screen]);
 
   return {
     previewRootDir,

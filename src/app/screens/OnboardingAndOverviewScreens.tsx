@@ -64,7 +64,7 @@ export const OverviewScreen: React.FC = () => {
     openAutoDetectModal,
     openBuildDetails,
     openExportProfile,
-    openProjectOverlay,
+    openProjectPage,
     persistSettings,
     profile,
     profiles,
@@ -128,7 +128,7 @@ export const OverviewScreen: React.FC = () => {
         await refreshProjectAndGit(profile, true);
       }}
       onNavigate={setScreen}
-      onOpenProjectOverlay={(p, tab) => void openProjectOverlay(p, tab)}
+      onOpenProject={(p, screen) => void openProjectPage(p, screen)}
       onQuickStartPlatformBuild={quickStartPlatformBuild}
       onOpenPlatformBuild={(p) => openPlatformBuild(p, resolveQuickBuildPlatform(p.unrealConfig))}
       onOpenBuildDetails={openBuildDetails}

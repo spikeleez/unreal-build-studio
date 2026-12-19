@@ -1,54 +1,42 @@
 import React from "react";
-import { ArrowLeft, Play } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import type { ScreenId } from "./ForgeUI";
+import { ProjectBranchControl } from "./ProjectBranchControl";
+import { ProjectBuildButton } from "./ProjectBuildButton";
 import { ProjectCoverCard } from "./ProjectCoverCard";
+import { useBuildWorkflow } from "../app/hooks/useBuildWorkflow";
+import {
+  PROJECT_SECTIONS,
+  findProjectSection,
+  resolveSectionEntryScreen,
+  type ProjectSectionDef,
+} from "../app/projectSections";
 import { resolveSingleProjectCoverPalette } from "../utils/projectCover";
 import { useI18n } from "../i18n";
-import { useAppControllerContext, useWorkspace } from "../app/AppControllerContext";
+import { useWorkspace } from "../app/AppControllerContext";
 import { resolveEngineForProfile, formatVersionString } from "../utils/format";
 import { resolveQuickBuildPlatform } from "../utils/buildConfigurations";
-
-export const PROJECT_SCOPED_SCREENS = new Set<ScreenId>([
-  "source",
-  "version",
-  "unreal",
-  "maps",
-  "advanced",
-  "output",
-  "steam",
-  "depots",
-  "steam_guard",
-  "export_config",
-]);
-
-interface ProjectTabDef {
-  id: ScreenId;
-  pt: string;
-  en: string;
-  matchScreens?: ScreenId[];
-}
-
-const PROJECT_TABS: ProjectTabDef[] = [
-  { id: "unreal", pt: "Unreal & Build", en: "Unreal & Build", matchScreens: ["unreal", "advanced"] },
-  { id: "maps", pt: "Mapas", en: "Maps" },
-  { id: "source", pt: "Git & Branch", en: "Git & Branch" },
-  { id: "version", pt: "Versionamento", en: "Versioning" },
-  { id: "output", pt: "Saída", en: "Output" },
-  { id: "steam", pt: "Steam", en: "Steam", matchScreens: ["steam", "steam_guard"] },
-  { id: "depots", pt: "Depots", en: "Depots" },
-  { id: "export_config", pt: "Exportar JSON", en: "Export JSON" },
-];
-
-export function projectTabIndex(screen: ScreenId): number {
-  return PROJECT_TABS.findIndex((tab) =>
-    tab.matchScreens ? tab.matchScreens.includes(screen) : tab.id === screen
-  );
-}
+import { getParentDir } from "../utils/paths";
 
 export const ProjectConfigHeader: React.FC<{ screen: ScreenId }> = ({ screen }) => {
   const { t } = useI18n();
-  const { actions } = useAppControllerContext();
-  const { engines, inspection, profile, profiles, setScreen } = useWorkspace();
+  const {
+    changeProfile,
+    checkoutActiveBranch,
+    engines,
+    gitStatus,
+    inspection,
+    isRunning,
+    openExportProfile,
+    profile,
+    profiles,
+    pullBranch,
+    pullingBranch,
+    quickStartPlatformBuild,
+    setScreen,
+    showToast,
+  } = useWorkspace();
+  const [workflow, selectWorkflow] = useBuildWorkflow(profile, changeProfile);
 
   const matchedEngine = resolveEngineForProfile(
     profile,
@@ -56,25 +44,30 @@ export const ProjectConfigHeader: React.FC<{ screen: ScreenId }> = ({ screen }) 
     inspection?.engineAssociation || ""
   );
   const displayName =
-    inspection?.displayName || profile.name || t("Projeto sem nome", "Unnamed project");
+    inspection?.displayName || inspection?.projectName || profile.name;
   const versionStr = inspection?.iniProjectVersion || formatVersionString(profile);
   const thumbUrl = inspection?.thumbnailDataUrl || null;
   const palette = resolveSingleProjectCoverPalette(profile, profiles);
+  const projectDir = inspection?.projectDir || getParentDir(profile.uprojectPath);
+  const activeSection = findProjectSection(screen);
 
-  const quickPlat = resolveQuickBuildPlatform(profile.unrealConfig);
-
-  const handleSelectTab = (tabId: ScreenId) => {
-    if (tabId === "export_config") {
-      void actions.openExportProfile(profile);
+  const openScreen = (target: ScreenId) => {
+    if (target === "export_config") {
+      void openExportProfile(profile);
       return;
     }
-    setScreen(tabId);
+    setScreen(target);
+  };
+
+  const handleSelectSection = (section: ProjectSectionDef) => {
+    if (section.id === activeSection?.id) return;
+    openScreen(resolveSectionEntryScreen(section));
   };
 
   return (
     <div className="shrink-0 border-b border-[var(--divider)] bg-[var(--fill-tertiary)] px-[24px] sm:px-[40px] py-[10px] flex flex-col gap-[10px]">
       <div className="flex items-center justify-between gap-[12px] flex-wrap">
-        <div className="flex items-center gap-[10px] min-w-0">
+        <div className="flex items-center gap-[10px] min-w-0 flex-wrap">
           <button
             type="button"
             onClick={() => setScreen("overview")}
@@ -94,47 +87,95 @@ export const ProjectConfigHeader: React.FC<{ screen: ScreenId }> = ({ screen }) 
           />
 
           <div className="flex items-center gap-[8px] min-w-0">
-            <span className="text-[13.5px] leading-[17px] font-bold text-[var(--label-primary)] truncate">
+            <span className="text-[13.5px] leading-[17px] font-bold text-[var(--label-primary)] truncate max-w-[260px]">
               {displayName}
             </span>
             <span className="hidden sm:inline px-[7px] py-[1px] rounded-[6px] bg-[var(--fill-primary)] border border-[var(--divider)] text-[10.5px] font-mono text-[var(--label-secondary)] shrink-0">
-              {matchedEngine ? `UE ${matchedEngine.version}` : "UE"} · v{versionStr}
+              {matchedEngine
+                ? `UE ${matchedEngine.version}`
+                : t("Sem engine", "No engine")}{" "}
+              · v{versionStr}
             </span>
           </div>
+
+          {gitStatus?.isGitRepo && (
+            <ProjectBranchControl
+              profile={profile}
+              gitStatus={gitStatus}
+              projectDir={projectDir}
+              isRunning={isRunning}
+              pullingBranch={pullingBranch}
+              onSelectBranch={checkoutActiveBranch}
+              onPullBranch={(branch) => pullBranch(branch, false)}
+              onOpenSourceSettings={() => setScreen("project_git")}
+              onShowToast={showToast}
+            />
+          )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => void actions.openPlatformBuild(profile, quickPlat)}
-          className="h-[30px] px-[12px] rounded-[9px] forge-btn-primary text-[12px] font-semibold flex items-center gap-[6px] cursor-pointer hover:brightness-105 transition-all shrink-0"
-        >
-          <Play className="w-[12.5px] h-[12.5px]" />
-          <span>{t("Ir para Build", "Open Build")}</span>
-        </button>
+        {screen !== "platform_build" && (
+          <ProjectBuildButton
+            profile={profile}
+            workflow={workflow}
+            isRunning={isRunning}
+            onSelectWorkflow={selectWorkflow}
+            onStartBuild={() =>
+              void quickStartPlatformBuild(profile, resolveQuickBuildPlatform(profile.unrealConfig))
+            }
+            onOpenBuildScreen={() => setScreen("platform_build")}
+          />
+        )}
       </div>
 
-      {/* Horizontal Project Section Tabs */}
-      <nav className="flex items-center gap-[6px] overflow-x-auto pb-[2px] -mb-[2px]">
-        {PROJECT_TABS.map((tab) => {
-          const isCurrent = tab.matchScreens
-            ? tab.matchScreens.includes(screen)
-            : screen === tab.id;
+      <nav
+        aria-label={t("Seções do projeto", "Project sections")}
+        className="flex items-center gap-[6px] overflow-x-auto pb-[2px] -mb-[2px]"
+      >
+        {PROJECT_SECTIONS.map((section) => {
+          const isCurrent = section.id === activeSection?.id;
           return (
             <button
-              key={tab.id}
+              key={section.id}
               type="button"
-              onClick={() => handleSelectTab(tab.id)}
+              aria-current={isCurrent ? "page" : undefined}
+              onClick={() => handleSelectSection(section)}
               className={`h-[30px] px-[11px] rounded-[8px] text-[12px] whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                 isCurrent
                   ? "forge-tab-active text-[var(--profile-ink)] font-semibold"
                   : "text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-primary)]"
               }`}
             >
-              {t(tab.pt, tab.en)}
+              {t(section.pt, section.en)}
             </button>
           );
         })}
       </nav>
+
+      {activeSection && activeSection.pages.length > 1 && (
+        <nav
+          aria-label={t(activeSection.pt, activeSection.en)}
+          className="flex items-center gap-[4px] overflow-x-auto"
+        >
+          {activeSection.pages.map((page) => {
+            const isCurrent = page.screen === screen;
+            return (
+              <button
+                key={page.screen}
+                type="button"
+                aria-current={isCurrent ? "page" : undefined}
+                onClick={() => openScreen(page.screen)}
+                className={`h-[26px] px-[10px] rounded-[7px] text-[11.5px] whitespace-nowrap transition-colors cursor-pointer shrink-0 border ${
+                  isCurrent
+                    ? "border-[var(--profile-border)] bg-[var(--fill-primary)] text-[var(--label-primary)] font-semibold"
+                    : "border-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-primary)]"
+                }`}
+              >
+                {t(page.pt, page.en)}
+              </button>
+            );
+          })}
+        </nav>
+      )}
     </div>
   );
 };

@@ -1,6 +1,6 @@
 import React from "react";
 import { useI18n } from "../i18n";
-import { ActiveIndicator, ElasticScrollArea } from "../components/MotionPrimitives";
+import { ElasticScrollArea } from "../components/MotionPrimitives";
 import type {
   BuildHistoryEntry,
   BuildProfile,
@@ -34,49 +34,6 @@ import {
   stripRemotePrefix,
 } from "../utils/format";
 import { api } from "../api/tauri";
-
-const PipelineStepTabs: React.FC<{
-  activeStep: number;
-  onNavigate: (s: ScreenId) => void;
-}> = ({ activeStep, onNavigate }) => {
-  const { t } = useI18n();
-  const steps: { num: string; label: string; target: ScreenId }[] = [
-    { num: "01", label: t("Origem", "Source"), target: "source" },
-    { num: "02", label: t("Versão", "Version"), target: "version" },
-    { num: "03", label: "Build", target: "unreal" },
-    { num: "04", label: "Steam", target: "steam" },
-    { num: "05", label: t("Revisão", "Review"), target: "review" },
-  ];
-  return (
-    <div className="flex flex-wrap items-center gap-[8px]">
-      {steps.map((st, idx) => {
-        const isCurrent = idx + 1 === activeStep;
-        return (
-          <button
-            key={st.num}
-            type="button"
-            onClick={() => onNavigate(st.target)}
-            className={`relative rounded-[10px] px-[13px] py-[7px] text-[12px] leading-[15px] cursor-pointer transition-colors whitespace-nowrap ${
-              isCurrent
-                ? "text-[var(--profile-ink)] font-semibold"
-                : "bg-[var(--fill-primary)] border border-[var(--divider)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
-            }`}
-          >
-            {isCurrent && (
-              <ActiveIndicator
-                layoutId="pipeline-step-pill"
-                className="absolute inset-0 rounded-[10px] forge-tab-active"
-              />
-            )}
-            <span className="relative z-10">
-              {st.num} &nbsp;{st.label}
-            </span>
-          </button>
-        );
-      })}
-    </div>
-  );
-};
 
 export const SourceView: React.FC<{
   profile: BuildProfile;
@@ -186,8 +143,6 @@ export const SourceView: React.FC<{
         className="px-[40px] pb-[28px]"
         contentClassName="flex flex-col gap-[18px]"
       >
-        <PipelineStepTabs activeStep={1} onNavigate={onNavigate} />
-
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_340px] gap-[12px] items-start">
           {/* Left card */}
           <ForgeCard className="flex flex-col gap-[14px]">
@@ -892,8 +847,6 @@ export const VersionView: React.FC<{
         className="px-[40px] pb-[28px]"
         contentClassName="flex flex-col gap-[18px]"
       >
-        <PipelineStepTabs activeStep={2} onNavigate={onNavigate} />
-
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] xl:grid-cols-[minmax(0,1fr)_380px] gap-[12px] items-start">
           {/* Left card */}
           <ForgeCard className="flex flex-col gap-[14px]">
