@@ -132,12 +132,10 @@ pub fn provider_for(kind: CloudProviderKind) -> Result<Box<dyn CloudStorageProvi
     }
 }
 
+/// Choosing Google Drive as destination is enough: the account is resolved per machine
+/// (`resolve_cloud_account`), because exported and repository configs never carry it.
 pub fn is_cloud_upload_configured(profile: &BuildProfile) -> bool {
-    let ct = &profile.output_config.cloud_target;
-    ct.mode == OutputDestinationMode::GoogleDrive
-        && (!ct.account_id.trim().is_empty()
-            || !ct.drive_id.trim().is_empty()
-            || !ct.folder_id.trim().is_empty())
+    profile.output_config.cloud_target.mode == OutputDestinationMode::GoogleDrive
 }
 
 /// Returns true when the profile targets direct cloud upload with automatic local cleanup,

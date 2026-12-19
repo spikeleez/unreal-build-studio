@@ -59,6 +59,7 @@ import { OutputChannelsField } from "./settings/OutputChannelsField";
 import { StorageTargetsSection } from "./settings/StorageTargetsSection";
 import { api, type AppUpdateStatus } from "../api/tauri";
 import { playNotificationSound } from "../utils/sound";
+import { useRememberedState } from "../hooks/useRememberedState";
 
 export type SettingsTab =
   | "prefs"
@@ -135,10 +136,10 @@ export const SettingsView: React.FC<{
 }) => {
   const { lang, t } = useI18n();
   const [searchQuery, setSearchQuery] = useState("");
-  const [activeCategory, setActiveCategory] = useState<RailCategoryId>(() => {
-    if (!requestedTab) return "appearance";
-    return requestedTab === "security" ? "integrations" : requestedTab;
-  });
+  const [activeCategory, setActiveCategory] = useRememberedState<RailCategoryId>(
+    "settings.activeCategory",
+    "appearance"
+  );
   const [patInput, setPatInput] = useState("");
   const [customIdeName, setCustomIdeName] = useState("");
   const [customIdeExe, setCustomIdeExe] = useState("");

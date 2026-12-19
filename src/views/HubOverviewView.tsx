@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import {
   AlertTriangle,
   ArrowDown,
@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { api } from "../api/tauri";
 import type { ProjectOverlayTab } from "../app/hooks/useProjectOverlay";
+import type { HubGameProfileRequest } from "../app/useAppController";
 import {
   getCachedHubQuick,
   invalidateBranchesCache,
@@ -35,6 +36,7 @@ import {
   warmBranchesInBackground,
 } from "../app/services/fastCache";
 import { BranchSwitcherPopover } from "../components/BranchSwitcherPopover";
+import { ForgePopover } from "../components/ForgePopover";
 import {
   BrandIconGitBash,
   BrandIconRider,
@@ -47,7 +49,11 @@ import {
 import { ProjectCoverCard } from "../components/ProjectCoverCard";
 import {
   ForgeButton,
+  ForgeConfirmDialog,
+  ForgeFieldLabel,
   ForgeModal,
+  ForgeSelect,
+  ForgeTextField,
   ForgePageHeader,
   ForgeStatusBadge,
   type ScreenId,
@@ -57,6 +63,7 @@ import { useI18n } from "../i18n";
 import {
   formatConfigurationsLabel,
   getSelectedConfigurations,
+  getSteamUploadConfiguration,
 } from "../utils/buildConfigurations";
 import type {
   BuildHistoryEntry,
@@ -82,17 +89,8 @@ import {
   resolveEngineForProfile,
 } from "../utils/format";
 import { resolveSingleProjectCoverPalette, resolveUniqueProjectCoverMap } from "../utils/projectCover";
+import { getParentDir, normalizePathKey } from "../utils/paths";
 import { computeSmartVersionSummary } from "../utils/smartVersioning";
-
-function normalizePathKey(p: string): string {
-  return p.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
-}
-
-function getParentDir(filePath: string): string {
-  const clean = filePath.trim().replace(/\//g, "\\");
-  const idx = clean.lastIndexOf("\\");
-  return idx >= 0 ? clean.slice(0, idx) : clean;
-}
 
 function getEngineFolderLabel(engine: EngineInstallation): string {
   const parts = engine.installDir.replace(/\//g, "\\").split("\\").filter(Boolean);
@@ -165,13 +163,7 @@ export interface HubOverviewViewProps {
   onSelectProfile: (id: string) => void;
   onChangeProfile: (updated: BuildProfile) => void;
   onSaveSpecificProfile: (updated: BuildProfile) => Promise<void>;
-  onCreateGameProfile: (params: {
-    uprojectPath: string;
-    engineId: string;
-    steamAppId: string;
-    quickInfo: HubProjectQuickInfo | null;
-    importedRawJson?: string | null;
-  }) => Promise<void>;
+  onCreateGameProfile: (params: HubGameProfileRequest) => Promise<unknown>;
   onResetToRepo: (p: BuildProfile) => Promise<void>;
   onSaveToRepo: (p: BuildProfile) => Promise<void>;
   onExportConfig: (p: BuildProfile) => void;
@@ -179,8 +171,9 @@ export interface HubOverviewViewProps {
   onDeleteProfile: (p: BuildProfile) => Promise<void>;
   onRefreshActiveGit: () => Promise<void>;
   onNavigate: (s: ScreenId) => void;
-  onOpenProjectOverlay: (profile: BuildProfile, tab: ProjectOverlayTab) => void;
+  onOpenProjectOverlay: (profile: BuildProfile, tab?: ProjectOverlayTab) => void;
   onQuickStartPlatformBuild: (profile: BuildProfile, platform: "Win64" | "Android" | "Linux") => Promise<void>;
+  onOpenPlatformBuild: (profile: BuildProfile) => Promise<void>;
   onOpenBuildDetails: (entry: BuildHistoryEntry) => void;
   onCancelPipeline: () => void;
   onShowToast: (msg: string) => void;
@@ -225,6 +218,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
   onNavigate,
   onOpenProjectOverlay,
   onQuickStartPlatformBuild,
+  onOpenPlatformBuild,
   onOpenBuildDetails,
   onCancelPipeline,
   onShowToast,
@@ -246,6 +240,9 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
   const [openEngineMenuId, setOpenEngineMenuId] = useState<string | null>(null);
   const [openProjectMenuId, setOpenProjectMenuId] = useState<string | null>(null);
   const [branchPopoverProfileId, setBranchPopoverProfileId] = useState<string | null>(null);
+  const engineMenuAnchorRef = useRef<HTMLElement | null>(null);
+  const projectMenuAnchorRef = useRef<HTMLElement | null>(null);
+  const branchAnchorRef = useRef<HTMLElement | null>(null);
   const [switchingBranchByProfile, setSwitchingBranchByProfile] = useState<
     Record<string, string>
   >({});
@@ -262,6 +259,8 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
   const [addingEnginePath, setAddingEnginePath] = useState(false);
   const [addEngineError, setAddEngineError] = useState<string | null>(null);
 
+  const [pendingDelete, setPendingDelete] = useState<BuildProfile | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [addGameEngineId, setAddGameEngineId] = useState<string | null>(null);
   const [addGameOpen, setAddGameOpen] = useState(false);
 
@@ -345,12 +344,16 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
     [ides]
   );
 
-  const groupedByEngine = useMemo(() => {
+  const { groupedByEngine, unassignedProfiles } = useMemo(() => {
     const groups = new Map<string, BuildProfile[]>();
+    const unassigned: BuildProfile[] = [];
     for (const eng of visibleEngines) {
       groups.set(normalizePathKey(eng.installDir), []);
     }
-    for (const p of configuredProfiles) {
+    const ordered = [...configuredProfiles].sort((a, b) =>
+      a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name)
+    );
+    for (const p of ordered) {
       const q = quickMap[normalizePathKey(p.uprojectPath)];
       const assoc =
         p.id === activeProfile.id
@@ -362,9 +365,11 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
         const list = groups.get(key) || [];
         list.push(p);
         groups.set(key, list);
+      } else {
+        unassigned.push(p);
       }
     }
-    return groups;
+    return { groupedByEngine: groups, unassignedProfiles: unassigned };
   }, [visibleEngines, configuredProfiles, quickMap, activeProfile.id, inspection?.engineAssociation]);
 
   // Helper actions
@@ -773,19 +778,19 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() =>
-                          setOpenEngineMenuId(menuOpen ? null : engineKey)
-                        }
+                        onClick={(e) => {
+                          engineMenuAnchorRef.current = e.currentTarget;
+                          setOpenEngineMenuId(menuOpen ? null : engineKey);
+                        }}
                         title={t("Opções da Engine", "Engine options")}
                         className="h-[34px] w-[34px] rounded-[10px] border border-[var(--divider)] bg-[var(--fill-primary)] hover:bg-[var(--fill-hover)] flex items-center justify-center text-[var(--label-secondary)] hover:text-[var(--label-primary)] cursor-pointer transition-colors"
                       >
                         <MoreHorizontal className="w-[16px] h-[16px]" />
                       </button>
 
-                      {/* Engine Context Menu Popover */}
-                      <AnimatePresence>
-                        {menuOpen && (
-                          <EngineContextMenu
+                      <EngineContextMenu
+                            open={menuOpen}
+                            anchorRef={engineMenuAnchorRef}
                             canMoveUp={engIndex > 0}
                             canMoveDown={engIndex < visibleEngines.length - 1}
                             isRunning={isRunning}
@@ -811,8 +816,6 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                             }}
                             onRemoveEngine={() => void handleRemoveEngine(engine)}
                           />
-                        )}
-                      </AnimatePresence>
                     </div>
                   </div>
 
@@ -848,6 +851,9 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                         const isLiveRunning =
                           isRunning &&
                           (runningProfileId ? runningProfileId === proj.id : isActive);
+                        const steamReady =
+                          proj.steamConfig.enabledInPipeline &&
+                          Boolean(proj.steamConfig.appId.trim());
                         const q = quickMap[normalizePathKey(proj.uprojectPath)] ?? null;
                         const projDir =
                           (isActive ? inspection?.projectDir : q?.projectDir) ||
@@ -897,7 +903,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                             <div className="flex items-center gap-[14px] min-w-0 flex-1">
                               <button
                                 type="button"
-                                onClick={() => onOpenProjectOverlay(proj, "info")}
+                                onClick={() => onOpenProjectOverlay(proj)}
                                 title={t("Abrir painel do projeto sobre o Hub", "Open project panel over Hub")}
                                 className="cursor-pointer shrink-0 group focus:outline-none"
                               >
@@ -915,7 +921,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                 <div className="flex items-center gap-[8px] flex-wrap">
                                   <button
                                     type="button"
-                                    onClick={() => onOpenProjectOverlay(proj, "info")}
+                                    onClick={() => onOpenProjectOverlay(proj)}
                                     title={t("Abrir informações e configurações do projeto", "Open project info & settings")}
                                     className="text-[14.5px] leading-[19px] font-bold text-[var(--label-primary)] hover:text-[var(--profile-ink)] transition-colors cursor-pointer truncate max-w-[230px] text-left"
                                   >
@@ -1069,17 +1075,18 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                           "Painéis do projeto (Info, Build, Git, Steam, Versionamento)",
                                           "Project panels (Info, Build, Git, Steam, Versioning)"
                                         )}
-                                        onClick={() =>
+                                        onClick={(e) => {
+                                          projectMenuAnchorRef.current = e.currentTarget;
                                           setOpenProjectMenuId(
                                             openProjectMenuId === proj.id ? null : proj.id
-                                          )
-                                        }
+                                          );
+                                        }}
                                       >
                                         <MoreHorizontal className="w-[16px] h-[16px] text-[var(--label-primary)]" />
                                       </HubToolIconButton>
-                                      <AnimatePresence>
-                                        {openProjectMenuId === proj.id && (
                                           <ProjectMoreMenu
+                                            open={openProjectMenuId === proj.id}
+                                            anchorRef={projectMenuAnchorRef}
                                             projectName={dispName}
                                             hasRepoConfig={Boolean(q?.hasRepoConfig)}
                                             isCppCompiling={isCppCompiling}
@@ -1117,11 +1124,9 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                             }}
                                             onDelete={() => {
                                               setOpenProjectMenuId(null);
-                                              void onDeleteProfile(proj);
+                                              setPendingDelete(proj);
                                             }}
                                           />
-                                        )}
-                                      </AnimatePresence>
                                     </div>
                                   </div>
                                 </div>
@@ -1165,13 +1170,14 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                 <button
                                   type="button"
                                   onMouseEnter={() => warmBranchesInBackground(gitRoot)}
-                                  onClick={() =>
+                                  onClick={(e) => {
+                                    branchAnchorRef.current = e.currentTarget;
                                     setBranchPopoverProfileId(
                                       branchPopoverProfileId === proj.id
                                         ? null
                                         : proj.id
-                                    )
-                                  }
+                                    );
+                                  }}
                                   title={
                                     switchingTargetBranch
                                       ? t(
@@ -1227,9 +1233,9 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                   <ChevronDown className="w-[12px] h-[12px] text-[var(--label-secondary)] shrink-0" />
                                 </button>
 
-                                <AnimatePresence>
-                                  {branchPopoverProfileId === proj.id && (
                                     <BranchSwitcherPopover
+                                      open={branchPopoverProfileId === proj.id}
+                                      anchorRef={branchAnchorRef}
                                       projectDir={gitRoot}
                                       currentBranch={branchText}
                                       onSelectBranch={(b) =>
@@ -1242,8 +1248,6 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                       onClose={() => setBranchPopoverProfileId(null)}
                                       onShowToast={onShowToast}
                                     />
-                                  )}
-                                </AnimatePresence>
                               </div>
 
                               {/* 1-Click Direct Platform Build Icons */}
@@ -1254,38 +1258,51 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                     : "border-[var(--divider)] bg-[var(--fill-secondary)]"
                                 }`}
                               >
-                                <span
-                                  className={`text-[11px] font-semibold pr-[4px] ${
+                                <button
+                                  type="button"
+                                  onClick={() => void onOpenPlatformBuild(proj)}
+                                  title={
+                                    steamReady
+                                      ? t(
+                                          "Windows e Linux compilam e enviam para a Steam; Android só compila. Clique para abrir a tela de Build e escolher só build ou só Steam.",
+                                          "Windows and Linux build and upload to Steam; Android only builds. Click to open the Build screen and choose build only or Steam only."
+                                        )
+                                      : t(
+                                          "Steam desativada no pipeline deste projeto: os botões só compilam. Clique para abrir a tela de Build.",
+                                          "Steam is disabled in this project's pipeline: the buttons only build. Click to open the Build screen."
+                                        )
+                                  }
+                                  className={`h-[26px] px-[6px] rounded-[7px] text-[11px] font-semibold whitespace-nowrap cursor-pointer hover:bg-[var(--fill-hover)] transition-colors ${
                                     isLiveRunning
                                       ? "text-[var(--cyan)]"
-                                      : "text-[var(--label-secondary)]"
+                                      : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
                                   }`}
                                 >
-                                  {isLiveRunning ? "Building:" : "Build:"}
-                                </span>
+                                  {isLiveRunning
+                                    ? t("Compilando:", "Building:")
+                                    : steamReady
+                                      ? t("Build + Steam:", "Build + Steam:")
+                                      : t("Só build:", "Build only:")}
+                                </button>
                                 {PLATFORM_PILLS.map((plat) => {
                                   const isActiveRunningPlat =
                                     isLiveRunning && proj.unrealConfig.platform === plat.id;
-                                  const willSteam =
-                                    plat.id !== "Android" &&
-                                    proj.steamConfig.enabledInPipeline &&
-                                    Boolean(proj.steamConfig.appId.trim());
+                                  const willSteam = plat.id !== "Android" && steamReady;
                                   const cfgs = getSelectedConfigurations(proj.unrealConfig);
                                   const cfgLabel = formatConfigurationsLabel(cfgs);
+                                  const steamTarget = proj.steamConfig.setLiveBranch || "upload";
+                                  const steamCfg =
+                                    cfgs.length > 1 ? ` ${getSteamUploadConfiguration(cfgs)}` : "";
                                   const tip = t(
                                     `Clique para iniciar Build ${plat.label} · ${cfgLabel}${
                                       cfgs.length > 1 ? ` (${cfgs.length} em fila)` : ""
                                     } · v${smartVer.nextVersion} (#${smartVer.nextBuildNumber})${
-                                      willSteam
-                                        ? ` · Steam (${proj.steamConfig.setLiveBranch || "upload"})`
-                                        : " · Somente Build"
+                                      willSteam ? ` · Steam${steamCfg} (${steamTarget})` : " · Somente Build"
                                     }`,
                                     `Click to start ${plat.label} Build · ${cfgLabel}${
                                       cfgs.length > 1 ? ` (${cfgs.length} queued)` : ""
                                     } · v${smartVer.nextVersion} (#${smartVer.nextBuildNumber})${
-                                      willSteam
-                                        ? ` · Steam (${proj.steamConfig.setLiveBranch || "upload"})`
-                                        : " · Build Only"
+                                      willSteam ? ` · Steam${steamCfg} (${steamTarget})` : " · Build Only"
                                     }`
                                   );
                                   return (
@@ -1429,9 +1446,21 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
             })}
           </div>
         )}
+
+        {unassignedProfiles.length > 0 && (
+          <UnassignedProjectsSection
+            profiles={unassignedProfiles}
+            engines={visibleEngines}
+            onLinkEngine={(proj, engineId) =>
+              void onSaveSpecificProfile({ ...proj, engineIdOverride: engineId })
+            }
+            onOpenProject={(proj) => onOpenProjectOverlay(proj)}
+            onRemove={(proj) => setPendingDelete(proj)}
+          />
+        )}
       </div>
 
-      {/* Bottom Persistent Status Bar (No duplicate Add Engine / Add Game buttons) */}
+      {/* Bottom status bar */}
       <div className="h-[54px] px-[var(--density-page-px)] border-t border-[var(--divider)] bg-[var(--fill-tertiary)] shrink-0 flex items-center justify-between gap-[16px]">
         <span className="text-[12px] text-[var(--label-secondary)] truncate">
           {diskInfo && diskInfo.freeBytes > 0
@@ -1472,6 +1501,27 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
         onPickFolder={() => void handleBrowseAndAddEngine()}
       />
 
+      <ForgeConfirmDialog
+        open={pendingDelete !== null}
+        busy={deleting}
+        title={t("Remover projeto do Hub?", "Remove project from Hub?")}
+        message={t(
+          `O perfil de build de "${pendingDelete?.name ?? ""}" será apagado deste app. Os arquivos do projeto, o histórico de builds e as builds geradas no disco não são afetados.`,
+          `The build profile for "${pendingDelete?.name ?? ""}" will be deleted from this app. Project files, build history and generated builds on disk are not affected.`
+        )}
+        confirmLabel={t("Remover", "Remove")}
+        cancelLabel={t("Cancelar", "Cancel")}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          setDeleting(true);
+          void onDeleteProfile(pendingDelete).finally(() => {
+            setDeleting(false);
+            setPendingDelete(null);
+          });
+        }}
+      />
+
       {/* Add Game Modal */}
       <AddGameModal
         open={addGameOpen}
@@ -1491,10 +1541,91 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
 
 /* ---------- Subcomponents ---------- */
 
+const UnassignedProjectsSection: React.FC<{
+  profiles: BuildProfile[];
+  engines: EngineInstallation[];
+  onLinkEngine: (profile: BuildProfile, engineId: string) => void;
+  onOpenProject: (profile: BuildProfile) => void;
+  onRemove: (profile: BuildProfile) => void;
+}> = ({ profiles, engines, onLinkEngine, onOpenProject, onRemove }) => {
+  const { t } = useI18n();
+
+  return (
+    <section className="rounded-[16px] border border-dashed border-[var(--yellow)]/40 bg-[var(--fill-secondary)] flex flex-col">
+      <div className="px-[18px] py-[13px] border-b border-[var(--divider)] flex items-center gap-[10px] min-w-0">
+        <span className="h-[30px] w-[30px] rounded-[9px] bg-[var(--tint-yellow)] flex items-center justify-center text-[var(--yellow)] shrink-0">
+          <GitBranch className="w-[16px] h-[16px]" />
+        </span>
+        <div className="flex flex-col min-w-0">
+          <span className="text-[14px] leading-[18px] font-bold text-[var(--label-primary)]">
+            {t("Sem engine específica", "No specific engine")}
+          </span>
+          <span className="text-[12px] leading-[16px] text-[var(--label-secondary)] truncate">
+            {t(
+              "Projetos de engine Source ou de uma engine oculta. Vincule uma engine para habilitar builds.",
+              "Source-engine projects or projects of a hidden engine. Link an engine to enable builds."
+            )}
+          </span>
+        </div>
+      </div>
+      <div className="p-[14px] flex flex-col gap-[8px]">
+        {profiles.map((proj) => (
+          <div
+            key={proj.id}
+            className="rounded-[12px] border border-[var(--divider)] bg-[var(--fill-primary)]/45 px-[14px] py-[10px] flex items-center justify-between gap-[12px] flex-wrap"
+          >
+            <button
+              type="button"
+              onClick={() => onOpenProject(proj)}
+              className="min-w-0 flex-1 flex flex-col text-left cursor-pointer"
+            >
+              <span className="text-[13.5px] font-semibold text-[var(--label-primary)] truncate hover:text-[var(--profile-ink)] transition-colors">
+                {proj.name}
+              </span>
+              <span className="text-[11.5px] font-mono text-[var(--label-secondary)] truncate">
+                {proj.uprojectPath}
+              </span>
+            </button>
+            <div className="flex items-center gap-[8px] shrink-0">
+              <ForgeSelect
+                value=""
+                disabled={engines.length === 0}
+                onChange={(e) => {
+                  if (e.target.value) onLinkEngine(proj, e.target.value);
+                }}
+                className="min-w-[220px]"
+              >
+                <option value="">
+                  {engines.length === 0
+                    ? t("Adicione uma engine primeiro", "Add an engine first")
+                    : t("Vincular à engine…", "Link to engine…")}
+                </option>
+                {engines.map((eng) => (
+                  <option key={eng.installDir} value={eng.id}>
+                    {getEngineFolderLabel(eng)} · {eng.installDir}
+                  </option>
+                ))}
+              </ForgeSelect>
+              <ForgeButton
+                size="sm"
+                variant="ghost"
+                title={t("Remover do Hub", "Remove from Hub")}
+                onClick={() => onRemove(proj)}
+              >
+                <Trash2 className="w-[14px] h-[14px]" />
+              </ForgeButton>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+};
+
 const HubToolIconButton: React.FC<{
   title: string;
   dimmed?: boolean;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
   children: React.ReactNode;
 }> = ({ title, dimmed = false, onClick, children }) => {
   const motionTokens = useMotionTokens();
@@ -1526,6 +1657,8 @@ const HubToolIconButton: React.FC<{
 };
 
 const EngineContextMenu: React.FC<{
+  open: boolean;
+  anchorRef: React.RefObject<HTMLElement | null>;
   canMoveUp: boolean;
   canMoveDown: boolean;
   isRunning: boolean;
@@ -1538,6 +1671,8 @@ const EngineContextMenu: React.FC<{
   onOpenFolder: () => void;
   onRemoveEngine: () => void;
 }> = ({
+  open,
+  anchorRef,
   canMoveUp,
   canMoveDown,
   isRunning,
@@ -1551,28 +1686,19 @@ const EngineContextMenu: React.FC<{
   onRemoveEngine,
 }) => {
   const { t } = useI18n();
-  const motionTokens = useMotionTokens();
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [onClose]);
 
   const itemCls =
     "w-full px-[10px] py-[7px] rounded-[8px] flex items-center gap-[8px] text-[12.5px] leading-[16px] text-[var(--label-primary)] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors text-left disabled:opacity-40 disabled:cursor-not-allowed";
 
   return (
-    <motion.div
-      ref={ref}
-      {...motionTokens.popover}
-      className="absolute right-0 top-[calc(100%+6px)] z-50 w-[224px] rounded-[13px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[6px] flex flex-col gap-[2px]"
-      style={{ backdropFilter: "blur(8px)" }}
+    <ForgePopover
+      open={open}
+      anchorRef={anchorRef}
+      onClose={onClose}
+      align="end"
+      width={224}
+      role="menu"
+      className="p-[6px] flex flex-col gap-[2px]"
     >
       <button type="button" onClick={onReload} className={itemCls}>
         <RefreshCw className="w-[14px] h-[14px] text-[var(--label-secondary)]" />
@@ -1618,11 +1744,13 @@ const EngineContextMenu: React.FC<{
         <Trash2 className="w-[14px] h-[14px]" />
         {t("Remover Engine", "Remove Engine")}
       </button>
-    </motion.div>
+    </ForgePopover>
   );
 };
 
 const ProjectMoreMenu: React.FC<{
+  open: boolean;
+  anchorRef: React.RefObject<HTMLElement | null>;
   projectName: string;
   hasRepoConfig: boolean;
   isCppCompiling: boolean;
@@ -1635,6 +1763,8 @@ const ProjectMoreMenu: React.FC<{
   onImportConfig: () => void;
   onDelete: () => void;
 }> = ({
+  open,
+  anchorRef,
   projectName,
   hasRepoConfig,
   isCppCompiling,
@@ -1648,18 +1778,6 @@ const ProjectMoreMenu: React.FC<{
   onDelete,
 }) => {
   const { t } = useI18n();
-  const motionTokens = useMotionTokens();
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [onClose]);
 
   const panelItemCls =
     "w-full px-[10px] py-[8px] rounded-[9px] flex items-center justify-between gap-[10px] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors text-left disabled:opacity-50 disabled:cursor-not-allowed";
@@ -1667,11 +1785,14 @@ const ProjectMoreMenu: React.FC<{
     "w-full px-[10px] py-[7px] rounded-[8px] flex items-center gap-[8px] text-[12px] leading-[16px] text-[var(--label-primary)] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors text-left";
 
   return (
-    <motion.div
-      ref={ref}
-      {...motionTokens.popover}
-      className="absolute left-0 top-[calc(100%+6px)] z-50 w-[290px] rounded-[14px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[7px] flex flex-col gap-[2px]"
-      style={{ backdropFilter: "blur(12px)" }}
+    <ForgePopover
+      open={open}
+      anchorRef={anchorRef}
+      onClose={onClose}
+      align="end"
+      width={290}
+      role="menu"
+      className="p-[7px] flex flex-col gap-[2px]"
     >
       <div className="px-[10px] pt-[3px] pb-[5px] flex items-center justify-between gap-[8px]">
         <span className="text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--label-tertiary)] truncate">
@@ -1747,7 +1868,7 @@ const ProjectMoreMenu: React.FC<{
         <Trash2 className="w-[14px] h-[14px]" />
         {t("Remover do Hub", "Remove from Hub")}
       </button>
-    </motion.div>
+    </ForgePopover>
   );
 };
 
@@ -1777,83 +1898,14 @@ const AddEngineModal: React.FC<{
   );
 
   return (
-    <ForgeModal open={open} onClose={onClose} maxWidth="max-w-[540px]">
-      <div className="p-[22px] flex flex-col gap-[16px]">
-        <div className="flex items-start gap-[12px]">
-          <span className="h-[38px] w-[38px] rounded-[11px] bg-[var(--fill-primary)] border border-[var(--divider)] flex items-center justify-center text-[var(--label-primary)] shrink-0">
-            <BrandIconUnreal className="w-[20px] h-[20px]" />
-          </span>
-          <div>
-            <h3 className="text-[16px] leading-[20px] font-bold text-[var(--label-primary)] m-0">
-              {t("Adicionar Unreal Engine", "Add Unreal Engine")}
-            </h3>
-            <p className="text-[12.5px] leading-[18px] text-[var(--label-secondary)] m-0 pt-[2px]">
-              {t(
-                "Escolha uma versão detectada no PC ou informe manualmente a pasta raiz da Engine (UE_5.6, UE_5.7, UE_5.8…).",
-                "Pick a detected Engine on your PC or browse to your Unreal Engine root folder (UE_5.6, UE_5.7, UE_5.8…)."
-              )}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-[8px]">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--label-secondary)]">
-            {t("Engines encontradas no sistema", "Detected on system")}
-          </span>
-          <div className="max-h-[210px] overflow-y-auto flex flex-col gap-[6px]">
-            {allEngines.length === 0 ? (
-              <div className="rounded-[10px] border border-[var(--divider)] bg-[var(--fill-tertiary)] px-[12px] py-[12px] text-[12.5px] text-[var(--label-secondary)]">
-                {t(
-                  "Nenhuma Engine detectada automaticamente no registro ou pastas padrão.",
-                  "No Engine was auto-detected in the registry or default Epic folders."
-                )}
-              </div>
-            ) : (
-              allEngines.map((eng) => {
-                const alreadyVisible = visibleKeys.has(normalizePathKey(eng.installDir));
-                return (
-                  <div
-                    key={eng.installDir}
-                    className="rounded-[10px] border border-[var(--divider)] bg-[var(--fill-primary)] px-[12px] py-[9px] flex items-center justify-between gap-[10px]"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-semibold text-[var(--label-primary)] m-0 truncate">
-                        {getEngineFolderLabel(eng)} · Unreal {eng.version}
-                      </p>
-                      <p className="text-[11px] font-mono text-[var(--label-secondary)] m-0 truncate">
-                        {eng.installDir}
-                      </p>
-                    </div>
-                    {alreadyVisible ? (
-                      <ForgeStatusBadge tone="green">
-                        ✓ {t("No Hub", "In Hub")}
-                      </ForgeStatusBadge>
-                    ) : (
-                      <ForgeButton
-                        variant="primary"
-                        onClick={() => onRestoreEngine(eng)}
-                      >
-                        <Plus className="w-[13px] h-[13px]" />
-                        {t("Adicionar", "Add")}
-                      </ForgeButton>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-        </div>
-
-        {errorMsg && (
-          <div className="rounded-[10px] border border-[var(--red)]/35 bg-[var(--tint-red)] px-[12px] py-[9px] text-[12px] text-[var(--red)] flex items-start gap-[8px]">
-            <AlertTriangle className="w-[15px] h-[15px] shrink-0 mt-[1px]" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
-
-        <div className="pt-[8px] border-t border-[var(--divider)] flex items-center justify-between gap-[10px]">
+    <ForgeModal
+      open={open}
+      onClose={onClose}
+      maxWidth="max-w-[540px]"
+      footer={
+        <div className="w-full flex items-center justify-between gap-[10px]">
           <ForgeButton variant="secondary" disabled={busy} onClick={onPickFolder}>
-            <FolderOpen className="w-[14px] h-[14px] text-[#F59E0B]" />
+            <FolderOpen className="w-[14px] h-[14px]" />
             {busy
               ? t("Verificando Engine…", "Verifying Engine…")
               : t("Procurar pasta manualmente…", "Browse Engine folder…")}
@@ -1862,7 +1914,80 @@ const AddEngineModal: React.FC<{
             {t("Fechar", "Close")}
           </ForgeButton>
         </div>
+      }
+    >
+      <div className="flex items-start gap-[12px]">
+        <span className="h-[38px] w-[38px] rounded-[11px] bg-[var(--fill-primary)] border border-[var(--divider)] flex items-center justify-center text-[var(--label-primary)] shrink-0">
+          <BrandIconUnreal className="w-[20px] h-[20px]" />
+        </span>
+        <div>
+          <h3 className="text-[16px] leading-[20px] font-bold text-[var(--label-primary)] m-0">
+            {t("Adicionar Unreal Engine", "Add Unreal Engine")}
+          </h3>
+          <p className="text-[12.5px] leading-[18px] text-[var(--label-secondary)] m-0 pt-[2px]">
+            {t(
+              "Escolha uma versão detectada no PC ou informe manualmente a pasta raiz da Engine (UE_5.6, UE_5.7, UE_5.8…).",
+              "Pick a detected Engine on your PC or browse to your Unreal Engine root folder (UE_5.6, UE_5.7, UE_5.8…)."
+            )}
+          </p>
+        </div>
       </div>
+
+      <div className="flex flex-col gap-[8px]">
+        <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--label-secondary)]">
+          {t("Engines encontradas no sistema", "Detected on system")}
+        </span>
+        <div className="flex flex-col gap-[6px]">
+          {allEngines.length === 0 ? (
+            <div className="rounded-[10px] border border-[var(--divider)] bg-[var(--fill-tertiary)] px-[12px] py-[12px] text-[12.5px] text-[var(--label-secondary)]">
+              {t(
+                "Nenhuma Engine detectada automaticamente no registro ou pastas padrão.",
+                "No Engine was auto-detected in the registry or default Epic folders."
+              )}
+            </div>
+          ) : (
+            allEngines.map((eng) => {
+              const alreadyVisible = visibleKeys.has(normalizePathKey(eng.installDir));
+              return (
+                <div
+                  key={eng.installDir}
+                  className="rounded-[10px] border border-[var(--divider)] bg-[var(--fill-primary)] px-[12px] py-[9px] flex items-center justify-between gap-[10px]"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="text-[13px] font-semibold text-[var(--label-primary)] m-0 truncate">
+                      {getEngineFolderLabel(eng)} · Unreal {eng.version}
+                    </p>
+                    <p className="text-[11px] font-mono text-[var(--label-secondary)] m-0 truncate">
+                      {eng.installDir}
+                    </p>
+                  </div>
+                  {alreadyVisible ? (
+                    <ForgeStatusBadge tone="green">
+                      ✓ {t("No Hub", "In Hub")}
+                    </ForgeStatusBadge>
+                  ) : (
+                    <ForgeButton
+                      variant="primary"
+                      onClick={() => onRestoreEngine(eng)}
+                    >
+                      <Plus className="w-[13px] h-[13px]" />
+                      {t("Adicionar", "Add")}
+                    </ForgeButton>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {errorMsg && (
+        <div className="rounded-[10px] border border-[var(--red)]/35 bg-[var(--tint-red)] px-[12px] py-[9px] text-[12px] text-[var(--red)] flex items-start gap-[8px]">
+          <AlertTriangle className="w-[15px] h-[15px] shrink-0 mt-[1px]" />
+          <span>{errorMsg}</span>
+        </div>
+      )}
+
     </ForgeModal>
   );
 };
@@ -1874,13 +1999,7 @@ const AddGameModal: React.FC<{
   allProfiles: BuildProfile[];
   visibleEngines: EngineInstallation[];
   initialEngineId: string | null;
-  onSubmit: (params: {
-    uprojectPath: string;
-    engineId: string;
-    steamAppId: string;
-    quickInfo: HubProjectQuickInfo | null;
-    importedRawJson?: string | null;
-  }) => Promise<void>;
+  onSubmit: (params: HubGameProfileRequest) => Promise<void>;
 }> = ({ open, onClose, templateProfile, allProfiles, visibleEngines, initialEngineId, onSubmit }) => {
   const { t } = useI18n();
   const [engineId, setEngineId] = useState(
@@ -1981,168 +2100,171 @@ const AddGameModal: React.FC<{
   };
 
   return (
-    <ForgeModal open={open} onClose={onClose} maxWidth="max-w-[540px]">
-      <div className="p-[22px] flex flex-col gap-[16px]">
-        <div>
-          <h3 className="text-[16px] leading-[20px] font-bold text-[var(--label-primary)] m-0">
-            {t("Adicionar Projeto ao Hub", "Add Project to Hub")}
-          </h3>
-          <p className="text-[12.5px] leading-[18px] text-[var(--label-secondary)] m-0 pt-[2px]">
-            {t(
-              "Selecione o .uproject do jogo. O app detecta automaticamente a config de build do repositório (Shipping / Development, mapas e Steam).",
-              "Select the game's .uproject. The app automatically loads repository build configs (Shipping / Development, maps, and Steam)."
-            )}
-          </p>
-        </div>
-
-        {/* Engine select */}
-        <div className="flex flex-col gap-[6px]">
-          <label className="text-[12px] font-medium text-[var(--label-secondary)]">
-            {t("Engine associada", "Target Engine")}
-          </label>
-          <select
-            value={engineId}
-            onChange={(e) => setEngineId(e.target.value)}
-            className="h-[38px] px-[12px] rounded-[10px] border border-[var(--divider)] bg-[var(--fill-primary)] text-[13px] text-[var(--label-primary)] outline-none focus:border-[var(--profile-border)]"
-          >
-            {visibleEngines.map((eng) => (
-              <option key={eng.installDir} value={eng.id}>
-                {getEngineFolderLabel(eng)} · Unreal {eng.version} ({eng.installDir})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* .uproject file picker */}
-        <div className="flex flex-col gap-[6px]">
-          <label className="text-[12px] font-medium text-[var(--label-secondary)]">
-            {t("Projeto Unreal (.uproject)", "Unreal Project (.uproject)")}
-          </label>
-          <div className="flex items-center gap-[8px]">
-            <input
-              type="text"
-              readOnly
-              value={uprojectPath}
-              placeholder={t(
-                "Clique em Procurar para selecionar o .uproject…",
-                "Click Browse to select your .uproject…"
-              )}
-              className="flex-1 h-[38px] px-[12px] rounded-[10px] border border-[var(--divider)] bg-[var(--fill-tertiary)] text-[12.5px] font-mono text-[var(--label-primary)] outline-none"
-            />
-            <ForgeButton variant="secondary" onClick={() => void handlePickUproject()}>
-              <FolderOpen className="w-[14px] h-[14px] text-[#F59E0B]" />
-              {inspecting ? t("Lendo…", "Reading…") : t("Procurar…", "Browse…")}
-            </ForgeButton>
-          </div>
-        </div>
-
-        {quickInfo && (
-          <div className="rounded-[11px] border border-[var(--divider)] bg-[var(--fill-tertiary)] p-[12px] flex flex-col gap-[10px]">
-            <div className="flex items-center gap-[12px]">
-              <ProjectCoverCard
-                thumbnailUrl={quickInfo.thumbnailDataUrl || null}
-                projectName={quickInfo.displayName || quickInfo.projectName}
-                palette={resolveSingleProjectCoverPalette(
-                  { id: "__add_game_preview__", uprojectPath },
-                  [...allProfiles, { id: "__add_game_preview__", uprojectPath }]
-                )}
-                size="sm"
-              />
-              <div className="min-w-0 flex-1 text-[12px]">
-                <p className="font-semibold text-[var(--label-primary)] m-0 truncate">
-                  {quickInfo.displayName} · v{quickInfo.iniProjectVersion}
-                </p>
-                <p className="text-[var(--label-secondary)] m-0 truncate">
-                  {quickInfo.hasCppSource ? "C++ + Blueprints" : "Blueprints"} ·{" "}
-                  {quickInfo.gitBranch
-                    ? `Git: ${quickInfo.gitBranch}`
-                    : t("Sem repositório Git", "No Git repo")}
-                  {quickInfo.githubOwnerRepo ? ` (${quickInfo.githubOwnerRepo})` : ""}
-                </p>
-              </div>
-            </div>
-
-            {repoStatus?.found && repoStatus.config ? (
-              <div className="rounded-[8px] border border-[var(--green)]/30 bg-[var(--tint-green)] px-[10px] py-[8px] text-[11.5px] text-[var(--green)] flex flex-col gap-[3px]">
-                <span className="font-semibold">
-                  ✓{" "}
-                  {t(
-                    `Configuração carregada do repositório (${repoStatus.fileName})`,
-                    `Repository config detected (${repoStatus.fileName})`
-                  )}
-                </span>
-                <span className="opacity-90">
-                  {repoStatus.availablePresets.length > 0
-                    ? t(
-                        `Presets prontos: ${repoStatus.availablePresets.join(", ")}`,
-                        `Included presets: ${repoStatus.availablePresets.join(", ")}`
-                      )
-                    : t(
-                        `Mapas, flags UAT e configurações Steam serão aplicados automaticamente.`,
-                        `Maps, UAT flags, and Steam settings will be applied automatically.`
-                      )}
-                </span>
-              </div>
-            ) : (
-              <div className="rounded-[8px] border border-[var(--divider)] bg-[var(--fill-primary)] px-[10px] py-[8px] text-[11.5px] text-[var(--label-secondary)]">
-                {t(
-                  "Nenhum unreal-build.config.json encontrado no repo ainda — usará os padrões do DefaultGame.ini / DefaultEngine.ini.",
-                  "No unreal-build.config.json found in the repo yet — using DefaultGame.ini / DefaultEngine.ini defaults."
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-[10px] items-end">
-          <div className="flex flex-col gap-[6px]">
-            <label className="text-[12px] font-medium text-[var(--label-secondary)]">
-              {t("Steam App ID (opcional)", "Steam App ID (optional)")}
-            </label>
-            <input
-              type="text"
-              value={steamAppId}
-              onChange={(e) => setSteamAppId(e.target.value)}
-              placeholder="2941200"
-              className="h-[38px] px-[12px] rounded-[10px] border border-[var(--divider)] bg-[var(--fill-primary)] text-[13px] font-mono text-[var(--label-primary)] outline-none focus:border-[var(--profile-border)]"
-            />
-          </div>
-
-          <div className="flex flex-col gap-[6px]">
-            <label className="text-[12px] font-medium text-[var(--label-secondary)]">
-              {t("Config externa (.json opcional)", "External JSON (optional)")}
-            </label>
-            <ForgeButton variant="secondary" onClick={() => void handlePickManualJson()}>
-              <Upload className="w-[14px] h-[14px]" />
-              {importedJsonName
-                ? importedJsonName
-                : t("Importar .json…", "Import .json…")}
-            </ForgeButton>
-          </div>
-        </div>
-
-        {errorMsg && (
-          <div className="rounded-[10px] border border-[var(--red)]/35 bg-[var(--tint-red)] px-[12px] py-[8px] text-[12px] text-[var(--red)]">
-            {errorMsg}
-          </div>
-        )}
-
-        <div className="pt-[8px] border-t border-[var(--divider)] flex items-center justify-end gap-[8px]">
-          <ForgeButton variant="ghost" onClick={onClose}>
+    <ForgeModal
+      open={open}
+      onClose={onClose}
+      dismissible={!submitting}
+      maxWidth="max-w-[560px]"
+      footer={
+        <>
+          <ForgeButton variant="ghost" disabled={submitting} onClick={onClose}>
             {t("Cancelar", "Cancel")}
           </ForgeButton>
           <ForgeButton
             variant="primary"
-            disabled={submitting}
+            disabled={submitting || inspecting || !uprojectPath.trim()}
             onClick={() => void handleSave()}
           >
-            <Plus className="w-[14px] h-[14px]" />
+            {submitting ? (
+              <Loader2 className="w-[14px] h-[14px] animate-spin" />
+            ) : (
+              <Plus className="w-[14px] h-[14px]" />
+            )}
             {submitting
               ? t("Salvando…", "Saving…")
               : t("Adicionar Projeto", "Add Project")}
           </ForgeButton>
-        </div>
+        </>
+      }
+    >
+      <div>
+        <h3 className="text-[16px] leading-[20px] font-bold text-[var(--label-primary)] m-0">
+          {t("Adicionar Projeto ao Hub", "Add Project to Hub")}
+        </h3>
+        <p className="text-[12.5px] leading-[18px] text-[var(--label-secondary)] m-0 pt-[2px]">
+          {t(
+            "Selecione o .uproject do jogo. O app detecta automaticamente a config de build do repositório (Shipping / Development, mapas e Steam).",
+            "Select the game's .uproject. The app automatically loads repository build configs (Shipping / Development, maps, and Steam)."
+          )}
+        </p>
       </div>
+
+      <ForgeFieldLabel label={t("Engine associada", "Target Engine")}>
+        <ForgeSelect value={engineId} onChange={(e) => setEngineId(e.target.value)}>
+          {visibleEngines.map((eng) => (
+            <option key={eng.installDir} value={eng.id}>
+              {getEngineFolderLabel(eng)} · Unreal {eng.version} ({eng.installDir})
+            </option>
+          ))}
+        </ForgeSelect>
+      </ForgeFieldLabel>
+
+      <ForgeFieldLabel label={t("Projeto Unreal (.uproject)", "Unreal Project (.uproject)")}>
+        <div className="flex items-center gap-[8px]">
+          <ForgeTextField
+            readOnly
+            value={uprojectPath}
+            placeholder={t(
+              "Clique em Procurar para selecionar o .uproject…",
+              "Click Browse to select your .uproject…"
+            )}
+            className="font-mono"
+          />
+          <ForgeButton
+            variant="secondary"
+            disabled={inspecting}
+            onClick={() => void handlePickUproject()}
+          >
+            {inspecting ? (
+              <Loader2 className="w-[14px] h-[14px] animate-spin" />
+            ) : (
+              <FolderOpen className="w-[14px] h-[14px]" />
+            )}
+            {inspecting ? t("Lendo…", "Reading…") : t("Procurar…", "Browse…")}
+          </ForgeButton>
+        </div>
+      </ForgeFieldLabel>
+
+      {quickInfo && (
+        <div className="rounded-[11px] border border-[var(--divider)] bg-[var(--fill-tertiary)] p-[12px] flex flex-col gap-[10px]">
+          <div className="flex items-center gap-[12px]">
+            <ProjectCoverCard
+              thumbnailUrl={quickInfo.thumbnailDataUrl || null}
+              projectName={quickInfo.displayName || quickInfo.projectName}
+              palette={resolveSingleProjectCoverPalette(
+                { id: "__add_game_preview__", uprojectPath },
+                [...allProfiles, { id: "__add_game_preview__", uprojectPath }]
+              )}
+              size="sm"
+            />
+            <div className="min-w-0 flex-1 text-[12px]">
+              <p className="font-semibold text-[var(--label-primary)] m-0 truncate">
+                {quickInfo.displayName} · v{quickInfo.iniProjectVersion}
+              </p>
+              <p className="text-[var(--label-secondary)] m-0 truncate">
+                {quickInfo.hasCppSource ? "C++ + Blueprints" : "Blueprints"} ·{" "}
+                {quickInfo.gitBranch
+                  ? `Git: ${quickInfo.gitBranch}`
+                  : t("Sem repositório Git", "No Git repo")}
+                {quickInfo.githubOwnerRepo ? ` (${quickInfo.githubOwnerRepo})` : ""}
+              </p>
+            </div>
+          </div>
+
+          {repoStatus?.found && repoStatus.config ? (
+            <div className="rounded-[8px] border border-[var(--green)]/30 bg-[var(--tint-green)] px-[10px] py-[8px] text-[11.5px] text-[var(--green)] flex flex-col gap-[3px]">
+              <span className="font-semibold">
+                ✓{" "}
+                {t(
+                  `Configuração carregada do repositório (${repoStatus.fileName})`,
+                  `Repository config detected (${repoStatus.fileName})`
+                )}
+              </span>
+              <span className="opacity-90">
+                {repoStatus.availablePresets.length > 0
+                  ? t(
+                      `Presets prontos: ${repoStatus.availablePresets.join(", ")}`,
+                      `Included presets: ${repoStatus.availablePresets.join(", ")}`
+                    )
+                  : t(
+                      `Mapas, flags UAT e configurações Steam serão aplicados automaticamente.`,
+                      `Maps, UAT flags, and Steam settings will be applied automatically.`
+                    )}
+              </span>
+            </div>
+          ) : (
+            <div className="rounded-[8px] border border-[var(--divider)] bg-[var(--fill-primary)] px-[10px] py-[8px] text-[11.5px] text-[var(--label-secondary)]">
+              {t(
+                "Nenhum unreal-build.config.json encontrado no repo ainda — usará os padrões do DefaultGame.ini / DefaultEngine.ini.",
+                "No unreal-build.config.json found in the repo yet — using DefaultGame.ini / DefaultEngine.ini defaults."
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-[10px] items-end">
+        <ForgeFieldLabel label={t("Steam App ID (opcional)", "Steam App ID (optional)")}>
+          <ForgeTextField
+            value={steamAppId}
+            onChange={(e) => setSteamAppId(e.target.value.replace(/\D/g, ""))}
+            inputMode="numeric"
+            placeholder="2941200"
+            className="font-mono"
+          />
+        </ForgeFieldLabel>
+
+        <ForgeFieldLabel label={t("Config externa (.json opcional)", "External JSON (optional)")}>
+          <ForgeButton
+            variant="secondary"
+            className="w-full min-w-0"
+            title={importedJsonName ?? undefined}
+            onClick={() => void handlePickManualJson()}
+          >
+            <Upload className="w-[14px] h-[14px] shrink-0" />
+            <span className="truncate">
+              {importedJsonName ? importedJsonName : t("Importar .json…", "Import .json…")}
+            </span>
+          </ForgeButton>
+        </ForgeFieldLabel>
+      </div>
+
+      {errorMsg && (
+        <div className="rounded-[10px] border border-[var(--red)]/35 bg-[var(--tint-red)] px-[12px] py-[8px] text-[12px] text-[var(--red)]">
+          {errorMsg}
+        </div>
+      )}
+
     </ForgeModal>
   );
 };

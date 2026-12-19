@@ -35,6 +35,7 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 | `src/app/` | App shell: `useAppController` orchestration, `app/hooks/*` state slices, `app/screens/*` adapters, `app/services/*`. |
 | `src/views/` | Screen UIs. `src/components/` shared UI (`ForgeUI`, `MotionPrimitives`, `TrayUI`). |
 | `scripts/` | Node scripts: encoding check, hotfix, release info. |
+| `docs/UI-STANDARDS.md` | Mandatory frontend patterns (popovers, dialogs, scroll, state). |
 | `CHANGELOG.md`, `PATCH_NOTES.md` | Portuguese release notes, parsed by the app and by CI. |
 
 ## General principles
@@ -78,6 +79,12 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 - Keep `App.tsx` a shell. New app-wide state goes in a hook under `src/app/hooks/`, orchestration in `useAppController.ts`, and screens read it from `useWorkspace()`.
 - Types for backend data live in `src/types/` and must match the Rust models exactly (camelCase).
 - Reuse `ForgeUI` and `MotionPrimitives` components and existing Tailwind tokens before creating new primitives.
+- Follow `docs/UI-STANDARDS.md`. In short: menus and dropdowns use `ForgePopover` (never an
+  `absolute` panel inside a scroll container), dialogs use `ForgeModal` with `footer`,
+  destructive actions go through `ForgeConfirmDialog`, lists keep a stable order, and
+  async flows read `profilesRef.current` / `settingsRef.current` instead of closure state.
+- Compare paths with `src/utils/paths.ts`; profile list changes go through `useProfilesState`
+  (`upsertProfile`, `removeProfile`), never `setProfiles([...profiles, x])` after an `await`.
 
 ## C++ (if Unreal plugins or engine-side code are added)
 

@@ -1,6 +1,6 @@
 use crate::models::{
     CppCompileProgressEvent, EngineInstallation, IdeInstallation, IdeKind, MapSelectionMode,
-    ProjectInspection, UnrealBuildConfig,
+    ProjectEngineKind, ProjectInspection, UnrealBuildConfig,
 };
 use std::fs;
 use std::io::{BufRead, BufReader};
@@ -45,7 +45,20 @@ pub fn resolve_engine_for_project<'a>(
         }
     }
 
-    engines.first()
+    // A launcher project can still build with the closest install (a version warning is
+    // reported). A source-engine project must never silently fall back to another engine.
+    match crate::discovery::classify_engine_association(assoc) {
+        ProjectEngineKind::Launcher => engines.first(),
+        ProjectEngineKind::Source => None,
+    }
+}
+
+/// User-facing error for a project whose engine could not be resolved.
+pub fn engine_not_found_message(project_association: &str) -> String {
+    match crate::discovery::classify_engine_association(project_association) {
+        ProjectEngineKind::Source => "Este projeto usa uma Unreal Engine compilada da Source e não tem uma engine específica vinculada. Escolha a engine do projeto no Hub (Sem engine específica) ou em Build & Unreal.".to_string(),
+        ProjectEngineKind::Launcher => "Nenhuma instalação da Unreal Engine encontrada. Adicione uma engine no Hub.".to_string(),
+    }
 }
 
 pub fn check_engine_version_warning(
@@ -893,6 +906,46 @@ pub fn find_archived_target_dir(archive_dir: &Path, platform: &str, is_server: b
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn sample_engine(id: &str, major: u32, minor: u32) -> EngineInstallation {
+        EngineInstallation {
+            id: id.to_string(),
+            name: format!("Unreal Engine {major}.{minor}.0"),
+            version: format!("{major}.{minor}.0"),
+            major_version: major,
+            minor_version: minor,
+            patch_version: 0,
+            changelist: 0,
+            branch_name: String::new(),
+            install_dir: format!("C:\\UE_{id}"),
+            source: "launcher".to_string(),
+            is_valid: true,
+        }
+    }
+
+    #[test]
+    fn source_project_never_falls_back_to_another_engine() {
+        let engines = vec![sample_engine("5.4", 5, 4), sample_engine("5.3", 5, 3)];
+        assert!(resolve_engine_for_project(&engines, None, "").is_none());
+        assert!(resolve_engine_for_project(&engines, None, "{0A1B2C3D-0000-0000-0000-000000000000}").is_none());
+        assert_eq!(
+            resolve_engine_for_project(&engines, Some("5.3"), "").map(|e| e.id.as_str()),
+            Some("5.3")
+        );
+    }
+
+    #[test]
+    fn launcher_project_resolves_by_version_then_falls_back() {
+        let engines = vec![sample_engine("5.4", 5, 4), sample_engine("5.3", 5, 3)];
+        assert_eq!(
+            resolve_engine_for_project(&engines, None, "5.3").map(|e| e.id.as_str()),
+            Some("5.3")
+        );
+        assert_eq!(
+            resolve_engine_for_project(&engines, None, "5.1").map(|e| e.id.as_str()),
+            Some("5.4")
+        );
+    }
 
     #[test]
     fn server_depot_prefers_server_folder_on_shared_platform() {

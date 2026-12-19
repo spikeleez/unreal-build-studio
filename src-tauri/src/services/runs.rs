@@ -20,28 +20,24 @@ pub(crate) struct RunRequest {
 
 pub(crate) async fn start(app: AppHandle, request: RunRequest) -> Result<String, String> {
     run_blocking(move || {
-        let compiles_unreal = matches!(
-            request.mode,
-            PipelineActionMode::FullPipeline | PipelineActionMode::UnrealOnly
-        );
-        let configs = request.profile.unreal_config.effective_configurations();
-        if compiles_unreal && request.overrides.configuration.is_none() && configs.len() > 1 {
+        let single = EnqueueBuildRequest {
+            profile_id: request.profile.id.clone(),
+            mode: request.mode.clone(),
+            overrides: request.overrides.clone(),
+        };
+        let batch = queue_dispatcher::expand_requests_for_configurations(&request.profile, &single);
+        if batch.len() > 1 {
             let data_dir = app.state::<AppState>().data_dir.clone();
             let saved = if request.persist_profile {
                 storage::save_profile(&data_dir, request.profile.clone())?
             } else {
                 request.profile.clone()
             };
-            let batch: Vec<EnqueueBuildRequest> = configs
+            let batch: Vec<EnqueueBuildRequest> = batch
                 .into_iter()
-                .map(|cfg| {
-                    let mut overrides = request.overrides.clone();
-                    overrides.configuration = Some(cfg);
-                    EnqueueBuildRequest {
-                        profile_id: saved.id.clone(),
-                        mode: request.mode.clone(),
-                        overrides,
-                    }
+                .map(|item| EnqueueBuildRequest {
+                    profile_id: saved.id.clone(),
+                    ..item
                 })
                 .collect();
             return queue_dispatcher::enqueue_and_start_batch(

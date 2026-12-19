@@ -939,15 +939,6 @@ pub fn query_profile_remote_head_with_override(
         .map(|commit| RemoteBranchHead { branch, commit }))
 }
 
-#[allow(dead_code)]
-pub fn query_profile_remote_head(
-    uproject_path: &Path,
-    config: &GitProfileConfig,
-    pat: Option<&str>,
-) -> Result<Option<RemoteBranchHead>, String> {
-    query_profile_remote_head_with_override(uproject_path, config, None, pat)
-}
-
 fn parse_ls_remote_commit(stdout: &str, full_ref: &str) -> Option<String> {
     stdout.lines().find_map(|line| {
         let mut parts = line.split_whitespace();

@@ -1,7 +1,6 @@
-import React, { useEffect, useId, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import React, { useId, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
-import { useMotionTokens } from "./motion/MotionPreference";
+import { ForgePopover } from "./ForgePopover";
 
 export interface ForgeOptionMenuItem<T extends string> {
   id: T;
@@ -17,7 +16,7 @@ export interface ForgeOptionMenuProps<T extends string> {
   label?: string;
   disabled?: boolean;
   className?: string;
-  menuClassName?: string;
+  menuWidth?: number;
 }
 
 /**
@@ -31,31 +30,12 @@ export const ForgeOptionMenu = <T extends string>({
   label,
   disabled = false,
   className = "",
-  menuClassName = "w-[380px]",
+  menuWidth = 380,
 }: ForgeOptionMenuProps<T>): React.ReactElement => {
-  const motionTokens = useMotionTokens();
   const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const selected = options.find((option) => option.id === value) ?? options[0];
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-  }, [open]);
 
   const handleSelect = (id: T) => {
     setOpen(false);
@@ -63,8 +43,9 @@ export const ForgeOptionMenu = <T extends string>({
   };
 
   return (
-    <div ref={rootRef} className={`relative min-w-0 ${className}`}>
+    <div className={`relative min-w-0 ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
         aria-haspopup="listbox"
@@ -95,15 +76,15 @@ export const ForgeOptionMenu = <T extends string>({
         />
       </button>
 
-      <AnimatePresence>
-        {open && (
-          <motion.div
-            id={listId}
-            role="listbox"
-            {...motionTokens.popover}
-            className={`absolute left-0 top-[calc(100%+6px)] z-50 rounded-[13px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] p-[6px] flex flex-col gap-[2px] ${menuClassName}`}
-            style={{ backdropFilter: "blur(8px)" }}
-          >
+      <ForgePopover
+        open={open}
+        anchorRef={triggerRef}
+        onClose={() => setOpen(false)}
+        width={menuWidth}
+        id={listId}
+        role="listbox"
+        className="p-[6px] flex flex-col gap-[2px]"
+      >
             {options.map((option) => {
               const isSelected = option.id === value;
               return (
@@ -144,9 +125,7 @@ export const ForgeOptionMenu = <T extends string>({
                 </button>
               );
             })}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      </ForgePopover>
     </div>
   );
 };

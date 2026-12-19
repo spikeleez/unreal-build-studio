@@ -27,6 +27,7 @@ import {
 import { api } from "../api/tauri";
 import { BuildLogSummaryCard } from "../components/BuildLogSummaryCard";
 import { buildTriggerLabel } from "../utils/automationLabels";
+import { useRememberedState } from "../hooks/useRememberedState";
 
 export const HistoryView: React.FC<{
   profile: BuildProfile;
@@ -50,12 +51,18 @@ export const HistoryView: React.FC<{
   onNavigate,
 }) => {
   const { t, lang } = useI18n();
-  const [search, setSearch] = useState("");
-  const [resultFilter, setResultFilter] = useState<"all" | "success" | "failed" | "cancelled">(
+  const [search, setSearch] = useRememberedState("history.search", "");
+  const [resultFilter, setResultFilter] = useRememberedState<
+    "all" | "success" | "failed" | "cancelled"
+  >("history.resultFilter", "all");
+  const [periodFilter, setPeriodFilter] = useRememberedState<"all" | "7" | "30" | "90">(
+    "history.periodFilter",
     "all"
   );
-  const [periodFilter, setPeriodFilter] = useState<"all" | "7" | "30" | "90">("all");
-  const [projectFilter, setProjectFilter] = useState<string>("all");
+  const [projectFilter, setProjectFilter] = useRememberedState<string>(
+    "history.projectFilter",
+    "all"
+  );
 
   const filtered = useMemo(() => {
     const now = Date.now();

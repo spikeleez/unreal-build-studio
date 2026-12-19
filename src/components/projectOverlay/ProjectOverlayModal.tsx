@@ -12,7 +12,7 @@ import { useAppControllerContext, useWorkspace } from "../../app/AppControllerCo
 import type { ProjectOverlayTab } from "../../app/hooks/useProjectOverlay";
 import { useI18n } from "../../i18n";
 import type { BuildProfile } from "../../types/models";
-import { getSelectedConfigurations } from "../../utils/buildConfigurations";
+import { getSelectedConfigurations, resolveQuickBuildPlatform } from "../../utils/buildConfigurations";
 import { resolveEngineForProfile } from "../../utils/format";
 import { resolveSingleProjectCoverPalette } from "../../utils/projectCover";
 import { ProjectBuildPanel } from "./ProjectBuildPanel";
@@ -235,10 +235,7 @@ export const ProjectOverlayModal: React.FC = () => {
   const displayName =
     inspection?.displayName || profile.name || t("Projeto sem nome", "Unnamed project");
   const palette = resolveSingleProjectCoverPalette(profile, profiles);
-  const activePlatform: "Win64" | "Android" | "Linux" =
-    profile.unrealConfig.platform === "Android" || profile.unrealConfig.platform === "Linux"
-      ? profile.unrealConfig.platform
-      : "Win64";
+  const activePlatform = resolveQuickBuildPlatform(profile.unrealConfig);
 
   const content = (
     <AnimatePresence>

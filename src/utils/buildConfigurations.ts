@@ -50,3 +50,19 @@ export function formatConfigurationsLabel(configs: readonly BuildConfiguration[]
   if (configs.length === 2) return `${configs[0]} + ${configs[1]}`;
   return `${configs[0]} + ${configs[1]} +${configs.length - 2}`;
 }
+
+/**
+ * Configuration that runs the Steam stage when several are built in one go.
+ * Mirrors queue_dispatcher::expand_requests_for_configurations.
+ */
+export function getSteamUploadConfiguration(
+  configs: readonly BuildConfiguration[]
+): BuildConfiguration {
+  return configs.includes("Shipping") ? "Shipping" : configs[0] ?? "Shipping";
+}
+
+export type QuickBuildPlatform = "Win64" | "Android" | "Linux";
+
+export function resolveQuickBuildPlatform(uc: UnrealBuildConfig): QuickBuildPlatform {
+  return uc.platform === "Android" || uc.platform === "Linux" ? uc.platform : "Win64";
+}

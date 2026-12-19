@@ -33,7 +33,7 @@ export interface ProfileImportState {
 export function useProfileImport(deps: {
   profiles: BuildProfile[];
   history: BuildHistoryEntry[];
-  activateProfile: (p: BuildProfile, nextList: BuildProfile[]) => Promise<void>;
+  activateProfile: (p: BuildProfile) => Promise<void>;
   setGlobalSecrets: (status: GlobalSecretsStatus) => void;
   showToast: (msg: string) => void;
   t: (pt: string, en: string) => string;
@@ -172,10 +172,7 @@ export function useProfileImport(deps: {
           await api.setWebhookUrl(saved.id, targetId, url.trim());
         }
 
-        const nextList = profiles.some((p) => p.id === saved.id)
-          ? profiles.map((p) => (p.id === saved.id ? saved : p))
-          : [saved, ...profiles];
-        await activateProfile(saved, nextList);
+        await activateProfile(saved);
 
         setOpen(false);
         setPreview(null);

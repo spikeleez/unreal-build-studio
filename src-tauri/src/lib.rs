@@ -911,7 +911,7 @@ async fn open_in_unreal_editor(
             engine_id_override.as_deref(),
             &inspection.engine_association,
         )
-        .ok_or_else(|| "Nenhuma instalação da Unreal Engine encontrada.".to_string())?;
+        .ok_or_else(|| unreal::engine_not_found_message(&inspection.engine_association))?;
         unreal::launch_unreal_editor(Path::new(&engine.install_dir), Path::new(&uproject_path))
     })
     .await
@@ -938,7 +938,7 @@ async fn compile_project_cpp(
             engine_id_override.as_deref(),
             &inspection.engine_association,
         )
-        .ok_or_else(|| "Nenhuma instalação da Unreal Engine encontrada.".to_string())?
+        .ok_or_else(|| unreal::engine_not_found_message(&inspection.engine_association))?
         .clone();
 
         if !inspection.has_cpp_source {
@@ -1408,7 +1408,7 @@ mod tests {
         assert_eq!(loaded.steam_username, "my_publisher");
         assert_eq!(loaded.steam_password, "SuperSecretPass123!");
 
-        let env = storage::build_export_envelope(&saved);
+        let env = storage::build_export_envelope_signed(&saved, None);
         let exported_json = serde_json::to_string_pretty(&env).unwrap();
         assert!(!exported_json.contains("my_publisher"));
         assert!(!exported_json.contains("SuperSecretPass123!"));

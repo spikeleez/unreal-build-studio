@@ -935,7 +935,7 @@ pub fn collect_disk_volume_info(root_path: &str, history: &[BuildHistoryEntry]) 
 }
 
 pub fn delete_artifacts_for_entries(
-    history: &mut Vec<BuildHistoryEntry>,
+    history: &mut [BuildHistoryEntry],
     ids: &[String],
     stop_roots: &[PathBuf],
 ) -> ArtifactCleanupResult {
