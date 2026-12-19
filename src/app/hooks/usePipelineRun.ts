@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import { api } from "../../api/tauri";
 import type { ScreenId } from "../../components/ForgeUI";
 import type {
   LogLineEvent,
@@ -99,12 +98,14 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
     setProgress(payload);
     setIsRunning(payload.running);
     setStageTrack((prev) => advanceStageTrack(prev, payload.stage));
+    if (payload.running && payload.stage.toLowerCase().includes("steam")) {
+      setScreen((cur) => (cur === "steam_guard" ? cur : "run"));
+    }
   });
 
   useTauriEvent<SteamGuardPromptEvent>("steam-guard-prompt", (payload) => {
     setSteamGuardPrompt(payload);
     setScreen("steam_guard");
-    void api.showMainWindow("steam_guard");
   });
 
   useTauriEvent<{ runId: string; message?: string }>("steam-guard-resolved", () => {

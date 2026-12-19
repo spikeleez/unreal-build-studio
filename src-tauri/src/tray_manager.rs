@@ -256,6 +256,78 @@ fn center_window_on_monitor(
     let _ = win.set_position(Position::Physical(PhysicalPosition::new(x, y)));
 }
 
+#[cfg(windows)]
+fn force_foreground_hwnd(hwnd: windows_sys::Win32::Foundation::HWND) {
+    use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, GetForegroundWindow, GetWindowThreadProcessId, IsIconic,
+        SetForegroundWindow, ShowWindow, SW_RESTORE,
+    };
+    if hwnd.is_null() {
+        return;
+    }
+    unsafe {
+        if IsIconic(hwnd) != 0 {
+            ShowWindow(hwnd, SW_RESTORE);
+        }
+        let fg = GetForegroundWindow();
+        let current_tid = GetCurrentThreadId();
+        let fg_tid = if !fg.is_null() {
+            GetWindowThreadProcessId(fg, std::ptr::null_mut())
+        } else {
+            0
+        };
+        let attached =
+            fg_tid != 0 && fg_tid != current_tid && AttachThreadInput(current_tid, fg_tid, 1) != 0;
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+        if attached {
+            AttachThreadInput(current_tid, fg_tid, 0);
+        }
+    }
+}
+
+/// Restores the main window (even from minimized or hidden-in-tray state) and elevates it
+/// in front of all other windows on screen. When `keep_always_on_top` is true, the window
+/// stays pinned above other windows until `set_main_window_always_on_top(app, false)` is called.
+pub fn bring_main_window_to_front(app: &AppHandle, keep_always_on_top: bool) {
+    let app_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(tray_win) = app_handle.get_webview_window("tray") {
+            let _ = tray_win.hide();
+        }
+        if let Some(prompt_win) = app_handle.get_webview_window("prompt") {
+            let _ = prompt_win.hide();
+        }
+        if let Some(main_win) = app_handle.get_webview_window("main") {
+            let _ = main_win.unminimize();
+            let _ = main_win.show();
+            let _ = main_win.set_always_on_top(true);
+            #[cfg(windows)]
+            if let Ok(raw_hwnd) = main_win.hwnd() {
+                force_foreground_hwnd(raw_hwnd.0 as windows_sys::Win32::Foundation::HWND);
+            }
+            let _ = main_win.set_focus();
+            let _ = main_win.request_user_attention(Some(tauri::UserAttentionType::Critical));
+            if !keep_always_on_top {
+                let _ = main_win.set_always_on_top(false);
+            }
+        }
+    });
+}
+
+pub fn set_main_window_always_on_top(app: &AppHandle, always_on_top: bool) {
+    let app_handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        if let Some(main_win) = app_handle.get_webview_window("main") {
+            let _ = main_win.set_always_on_top(always_on_top);
+            if !always_on_top {
+                let _ = main_win.request_user_attention(None);
+            }
+        }
+    });
+}
+
 pub fn show_main_window_inner(app: &AppHandle) {
     if let Some(tray_win) = app.get_webview_window("tray") {
         let _ = tray_win.hide();

@@ -238,6 +238,22 @@ export function useAppController() {
   }, [navigation.screen, previewAuraState, pipeline.outcomeHold, pipeline.clearOutcomeHold]);
 
   useEffect(() => {
+    const inSteamStage =
+      Boolean(pipeline.steamGuardPrompt) ||
+      (pipeline.isRunning &&
+        Boolean(pipeline.progress?.stage?.toLowerCase().includes("steam")));
+    if (inSteamStage && projectOverlay.overlayOpen) {
+      projectOverlay.closeOverlay();
+    }
+  }, [
+    pipeline.steamGuardPrompt,
+    pipeline.isRunning,
+    pipeline.progress?.stage,
+    projectOverlay.overlayOpen,
+    projectOverlay.closeOverlay,
+  ]);
+
+  useEffect(() => {
     const theme: ThemeMode = normalizeThemeMode(settings?.theme);
     const accent = settings?.appAccent || "mint";
     document.documentElement.setAttribute("data-theme", theme);

@@ -447,6 +447,23 @@ pub fn run_steampipe_upload(
     let mut auth_error_pending = false;
     let mut fatal_line: Option<String> = None;
 
+    struct SteamTopmostGuard<'a> {
+        app: &'a AppHandle,
+        pinned: bool,
+    }
+    impl Drop for SteamTopmostGuard<'_> {
+        fn drop(&mut self) {
+            if self.pinned {
+                crate::tray_manager::set_main_window_always_on_top(self.app, false);
+            }
+        }
+    }
+
+    // Bring the app to the foreground as soon as the Steam stage begins so the user
+    // immediately sees Steam login / Steam Guard verification above any other window.
+    crate::tray_manager::bring_main_window_to_front(app, false);
+    let mut topmost_guard = SteamTopmostGuard { app, pinned: false };
+
     let exit_code = run_steamcmd_pty(
         &steamcmd_exe,
         builder_dir,
@@ -478,6 +495,8 @@ pub fn run_steampipe_upload(
 
             match classify_steamcmd_line(line, &mut active_guard_prompt, &mut auth_error_pending) {
                 SteamLineAction::Prompt(kind) => {
+                    crate::tray_manager::bring_main_window_to_front(app, true);
+                    topmost_guard.pinned = true;
                     let _ = app.emit(
                         "steam-guard-prompt",
                         SteamGuardPromptEvent {
@@ -488,6 +507,10 @@ pub fn run_steampipe_upload(
                     );
                 }
                 SteamLineAction::Resolved => {
+                    if topmost_guard.pinned {
+                        crate::tray_manager::set_main_window_always_on_top(app, false);
+                        topmost_guard.pinned = false;
+                    }
                     let _ = app.emit(
                         "steam-guard-resolved",
                         serde_json::json!({
@@ -500,6 +523,7 @@ pub fn run_steampipe_upload(
             }
         },
     )?;
+    drop(topmost_guard);
 
     if exit_code != 0 {
         return Err(format!(
