@@ -1,13 +1,37 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { readRememberedState, writeRememberedState } from "../../hooks/useRememberedState";
 
 export type ProjectOverlayTab = "info" | "build" | "git" | "steam" | "version";
 
+const DEFAULT_OVERLAY_TAB: ProjectOverlayTab = "info";
+
+function overlayTabMemoryKey(profileId: string): string {
+  return `projectOverlay.tab.${profileId}`;
+}
+
 export function useProjectOverlay() {
   const [activeTab, setActiveTab] = useState<ProjectOverlayTab | null>(null);
+  const profileIdRef = useRef<string | null>(null);
 
-  const openOverlay = useCallback((tab: ProjectOverlayTab) => {
+  const selectTab = useCallback((tab: ProjectOverlayTab) => {
+    if (profileIdRef.current) {
+      writeRememberedState(overlayTabMemoryKey(profileIdRef.current), tab);
+    }
     setActiveTab(tab);
   }, []);
+
+  /** Opens the overlay for a profile; without an explicit tab it restores the last one used. */
+  const openOverlay = useCallback(
+    (profileId: string, tab?: ProjectOverlayTab) => {
+      profileIdRef.current = profileId;
+      selectTab(
+        tab ??
+          readRememberedState<ProjectOverlayTab>(overlayTabMemoryKey(profileId)) ??
+          DEFAULT_OVERLAY_TAB
+      );
+    },
+    [selectTab]
+  );
 
   const closeOverlay = useCallback(() => {
     setActiveTab(null);
@@ -18,6 +42,6 @@ export function useProjectOverlay() {
     overlayOpen: activeTab !== null,
     openOverlay,
     closeOverlay,
-    setOverlayTab: setActiveTab,
+    setOverlayTab: selectTab,
   };
 }

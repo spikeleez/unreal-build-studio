@@ -67,7 +67,7 @@ export const AppScreenRouter: React.FC<{ screen: ScreenId }> = ({ screen }) => {
 
   if (screen === "build_details") {
     const entry = selectedHistoryEntry || history[0];
-    content = entry ? <BuildDetailsScreen entry={entry} /> : null;
+    content = entry ? <BuildDetailsScreen entry={entry} /> : <HistoryScreen />;
   } else if (screen === "export_config") {
     const target = exportedProfileTarget || profilesState.activeProfile;
     content = target ? <ExportConfigScreen target={target} /> : null;

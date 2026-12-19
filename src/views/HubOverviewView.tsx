@@ -171,8 +171,9 @@ export interface HubOverviewViewProps {
   onDeleteProfile: (p: BuildProfile) => Promise<void>;
   onRefreshActiveGit: () => Promise<void>;
   onNavigate: (s: ScreenId) => void;
-  onOpenProjectOverlay: (profile: BuildProfile, tab: ProjectOverlayTab) => void;
+  onOpenProjectOverlay: (profile: BuildProfile, tab?: ProjectOverlayTab) => void;
   onQuickStartPlatformBuild: (profile: BuildProfile, platform: "Win64" | "Android" | "Linux") => Promise<void>;
+  onOpenPlatformBuild: (profile: BuildProfile) => Promise<void>;
   onOpenBuildDetails: (entry: BuildHistoryEntry) => void;
   onCancelPipeline: () => void;
   onShowToast: (msg: string) => void;
@@ -217,6 +218,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
   onNavigate,
   onOpenProjectOverlay,
   onQuickStartPlatformBuild,
+  onOpenPlatformBuild,
   onOpenBuildDetails,
   onCancelPipeline,
   onShowToast,
@@ -849,6 +851,9 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                         const isLiveRunning =
                           isRunning &&
                           (runningProfileId ? runningProfileId === proj.id : isActive);
+                        const steamReady =
+                          proj.steamConfig.enabledInPipeline &&
+                          Boolean(proj.steamConfig.appId.trim());
                         const q = quickMap[normalizePathKey(proj.uprojectPath)] ?? null;
                         const projDir =
                           (isActive ? inspection?.projectDir : q?.projectDir) ||
@@ -898,7 +903,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                             <div className="flex items-center gap-[14px] min-w-0 flex-1">
                               <button
                                 type="button"
-                                onClick={() => onOpenProjectOverlay(proj, "info")}
+                                onClick={() => onOpenProjectOverlay(proj)}
                                 title={t("Abrir painel do projeto sobre o Hub", "Open project panel over Hub")}
                                 className="cursor-pointer shrink-0 group focus:outline-none"
                               >
@@ -916,7 +921,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                 <div className="flex items-center gap-[8px] flex-wrap">
                                   <button
                                     type="button"
-                                    onClick={() => onOpenProjectOverlay(proj, "info")}
+                                    onClick={() => onOpenProjectOverlay(proj)}
                                     title={t("Abrir informações e configurações do projeto", "Open project info & settings")}
                                     className="text-[14.5px] leading-[19px] font-bold text-[var(--label-primary)] hover:text-[var(--profile-ink)] transition-colors cursor-pointer truncate max-w-[230px] text-left"
                                   >
@@ -1253,22 +1258,36 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
                                     : "border-[var(--divider)] bg-[var(--fill-secondary)]"
                                 }`}
                               >
-                                <span
-                                  className={`text-[11px] font-semibold pr-[4px] ${
+                                <button
+                                  type="button"
+                                  onClick={() => void onOpenPlatformBuild(proj)}
+                                  title={
+                                    steamReady
+                                      ? t(
+                                          "Windows e Linux compilam e enviam para a Steam; Android só compila. Clique para abrir a tela de Build e escolher só build ou só Steam.",
+                                          "Windows and Linux build and upload to Steam; Android only builds. Click to open the Build screen and choose build only or Steam only."
+                                        )
+                                      : t(
+                                          "Steam desativada no pipeline deste projeto: os botões só compilam. Clique para abrir a tela de Build.",
+                                          "Steam is disabled in this project's pipeline: the buttons only build. Click to open the Build screen."
+                                        )
+                                  }
+                                  className={`h-[26px] px-[6px] rounded-[7px] text-[11px] font-semibold whitespace-nowrap cursor-pointer hover:bg-[var(--fill-hover)] transition-colors ${
                                     isLiveRunning
                                       ? "text-[var(--cyan)]"
-                                      : "text-[var(--label-secondary)]"
+                                      : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
                                   }`}
                                 >
-                                  {isLiveRunning ? "Building:" : "Build:"}
-                                </span>
+                                  {isLiveRunning
+                                    ? t("Compilando:", "Building:")
+                                    : steamReady
+                                      ? t("Build + Steam:", "Build + Steam:")
+                                      : t("Só build:", "Build only:")}
+                                </button>
                                 {PLATFORM_PILLS.map((plat) => {
                                   const isActiveRunningPlat =
                                     isLiveRunning && proj.unrealConfig.platform === plat.id;
-                                  const willSteam =
-                                    plat.id !== "Android" &&
-                                    proj.steamConfig.enabledInPipeline &&
-                                    Boolean(proj.steamConfig.appId.trim());
+                                  const willSteam = plat.id !== "Android" && steamReady;
                                   const cfgs = getSelectedConfigurations(proj.unrealConfig);
                                   const cfgLabel = formatConfigurationsLabel(cfgs);
                                   const steamTarget = proj.steamConfig.setLiveBranch || "upload";
@@ -1435,7 +1454,7 @@ export const HubOverviewView: React.FC<HubOverviewViewProps> = ({
             onLinkEngine={(proj, engineId) =>
               void onSaveSpecificProfile({ ...proj, engineIdOverride: engineId })
             }
-            onOpenProject={(proj) => onOpenProjectOverlay(proj, "info")}
+            onOpenProject={(proj) => onOpenProjectOverlay(proj)}
             onRemove={(proj) => setPendingDelete(proj)}
           />
         )}

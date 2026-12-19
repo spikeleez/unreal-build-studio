@@ -33,6 +33,7 @@ import type {
 import {
   getSelectedConfigurations,
   withSelectedConfigurations,
+  resolveQuickBuildPlatform,
 } from "../../utils/buildConfigurations";
 import { resolveEngineForProfile } from "../../utils/format";
 import { computeSmartVersionSummary } from "../../utils/smartVersioning";
@@ -102,8 +103,7 @@ export const ProjectBuildPanel: React.FC<ProjectBuildPanelProps> = ({
     });
   };
 
-  const activePlatform: "Win64" | "Android" | "Linux" =
-    uc.platform === "Android" || uc.platform === "Linux" ? uc.platform : "Win64";
+  const activePlatform = resolveQuickBuildPlatform(uc);
 
   const matchedEngine = useMemo(
     () => resolveEngineForProfile(profile, engines, inspection?.engineAssociation || ""),

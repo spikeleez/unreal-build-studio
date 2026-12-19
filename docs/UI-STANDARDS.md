@@ -67,6 +67,11 @@ hand-styled controls; when you edit one of those blocks, move it to the primitiv
   captured by the closure, or earlier writes in the same flow are lost.
 - Compare Windows paths only with `normalizePathKey` / `isSamePath` from
   `src/utils/paths.ts`. Do not write another normalizer.
+- Screens unmount when the user navigates away. UI choices the user expects to find again
+  (filters, search, selected tab, chosen workflow) use `useRememberedState(key, initial)` from
+  `src/hooks/useRememberedState.ts`; scope the key per project when the choice is per project
+  (`platformBuild.workflow.${profile.id}`). Transient input (a text being typed in a dialog,
+  a password) stays in `useState`.
 
 ## 6. Engines and projects
 

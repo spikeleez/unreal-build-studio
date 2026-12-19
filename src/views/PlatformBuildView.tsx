@@ -58,6 +58,7 @@ import type { ConfigLayoutPreview } from "../app/hooks/useLivePreviews";
 import {
   getSelectedConfigurations,
   withSelectedConfigurations,
+  resolveQuickBuildPlatform,
 } from "../utils/buildConfigurations";
 import { ProjectCoverCard } from "../components/ProjectCoverCard";
 import { formatReadablePath } from "../utils/outputPattern";
@@ -75,6 +76,7 @@ import {
   resolveConfigVariantSelectValue,
   withConfigVariant,
 } from "../components/ConfigVariants";
+import { useRememberedState } from "../hooks/useRememberedState";
 
 export type PlatformWorkflowMode = "full_pipeline" | "unreal_only" | "steam_only";
 
@@ -182,7 +184,10 @@ export const PlatformBuildView: React.FC<{
   const initialWorkflow: PlatformWorkflowMode = profile.steamConfig.enabledInPipeline
     ? "full_pipeline"
     : "unreal_only";
-  const [workflow, setWorkflow] = useState<PlatformWorkflowMode>(initialWorkflow);
+  const [workflow, setWorkflow] = useRememberedState<PlatformWorkflowMode>(
+    `platformBuild.workflow.${profile.id}`,
+    initialWorkflow
+  );
   const showSteamPanel = workflow !== "unreal_only";
   const motionTokens = useMotionTokens();
 
@@ -190,8 +195,7 @@ export const PlatformBuildView: React.FC<{
   const oc = profile.outputConfig;
   const sc = profile.steamConfig;
 
-  const activePlatform: "Win64" | "Android" | "Linux" =
-    uc.platform === "Android" || uc.platform === "Linux" ? uc.platform : "Win64";
+  const activePlatform = resolveQuickBuildPlatform(uc);
 
   const platformMeta =
     PLATFORMS.find((p) => p.id === activePlatform) ?? PLATFORMS[0];

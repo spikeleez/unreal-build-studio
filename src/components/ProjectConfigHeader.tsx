@@ -6,6 +6,7 @@ import { resolveSingleProjectCoverPalette } from "../utils/projectCover";
 import { useI18n } from "../i18n";
 import { useAppControllerContext, useWorkspace } from "../app/AppControllerContext";
 import { resolveEngineForProfile, formatVersionString } from "../utils/format";
+import { resolveQuickBuildPlatform } from "../utils/buildConfigurations";
 
 export const PROJECT_SCOPED_SCREENS = new Set<ScreenId>([
   "source",
@@ -60,11 +61,7 @@ export const ProjectConfigHeader: React.FC<{ screen: ScreenId }> = ({ screen }) 
   const thumbUrl = inspection?.thumbnailDataUrl || null;
   const palette = resolveSingleProjectCoverPalette(profile, profiles);
 
-  const quickPlat: "Win64" | "Android" | "Linux" =
-    profile.unrealConfig.platform === "Android" ||
-    profile.unrealConfig.platform === "Linux"
-      ? profile.unrealConfig.platform
-      : "Win64";
+  const quickPlat = resolveQuickBuildPlatform(profile.unrealConfig);
 
   const handleSelectTab = (tabId: ScreenId) => {
     if (tabId === "export_config") {

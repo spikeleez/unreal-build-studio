@@ -1003,11 +1003,11 @@ export function useAppController() {
     }
   };
 
-  const openProjectOverlay = async (targetProfile: BuildProfile, tab: ProjectOverlayTab) => {
+  const openProjectOverlay = async (targetProfile: BuildProfile, tab?: ProjectOverlayTab) => {
     if (targetProfile.id !== activeProfileId) {
       await selectProfile(targetProfile.id);
     }
-    projectOverlay.openOverlay(tab);
+    projectOverlay.openOverlay(targetProfile.id, tab);
   };
 
   const quickStartPlatformBuild = async (

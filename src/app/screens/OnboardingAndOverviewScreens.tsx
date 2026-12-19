@@ -3,6 +3,7 @@ import { api } from "../../api/tauri";
 import { OnboardingView } from "../../views/OnboardingAndOverviewView";
 import { HubOverviewView } from "../../views/HubOverviewView";
 import { useWorkspace } from "../AppControllerContext";
+import { resolveQuickBuildPlatform } from "../../utils/buildConfigurations";
 
 export const OnboardingScreen: React.FC = () => {
   const {
@@ -69,6 +70,7 @@ export const OverviewScreen: React.FC = () => {
     profiles,
     progress,
     quickStartPlatformBuild,
+    openPlatformBuild,
     refreshProjectAndGit,
     rescanEnvironment,
     rescanning,
@@ -128,6 +130,7 @@ export const OverviewScreen: React.FC = () => {
       onNavigate={setScreen}
       onOpenProjectOverlay={(p, tab) => void openProjectOverlay(p, tab)}
       onQuickStartPlatformBuild={quickStartPlatformBuild}
+      onOpenPlatformBuild={(p) => openPlatformBuild(p, resolveQuickBuildPlatform(p.unrealConfig))}
       onOpenBuildDetails={openBuildDetails}
       onCancelPipeline={() => setCancelModalOpen(true)}
       onShowToast={showToast}

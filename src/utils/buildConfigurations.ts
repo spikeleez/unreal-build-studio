@@ -60,3 +60,9 @@ export function getSteamUploadConfiguration(
 ): BuildConfiguration {
   return configs.includes("Shipping") ? "Shipping" : configs[0] ?? "Shipping";
 }
+
+export type QuickBuildPlatform = "Win64" | "Android" | "Linux";
+
+export function resolveQuickBuildPlatform(uc: UnrealBuildConfig): QuickBuildPlatform {
+  return uc.platform === "Android" || uc.platform === "Linux" ? uc.platform : "Win64";
+}
