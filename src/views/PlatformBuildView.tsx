@@ -42,7 +42,6 @@ import { ForgeOptionMenu, type ForgeOptionMenuItem } from "../components/ForgeOp
 import { useMotionTokens } from "../components/motion/MotionPreference";
 import { useI18n } from "../i18n";
 import type {
-  BuildConfiguration,
   BuildProfile,
   EngineInstallation,
   GitBranchPullResult,
@@ -53,7 +52,13 @@ import type {
   ProjectRepoConfigStatus,
   SteamSdkInfo,
 } from "../types/models";
+import { BuildConfigMultiSelect } from "../components/BuildConfigMultiSelect";
 import { OutputStructureConfigurator } from "../components/OutputStructureConfigurator";
+import type { ConfigLayoutPreview } from "../app/hooks/useLivePreviews";
+import {
+  getSelectedConfigurations,
+  withSelectedConfigurations,
+} from "../utils/buildConfigurations";
 import { ProjectCoverCard } from "../components/ProjectCoverCard";
 import { formatReadablePath } from "../utils/outputPattern";
 import { resolveSingleProjectCoverPalette } from "../utils/projectCover";
@@ -83,13 +88,6 @@ const PLATFORMS: {
   { id: "Linux", label: "Linux", chip: "Linux", subtitle: "Linux (x64)" },
 ];
 
-const CONFIGURATIONS: BuildConfiguration[] = [
-  "Shipping",
-  "Development",
-  "DebugGame",
-  "Test",
-];
-
 function getParentDir(filePath: string): string {
   const clean = filePath.trim().replace(/\//g, "\\");
   const idx = clean.lastIndexOf("\\");
@@ -108,6 +106,7 @@ export const PlatformBuildView: React.FC<{
   previewGroupDir: string | null;
   previewOutDir: string;
   previewZipPath: string;
+  previewConfigLayouts?: ConfigLayoutPreview[];
   existingUploadDir: string | null;
   isRunning: boolean;
   pullingBranch: string | null;
@@ -134,6 +133,7 @@ export const PlatformBuildView: React.FC<{
   previewGroupDir,
   previewOutDir,
   previewZipPath,
+  previewConfigLayouts,
   existingUploadDir,
   isRunning,
   pullingBranch,
@@ -684,6 +684,7 @@ export const PlatformBuildView: React.FC<{
               previewGroupDir={previewGroupDir}
               previewOutDir={previewOutDir}
               previewZipPath={previewZipPath}
+              previewConfigLayouts={previewConfigLayouts}
               onChangeOutputConfig={patchOc}
               onPickOutputRoot={() => void handlePickOutputRoot()}
               defaultExpanded={false}
@@ -697,30 +698,23 @@ export const PlatformBuildView: React.FC<{
                 <label className="text-[12px] font-medium text-[var(--label-secondary)]">
                   {t("Configuração", "Configuration")}
                 </label>
-                <select
-                  value={uc.configuration}
-                  onChange={async (e) => {
-                    const nextCfg = e.target.value as BuildConfiguration;
+                <BuildConfigMultiSelect
+                  selected={getSelectedConfigurations(uc)}
+                  onChange={async (nextConfigs) => {
                     if (
+                      nextConfigs.length === 1 &&
                       repoStatus?.found &&
                       !repoStatus.hasLocalOverrides &&
-                      repoStatus.config?.presets?.[nextCfg]
+                      repoStatus.config?.presets?.[nextConfigs[0]]
                     ) {
                       setRepoBusy(true);
-                      await onResetToRepo(nextCfg);
+                      await onResetToRepo(nextConfigs[0]);
                       setRepoBusy(false);
                       return;
                     }
-                    patchUc({ configuration: nextCfg });
+                    onChangeProfile(withSelectedConfigurations(profile, nextConfigs));
                   }}
-                  className="h-[36px] px-[10px] rounded-[9px] border border-[var(--divider)] bg-[var(--fill-primary)] text-[12.5px] text-[var(--label-primary)] outline-none focus:border-[var(--profile-border)]"
-                >
-                  {CONFIGURATIONS.map((cfg) => (
-                    <option key={cfg} value={cfg}>
-                      {cfg}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div className="flex flex-col gap-[5px]">

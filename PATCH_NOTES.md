@@ -1,8 +1,7 @@
-## [v2.5.3] — Hotfix · Saída de Build Simplificada, Somente .zip e Google Drive
+## [v2.6.0] — Builds Multi-Configuração em Fila (Development, Shipping, DebugGame, Test)
 
-### Correções
+### Novidades
 
-- **Modo somente `.zip` por padrão ao compactar**: ao ativar a compactação em `.zip`, a pasta descompactada da build agora é removida automaticamente ao final da pipeline (após compactação, cópias, nuvem e upload na Steam), mantendo apenas o `.zip` em disco para economizar espaço — configurável por perfil e salvo no `unreal-build.config.json` e na exportação `.json`.
-- **Subpastas organizadoras respeitadas no Google Drive**: ao enviar para o Google Drive (incluindo Drives Compartilhados), o app agora cria/reutiliza exatamente a hierarquia de subpastas configurada na saída da build (ex.: `18-12-2026-Win64-v0.1.0-dev/MeuJogo.zip`) e respeita o padrão de nome do `.zip`.
-- **Seção de Saída da Build (Output) redesenhada e Fluxo da Build em dropdown**: a prévia ao vivo da árvore de saída agora fica sempre visível, mostra o destino real (Google Drive ou PC local) e reflete se restará somente o `.zip`, sem campos duplicados; o seletor de fluxo (`Build + Steam` / `Somente Build`) passou para um dropdown compacto ao lado de *Configuração*, *Target Unreal* e *Variante de Config*, e o `accountId` local do Google Drive não é mais salvo no `unreal-build.config.json`.
-- **Caminho (breadcrumb) da pasta selecionada no Google Drive preservado ao reabrir**: corrigido o bug em que fechar e reabrir a janela resetava a trilha de pastas para a raiz do Drive mesmo listando o conteúdo da subpasta correta. A trilha completa agora é salva no perfil e reconstruída automaticamente via API do Google Drive para perfis já salvos.
+- **Seletor multi-configuração com checkboxes**: selecione 1 ou mais configurações da Unreal (**Shipping**, **Development**, **DebugGame**, **Test**) no mesmo dropdown de *Configuração* (salvo no perfil, no `unreal-build.config.json` e na exportação `.json`).
+- **Execução automática em fila**: ao iniciar a build com várias configurações marcadas (pelo Hub, Overlay, tela de plataforma ou Fila), o app roda todas em sequência na fila, cada uma com seu próprio progresso, log e entrada no histórico.
+- **Compactação `.zip` separada por configuração**: cada configuração gera sua própria pasta e arquivo `.zip` separado (ex.: `MeuJogo_Shipping.zip` e `MeuJogo_Development.zip`), mesmo em presets que não usam `{Config}`, com retenção de disco por configuração e prévia ao vivo de todas as saídas na árvore.

@@ -12,6 +12,7 @@ import { useAppControllerContext, useWorkspace } from "../../app/AppControllerCo
 import type { ProjectOverlayTab } from "../../app/hooks/useProjectOverlay";
 import { useI18n } from "../../i18n";
 import type { BuildProfile } from "../../types/models";
+import { getSelectedConfigurations } from "../../utils/buildConfigurations";
 import { resolveEngineForProfile } from "../../utils/format";
 import { resolveSingleProjectCoverPalette } from "../../utils/projectCover";
 import { ProjectBuildPanel } from "./ProjectBuildPanel";
@@ -101,6 +102,7 @@ export const ProjectOverlayModal: React.FC = () => {
     previewOutDir,
     previewRootDir,
     previewZipPath,
+    previewConfigLayouts,
     profile,
     profileSecrets,
     profiles,
@@ -383,6 +385,7 @@ export const ProjectOverlayModal: React.FC = () => {
                     previewGroupDir={previewGroupDir}
                     previewOutDir={previewOutDir}
                     previewZipPath={previewZipPath}
+                    previewConfigLayouts={previewConfigLayouts}
                     onChangeProfile={changeProfile}
                     onOpenCloudTab={() => {
                       closeOverlay();
@@ -487,10 +490,16 @@ export const ProjectOverlayModal: React.FC = () => {
                     }}
                   >
                     <Play className="w-[13px] h-[13px]" />
-                    {t(
-                      `Iniciar Build ${activePlatform === "Win64" ? "Windows" : activePlatform}`,
-                      `Start ${activePlatform === "Win64" ? "Windows" : activePlatform} Build`
-                    )}
+                    {(() => {
+                      const count = getSelectedConfigurations(profile.unrealConfig).length;
+                      const platLabel = activePlatform === "Win64" ? "Windows" : activePlatform;
+                      return count > 1
+                        ? t(
+                            `Iniciar ${count} Builds ${platLabel} (Fila)`,
+                            `Start ${count} ${platLabel} Builds (Queue)`
+                          )
+                        : t(`Iniciar Build ${platLabel}`, `Start ${platLabel} Build`);
+                    })()}
                   </ForgeButton>
                 )}
                 <ForgeButton variant="primary" size="sm" onClick={closeOverlay}>

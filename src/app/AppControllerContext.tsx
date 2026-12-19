@@ -80,6 +80,7 @@ function flattenWorkspace(c: AppController, profile: BuildProfile, settings: Glo
     previewGroupDir: c.previews.previewGroupDir,
     previewOutDir: c.previews.previewOutDir,
     previewZipPath: c.previews.previewZipPath,
+    previewConfigLayouts: c.previews.previewConfigLayouts,
     uatPreviewCmd: c.previews.uatPreviewCmd,
     vdfPreview: c.previews.vdfPreview,
     history: c.history,

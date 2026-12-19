@@ -261,6 +261,7 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             enabled_in_pipeline: true,
             platform: "Win64".to_string(),
             configuration: BuildConfiguration::Shipping,
+            configurations: Vec::new(),
             target_name: String::new(),
             distribution: false,
             build_server_also: false,

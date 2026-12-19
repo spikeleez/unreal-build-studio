@@ -17,6 +17,7 @@ import type {
   ProfileAccentColor,
   ThemeMode,
 } from "../types/models";
+import { getSelectedConfigurations } from "../utils/buildConfigurations";
 import { formatPullBranchMessage, normalizeThemeMode } from "../utils/format";
 import { resolveUploadSourceDir } from "../utils/uploadSource";
 import { useLatestRef } from "../hooks/useLatestRef";
@@ -1020,11 +1021,17 @@ export function useAppController() {
       pipeline.beginRun(mode, t);
       await api.startPipeline(saved, mode, null, null);
       const platLabel = platform === "Win64" ? "Windows" : platform;
+      const selectedConfigs = getSelectedConfigurations(saved.unrealConfig);
       showToast(
-        t(
-          `Build ${platLabel} iniciada para ${saved.name} (${saved.unrealConfig.configuration}).`,
-          `${platLabel} build started for ${saved.name} (${saved.unrealConfig.configuration}).`
-        )
+        selectedConfigs.length > 1
+          ? t(
+              `Fila iniciada para ${saved.name} (${platLabel}): ${selectedConfigs.join(" → ")}.`,
+              `Queue started for ${saved.name} (${platLabel}): ${selectedConfigs.join(" → ")}.`
+            )
+          : t(
+              `Build ${platLabel} iniciada para ${saved.name} (${selectedConfigs[0]}).`,
+              `${platLabel} build started for ${saved.name} (${selectedConfigs[0]}).`
+            )
       );
     } catch (e) {
       setIsRunning(false);
@@ -1324,11 +1331,13 @@ export function useAppController() {
 
   useAutomationRunEvents({
     onAutomatedRunStarted: (ev) => {
+      setRunningProfileId(ev.profileId);
       pipeline.beginAutomatedRun(ev.mode);
+      const cfgSuffix = ev.configuration ? ` (${ev.configuration})` : "";
       showToast(
         t(
-          `Build automática iniciada: ${ev.profileName}`,
-          `Automated build started: ${ev.profileName}`
+          `Build da fila iniciada: ${ev.profileName}${cfgSuffix}`,
+          `Queued build started: ${ev.profileName}${cfgSuffix}`
         )
       );
     },

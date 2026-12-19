@@ -14,6 +14,7 @@ export const OutputScreen: React.FC = () => {
     previewGroupDir,
     previewOutDir,
     previewZipPath,
+    previewConfigLayouts,
     profile,
     refreshDiskAndSdk,
     setCleanupModalOpen,
@@ -31,6 +32,7 @@ export const OutputScreen: React.FC = () => {
       previewGroupDir={previewGroupDir}
       previewOutDir={previewOutDir}
       previewZipPath={previewZipPath}
+      previewConfigLayouts={previewConfigLayouts}
       diskInfo={diskInfo}
       history={history}
       isRunning={isRunning}

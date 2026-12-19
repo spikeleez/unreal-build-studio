@@ -33,6 +33,8 @@ import {
   type PatternValidationIssue,
 } from "../utils/outputPattern";
 import { api } from "../api/tauri";
+import type { ConfigLayoutPreview } from "../app/hooks/useLivePreviews";
+import { getSelectedConfigurations } from "../utils/buildConfigurations";
 import { ForgeCheckbox } from "./ForgeUI";
 
 type PatternFieldKey = "organizationPattern" | "folderNamePattern" | "zipNamePattern";
@@ -44,6 +46,7 @@ export interface OutputStructureConfiguratorProps {
   previewGroupDir: string | null;
   previewOutDir: string;
   previewZipPath: string;
+  previewConfigLayouts?: ConfigLayoutPreview[];
   onChangeOutputConfig: (partial: Partial<BuildProfile["outputConfig"]>) => void;
   onPickOutputRoot: () => void;
   /** Opens the pattern & token editor immediately instead of collapsing it behind a button. */
@@ -61,6 +64,7 @@ export const OutputStructureConfigurator: React.FC<OutputStructureConfiguratorPr
   previewGroupDir,
   previewOutDir,
   previewZipPath,
+  previewConfigLayouts,
   onChangeOutputConfig,
   onPickOutputRoot,
   defaultExpanded = false,
@@ -321,6 +325,48 @@ export const OutputStructureConfigurator: React.FC<OutputStructureConfiguratorPr
 
   const showFolderNodeInTree = !isZipOnlyTree;
   const showZipNodeInTree = producesZip && Boolean(zipDisplay.full);
+  const selectedConfigs = useMemo(
+    () => getSelectedConfigurations(profile.unrealConfig),
+    [profile.unrealConfig]
+  );
+
+  const multiPreviewEntries = useMemo(() => {
+    if (selectedConfigs.length <= 1 || !previewConfigLayouts || previewConfigLayouts.length <= 1) {
+      return [];
+    }
+    return previewConfigLayouts.map(({ configuration, layout }) => {
+      const root = layout.rootDir || resolvedRootForTree;
+      const grpSegs =
+        organizeBuilds && layout.groupDir
+          ? extractRelativeSegments(layout.groupDir, root)
+          : [];
+      const base = organizeBuilds && layout.groupDir ? layout.groupDir : root;
+      const fldSegs = layout.outputDir ? extractRelativeSegments(layout.outputDir, base) : [];
+      const zRel = layout.zipPath ? extractRelativeSegments(layout.zipPath, base) : [];
+      const zInside =
+        Boolean(base) &&
+        Boolean(layout.zipPath) &&
+        layout.zipPath
+          .toLowerCase()
+          .startsWith(base.replace(/[\\/]+$/, "").toLowerCase());
+      const zFileName =
+        layout.zipPath.split(/[\\/]/).filter(Boolean).pop() ?? layout.zipPath;
+      return {
+        configuration,
+        groupKey: grpSegs.join("/"),
+        groupSegs: grpSegs,
+        folderSegs: fldSegs,
+        zipRelParts: zRel,
+        zipInsideTree: zInside,
+        zipFileName: zFileName,
+        zipFull: layout.zipPath,
+      };
+    });
+  }, [selectedConfigs.length, previewConfigLayouts, resolvedRootForTree, organizeBuilds]);
+
+  const multiSharesGroup =
+    multiPreviewEntries.length > 1 &&
+    multiPreviewEntries.every((e) => e.groupKey === multiPreviewEntries[0].groupKey);
 
   return (
     <div className="flex flex-col gap-[10px]">
@@ -477,6 +523,14 @@ export const OutputStructureConfigurator: React.FC<OutputStructureConfiguratorPr
             <span className="text-[12px] font-semibold text-[var(--label-primary)]">
               {t("Prévia e organização de nomes", "Output preview & naming")}
             </span>
+            {selectedConfigs.length > 1 && (
+              <span className="px-[6px] py-[1px] rounded-full bg-[var(--profile-tint)] border border-[var(--profile-accent)]/35 text-[10px] font-semibold text-[var(--profile-ink)]">
+                {t(
+                  `${selectedConfigs.length} configs em fila`,
+                  `${selectedConfigs.length} configs queued`
+                )}
+              </span>
+            )}
             {anyIssueCount > 0 && (
               <span className="px-[6px] py-[1px] rounded-full bg-[var(--tint-red)] border border-[var(--red)]/30 text-[10px] font-semibold text-[var(--red)]">
                 {anyIssueCount}{" "}
@@ -610,7 +664,135 @@ export const OutputStructureConfigurator: React.FC<OutputStructureConfiguratorPr
             </span>
           </div>
 
-          {organizeBuilds && groupSegments.length > 0 ? (
+          {multiPreviewEntries.length > 1 ? (
+            multiSharesGroup ? (
+              <>
+                {organizeBuilds &&
+                  multiPreviewEntries[0].groupSegs.map((seg, idx) => (
+                    <div
+                      key={`mgrp-${idx}-${seg}`}
+                      style={{ paddingLeft: `${(idx + 1) * 14}px` }}
+                      className="flex items-center gap-[6px] text-[var(--profile-ink)] font-semibold min-w-0"
+                    >
+                      <span className="text-[var(--label-secondary)] font-normal shrink-0">
+                        └─
+                      </span>
+                      <Folder className="w-[13px] h-[13px] shrink-0 text-[var(--profile-ink)]" />
+                      <span className="truncate">{seg}</span>
+                    </div>
+                  ))}
+                {multiPreviewEntries.map((entry, entryIdx) => {
+                  const isLastEntry = entryIdx === multiPreviewEntries.length - 1;
+                  const baseDepth =
+                    (organizeBuilds ? entry.groupSegs.length : 0) + 1;
+                  const branchChar = isLastEntry ? "└─" : "├─";
+                  return (
+                    <React.Fragment key={`mcfg-${entry.configuration}`}>
+                      {showFolderNodeInTree && entry.folderSegs.length > 0 && (
+                        <div
+                          style={{ paddingLeft: `${baseDepth * 14}px` }}
+                          className="flex items-center gap-[6px] text-[var(--label-primary)] min-w-0"
+                        >
+                          <span className="text-[var(--label-secondary)] shrink-0">
+                            {isLastEntry && !showZipNodeInTree ? "└─" : "├─"}
+                          </span>
+                          <Folder className="w-[13px] h-[13px] shrink-0 text-[var(--label-primary)]" />
+                          <span className="truncate">{entry.folderSegs.join("\\")}</span>
+                          <span className="text-[10px] font-sans text-[var(--label-secondary)] shrink-0">
+                            ({entry.configuration})
+                          </span>
+                        </div>
+                      )}
+                      {showZipNodeInTree && entry.zipFull && (
+                        <div
+                          style={{ paddingLeft: `${baseDepth * 14}px` }}
+                          className="flex items-center gap-[6px] text-[var(--label-primary)] min-w-0"
+                        >
+                          <span className="text-[var(--label-secondary)] shrink-0">
+                            {branchChar}
+                          </span>
+                          <FileArchive className="w-[13px] h-[13px] shrink-0 text-[var(--profile-ink)]" />
+                          <span className="truncate font-semibold">
+                            {isGoogleDrive
+                              ? entry.zipFileName
+                              : entry.zipInsideTree
+                              ? entry.zipRelParts.join("\\")
+                              : formatReadablePath(entry.zipFull).shortDisplay}
+                          </span>
+                          <span className="text-[10px] font-sans text-[var(--label-secondary)] shrink-0">
+                            ({entry.configuration} · {zipBadgeLabel})
+                          </span>
+                        </div>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </>
+            ) : (
+              <>
+                {multiPreviewEntries.map((entry) => (
+                  <React.Fragment key={`msplit-${entry.configuration}`}>
+                    {organizeBuilds &&
+                      entry.groupSegs.map((seg, idx) => (
+                        <div
+                          key={`msgrp-${entry.configuration}-${idx}-${seg}`}
+                          style={{ paddingLeft: `${(idx + 1) * 14}px` }}
+                          className="flex items-center gap-[6px] text-[var(--profile-ink)] font-semibold min-w-0"
+                        >
+                          <span className="text-[var(--label-secondary)] font-normal shrink-0">
+                            └─
+                          </span>
+                          <Folder className="w-[13px] h-[13px] shrink-0 text-[var(--profile-ink)]" />
+                          <span className="truncate">{seg}</span>
+                        </div>
+                      ))}
+                    {showFolderNodeInTree && entry.folderSegs.length > 0 && (
+                      <div
+                        style={{
+                          paddingLeft: `${
+                            ((organizeBuilds ? entry.groupSegs.length : 0) + 1) * 14
+                          }px`,
+                        }}
+                        className="flex items-center gap-[6px] text-[var(--label-primary)] min-w-0"
+                      >
+                        <span className="text-[var(--label-secondary)] shrink-0">
+                          {showZipNodeInTree ? "├─" : "└─"}
+                        </span>
+                        <Folder className="w-[13px] h-[13px] shrink-0 text-[var(--label-primary)]" />
+                        <span className="truncate">{entry.folderSegs.join("\\")}</span>
+                        <span className="text-[10px] font-sans text-[var(--label-secondary)] shrink-0">
+                          ({entry.configuration})
+                        </span>
+                      </div>
+                    )}
+                    {showZipNodeInTree && entry.zipFull && (
+                      <div
+                        style={{
+                          paddingLeft: `${
+                            ((organizeBuilds ? entry.groupSegs.length : 0) + 1) * 14
+                          }px`,
+                        }}
+                        className="flex items-center gap-[6px] text-[var(--label-primary)] min-w-0"
+                      >
+                        <span className="text-[var(--label-secondary)] shrink-0">└─</span>
+                        <FileArchive className="w-[13px] h-[13px] shrink-0 text-[var(--profile-ink)]" />
+                        <span className="truncate font-semibold">
+                          {isGoogleDrive
+                            ? entry.zipFileName
+                            : entry.zipInsideTree
+                            ? entry.zipRelParts.join("\\")
+                            : formatReadablePath(entry.zipFull).shortDisplay}
+                        </span>
+                        <span className="text-[10px] font-sans text-[var(--label-secondary)] shrink-0">
+                          ({zipBadgeLabel})
+                        </span>
+                      </div>
+                    )}
+                  </React.Fragment>
+                ))}
+              </>
+            )
+          ) : organizeBuilds && groupSegments.length > 0 ? (
             <>
               {groupSegments.map((seg, idx) => (
                 <div

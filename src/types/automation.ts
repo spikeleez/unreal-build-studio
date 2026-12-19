@@ -95,6 +95,7 @@ export interface PipelineStartedEvent {
   profileName: string;
   mode: PipelineActionMode;
   trigger: BuildTrigger;
+  configuration?: BuildConfiguration;
 }
 
 export interface QueueDispatchFailedEvent {

@@ -195,6 +195,62 @@ impl BuildQueue {
         }
     }
 
+    /// Inserts an explicit multi-build batch at the front of pending items, unpauses the queue,
+    /// and immediately marks the first item as running with `first_run_id`.
+    /// Returns the started item alongside all created item IDs (for rollback on launch failure).
+    pub fn enqueue_batch_and_take_first(
+        &mut self,
+        entries: Vec<(String, String, PipelineActionMode, BuildTrigger, ScheduleBuildOverrides)>,
+        first_run_id: &str,
+    ) -> Option<(QueuedBuild, Vec<String>)> {
+        if entries.is_empty() || self.running().is_some() {
+            return None;
+        }
+        self.paused = false;
+        self.paused_reason = None;
+
+        let insert_at = self
+            .items
+            .iter()
+            .position(|item| item.status == QueuedBuildStatus::Pending)
+            .unwrap_or(self.items.len());
+
+        let mut built = Vec::with_capacity(entries.len());
+        let mut ids = Vec::with_capacity(entries.len());
+        for (idx, (profile_id, profile_name, mode, trigger, overrides)) in
+            entries.into_iter().enumerate()
+        {
+            let id = Uuid::new_v4().to_string();
+            ids.push(id.clone());
+            built.push(QueuedBuild {
+                id,
+                profile_id,
+                profile_name,
+                mode,
+                trigger,
+                overrides,
+                enqueued_at: Utc::now().to_rfc3339(),
+                status: if idx == 0 {
+                    QueuedBuildStatus::Running
+                } else {
+                    QueuedBuildStatus::Pending
+                },
+                run_id: if idx == 0 {
+                    Some(first_run_id.to_string())
+                } else {
+                    None
+                },
+            });
+        }
+        let first = built[0].clone();
+        self.items.splice(insert_at..insert_at, built);
+        Some((first, ids))
+    }
+
+    pub fn drop_items(&mut self, item_ids: &[String]) {
+        self.items.retain(|item| !item_ids.contains(&item.id));
+    }
+
     pub fn return_to_pending(&mut self, item_id: &str) {
         if let Some(item) = self.items.iter_mut().find(|item| item.id == item_id) {
             item.status = QueuedBuildStatus::Pending;
@@ -337,5 +393,51 @@ mod tests {
         assert!(restored.is_paused());
         assert!(restored.running().is_none());
         assert_eq!(restored.snapshot().paused_reason.as_deref(), Some("restored"));
+    }
+
+    #[test]
+    fn batch_starts_first_config_immediately_and_queues_rest_in_order() {
+        let mut queue = BuildQueue::default();
+        queue.set_paused(true);
+        let dev_ov = ScheduleBuildOverrides {
+            configuration: Some(crate::models::BuildConfiguration::Development),
+            ..Default::default()
+        };
+        let ship_ov = ScheduleBuildOverrides {
+            configuration: Some(crate::models::BuildConfiguration::Shipping),
+            ..Default::default()
+        };
+        let (first, ids) = queue
+            .enqueue_batch_and_take_first(
+                vec![
+                    (
+                        "p1".into(),
+                        "Egg Smash".into(),
+                        PipelineActionMode::UnrealOnly,
+                        BuildTrigger::manual(),
+                        dev_ov,
+                    ),
+                    (
+                        "p1".into(),
+                        "Egg Smash".into(),
+                        PipelineActionMode::UnrealOnly,
+                        BuildTrigger::queue(),
+                        ship_ov.clone(),
+                    ),
+                ],
+                "run-dev",
+            )
+            .expect("batch should start");
+
+        assert_eq!(ids.len(), 2);
+        assert!(!queue.is_paused());
+        assert_eq!(first.run_id.as_deref(), Some("run-dev"));
+        assert_eq!(
+            first.overrides.configuration,
+            Some(crate::models::BuildConfiguration::Development)
+        );
+        assert_eq!(queue.complete("run-dev", true, false), QueueCompletion::Continue);
+        let second = queue.take_next().expect("second config should follow");
+        assert_eq!(second.overrides, ship_ov);
     }
 }

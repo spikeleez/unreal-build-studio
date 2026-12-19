@@ -6,6 +6,17 @@ Seções marcadas como **Hotfix** são correções pequenas publicadas sem uma r
 
 ---
 
+## [v2.6.0] — Builds Multi-Configuração em Fila (Development, Shipping, DebugGame, Test)
+
+### Novidades
+
+- **Seletor multi-configuração com checkboxes (`BuildConfigMultiSelect`)**: agora é possível selecionar 1 ou mais configurações da Unreal (**Shipping**, **Development**, **DebugGame**, **Test**) direto no dropdown de *Configuração* em *Build & Unreal* e na tela de plataforma. A seleção é salva automaticamente no perfil, no `unreal-build.config.json` e na exportação `.json`.
+- **Execução automática em fila para múltiplas configurações**: ao iniciar uma build (pelo Hub 1-clique, pelo Overlay, pela tela de plataforma ou pela Fila/Agendamentos) com 2 ou mais configurações marcadas, o app enfileira todas em sequência — a primeira inicia imediatamente e as seguintes rodam automaticamente na fila, respeitando pausa, cancelamento e *parar ao falhar*.
+- **Pastas e arquivos `.zip` separados por configuração**: quando mais de uma configuração está selecionada e o padrão de saída não contém `{Config}`, o app adiciona automaticamente o sufixo da configuração (ex.: `EggSmashGame_Shipping.zip` e `EggSmashGame_Development.zip`), garantindo compactação individual sem sobrescrever nada — inclusive em uploads para o Google Drive e com retenção de disco isolada por configuração.
+- **Prévia ao vivo multi-configuração**: a árvore de saída exibe lado a lado cada arquivo `.zip` / pasta que será gerado para todas as configurações selecionadas.
+
+---
+
 ## [v2.5.3] — Hotfix · Saída de Build Simplificada, Somente .zip e Google Drive
 
 ### Correções

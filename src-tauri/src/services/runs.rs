@@ -1,12 +1,13 @@
 use super::run_blocking;
 use crate::models::{
-    BuildProfile, BuildTrigger, PipelineActionMode, PreflightReport, ScheduleBuildOverrides,
+    BuildProfile, BuildTrigger, EnqueueBuildRequest, PipelineActionMode, PreflightReport,
+    ScheduleBuildOverrides,
 };
 use crate::runner::ActiveRunControl;
-use crate::{preflight, run_launcher, storage, vault, AppState};
+use crate::{preflight, queue_dispatcher, run_launcher, storage, vault, AppState};
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 pub(crate) struct RunRequest {
     pub(crate) profile: BuildProfile,
@@ -19,6 +20,38 @@ pub(crate) struct RunRequest {
 
 pub(crate) async fn start(app: AppHandle, request: RunRequest) -> Result<String, String> {
     run_blocking(move || {
+        let compiles_unreal = matches!(
+            request.mode,
+            PipelineActionMode::FullPipeline | PipelineActionMode::UnrealOnly
+        );
+        let configs = request.profile.unreal_config.effective_configurations();
+        if compiles_unreal && request.overrides.configuration.is_none() && configs.len() > 1 {
+            let data_dir = app.state::<AppState>().data_dir.clone();
+            let saved = if request.persist_profile {
+                storage::save_profile(&data_dir, request.profile.clone())?
+            } else {
+                request.profile.clone()
+            };
+            let batch: Vec<EnqueueBuildRequest> = configs
+                .into_iter()
+                .map(|cfg| {
+                    let mut overrides = request.overrides.clone();
+                    overrides.configuration = Some(cfg);
+                    EnqueueBuildRequest {
+                        profile_id: saved.id.clone(),
+                        mode: request.mode.clone(),
+                        overrides,
+                    }
+                })
+                .collect();
+            return queue_dispatcher::enqueue_and_start_batch(
+                &app,
+                saved,
+                &batch,
+                request.trigger,
+            );
+        }
+
         run_launcher::launch_pipeline(
             &app,
             run_launcher::PipelineLaunchRequest {

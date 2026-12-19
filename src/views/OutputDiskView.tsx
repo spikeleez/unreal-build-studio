@@ -27,6 +27,7 @@ import {
   type ScreenId,
 } from "../components/ForgeUI";
 import { OutputStructureConfigurator } from "../components/OutputStructureConfigurator";
+import type { ConfigLayoutPreview } from "../app/hooks/useLivePreviews";
 import {
   formatReadablePath,
   validateOutputPattern,
@@ -210,6 +211,7 @@ export const OutputDiskView: React.FC<{
   previewGroupDir: string | null;
   previewOutDir: string;
   previewZipPath: string;
+  previewConfigLayouts?: ConfigLayoutPreview[];
   diskInfo: DiskVolumeInfo | null;
   history: BuildHistoryEntry[];
   isRunning: boolean;
@@ -226,6 +228,7 @@ export const OutputDiskView: React.FC<{
   previewGroupDir,
   previewOutDir,
   previewZipPath,
+  previewConfigLayouts,
   diskInfo,
   history,
   isRunning,
@@ -325,6 +328,7 @@ export const OutputDiskView: React.FC<{
               previewGroupDir={previewGroupDir}
               previewOutDir={previewOutDir}
               previewZipPath={previewZipPath}
+              previewConfigLayouts={previewConfigLayouts}
               onChangeOutputConfig={patchOc}
               onPickOutputRoot={onPickOutputRoot}
               defaultExpanded={true}

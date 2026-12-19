@@ -16,6 +16,7 @@ export const PlatformBuildScreen: React.FC = () => {
     previewGroupDir,
     previewOutDir,
     previewZipPath,
+    previewConfigLayouts,
     profile,
     profiles,
     pullBranch,
@@ -43,6 +44,7 @@ export const PlatformBuildScreen: React.FC = () => {
       previewGroupDir={previewGroupDir}
       previewOutDir={previewOutDir}
       previewZipPath={previewZipPath}
+      previewConfigLayouts={previewConfigLayouts}
       existingUploadDir={existingUploadDir}
       isRunning={isRunning}
       pullingBranch={pullingBranch}

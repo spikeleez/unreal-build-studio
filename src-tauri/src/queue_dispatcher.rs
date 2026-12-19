@@ -1,10 +1,10 @@
 use crate::build_queue::BuildQueue;
 use crate::models::{
     BuildProfile, BuildQueueSnapshot, BuildTrigger, EnqueueBuildRequest, GitTargetMode,
-    QueueMoveDirection, ScheduleBuildOverrides,
+    PipelineActionMode, QueueMoveDirection, ScheduleBuildOverrides,
 };
 use crate::run_launcher::{launch_pipeline, LaunchError, PipelineLaunchRequest, RunOutcome};
-use crate::storage;
+use crate::{storage, AppState};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -59,6 +59,37 @@ fn current_snapshot(app: &AppHandle) -> Result<BuildQueueSnapshot, String> {
     Ok(queue.snapshot())
 }
 
+/// Expands a request into one item per selected configuration when the mode compiles Unreal
+/// and no single configuration override was explicitly pinned.
+pub fn expand_requests_for_configurations(
+    profile: &BuildProfile,
+    request: &EnqueueBuildRequest,
+) -> Vec<EnqueueBuildRequest> {
+    let compiles_unreal = matches!(
+        request.mode,
+        PipelineActionMode::FullPipeline | PipelineActionMode::UnrealOnly
+    );
+    if !compiles_unreal || request.overrides.configuration.is_some() {
+        return vec![request.clone()];
+    }
+    let configs = profile.unreal_config.effective_configurations();
+    if configs.len() <= 1 {
+        return vec![request.clone()];
+    }
+    configs
+        .into_iter()
+        .map(|cfg| {
+            let mut overrides = request.overrides.clone();
+            overrides.configuration = Some(cfg);
+            EnqueueBuildRequest {
+                profile_id: request.profile_id.clone(),
+                mode: request.mode.clone(),
+                overrides,
+            }
+        })
+        .collect()
+}
+
 /// Appends builds to the queue. With `skip_duplicates`, a profile/mode pair already waiting is not added twice.
 pub fn enqueue_builds(
     app: &AppHandle,
@@ -70,7 +101,10 @@ pub fn enqueue_builds(
     let mut resolved = Vec::with_capacity(requests.len());
     for request in requests {
         let profile = storage::get_profile(&data_dir, &request.profile_id)?;
-        resolved.push((request, profile.name));
+        let expanded = expand_requests_for_configurations(&profile, request);
+        for item in expanded {
+            resolved.push((item, profile.name.clone()));
+        }
     }
 
     let added = with_queue(app, |queue| {
@@ -97,6 +131,74 @@ pub fn enqueue_builds(
         dispatch_next(app);
     }
     Ok(added)
+}
+
+/// Enqueues a multi-configuration batch at the front of the queue and starts its first item
+/// synchronously, returning the first item's `run_id`. Remaining configs follow automatically.
+pub fn enqueue_and_start_batch(
+    app: &AppHandle,
+    profile: BuildProfile,
+    requests: &[EnqueueBuildRequest],
+    first_trigger: BuildTrigger,
+) -> Result<String, String> {
+    if requests.is_empty() {
+        return Err("Nenhuma configuração selecionada para build.".to_string());
+    }
+    {
+        let app_state = app.state::<AppState>();
+        let guard = app_state
+            .active_run
+            .lock()
+            .map_err(|_| "Erro de sincronização de estado".to_string())?;
+        if guard.is_some() {
+            return Err(LaunchError::Busy.into_message());
+        }
+    }
+
+    let first_run_id = Uuid::new_v4().to_string();
+    let entries: Vec<_> = requests
+        .iter()
+        .enumerate()
+        .map(|(idx, req)| {
+            let trig = if idx == 0 {
+                first_trigger.clone()
+            } else {
+                BuildTrigger::queue()
+            };
+            (
+                req.profile_id.clone(),
+                profile.name.clone(),
+                req.mode.clone(),
+                trig,
+                req.overrides.clone(),
+            )
+        })
+        .collect();
+
+    let Some((first_item, created_ids)) =
+        with_queue(app, |queue| queue.enqueue_batch_and_take_first(entries, &first_run_id))?
+    else {
+        return Err(LaunchError::Busy.into_message());
+    };
+
+    match launch_pipeline(
+        app,
+        PipelineLaunchRequest {
+            profile,
+            mode: first_item.mode,
+            existing_output_override: None,
+            trigger: first_item.trigger,
+            persist_profile: false,
+            overrides: first_item.overrides,
+            run_id: Some(first_run_id),
+        },
+    ) {
+        Ok(run_id) => Ok(run_id),
+        Err(err) => {
+            let _ = with_queue(app, |queue| queue.drop_items(&created_ids));
+            Err(err.into_message())
+        }
+    }
 }
 
 pub fn apply_schedule_overrides(profile: &mut BuildProfile, overrides: &ScheduleBuildOverrides) {
@@ -322,5 +424,54 @@ mod tests {
             &PipelineActionMode::FullPipeline,
             &ov_dev
         ));
+    }
+
+    #[test]
+    fn multi_config_profile_expands_compile_requests_only_without_explicit_override() {
+        let mut profile = storage::create_blank_profile("Egg Smash", "D:\\Builds");
+        profile.unreal_config.configuration = BuildConfiguration::Development;
+        profile.unreal_config.configurations = vec![
+            BuildConfiguration::Development,
+            BuildConfiguration::Shipping,
+            BuildConfiguration::Test,
+        ];
+
+        let req = EnqueueBuildRequest {
+            profile_id: profile.id.clone(),
+            mode: PipelineActionMode::UnrealOnly,
+            overrides: ScheduleBuildOverrides::default(),
+        };
+        let expanded = expand_requests_for_configurations(&profile, &req);
+        let cfgs: Vec<Option<BuildConfiguration>> = expanded
+            .iter()
+            .map(|r| r.overrides.configuration.clone())
+            .collect();
+        assert_eq!(
+            cfgs,
+            vec![
+                Some(BuildConfiguration::Development),
+                Some(BuildConfiguration::Shipping),
+                Some(BuildConfiguration::Test),
+            ]
+        );
+
+        // Explicit single-config override stays single
+        let pinned = EnqueueBuildRequest {
+            profile_id: profile.id.clone(),
+            mode: PipelineActionMode::FullPipeline,
+            overrides: ScheduleBuildOverrides {
+                configuration: Some(BuildConfiguration::Shipping),
+                ..Default::default()
+            },
+        };
+        assert_eq!(expand_requests_for_configurations(&profile, &pinned).len(), 1);
+
+        // Non-compile mode (e.g. GitOnly) stays single
+        let git_only = EnqueueBuildRequest {
+            profile_id: profile.id.clone(),
+            mode: PipelineActionMode::GitOnly,
+            overrides: ScheduleBuildOverrides::default(),
+        };
+        assert_eq!(expand_requests_for_configurations(&profile, &git_only).len(), 1);
     }
 }

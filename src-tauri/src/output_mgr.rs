@@ -29,6 +29,9 @@ pub struct OutputRenderContext<'a> {
     pub channel: &'a str,
     pub steam_branch: &'a str,
     pub target: &'a str,
+    /// When true (multi-configuration builds), append `_{Config}` if the pattern would
+    /// otherwise produce colliding folders or `.zip` archives across configurations.
+    pub disambiguate_config: bool,
 }
 
 impl<'a> OutputRenderContext<'a> {
@@ -53,6 +56,7 @@ impl<'a> OutputRenderContext<'a> {
             channel: &profile.output_config.channel,
             steam_branch: &profile.steam_config.set_live_branch,
             target: &profile.unreal_config.target_name,
+            disambiguate_config: profile.unreal_config.is_multi_configuration(),
         }
     }
 }
@@ -317,6 +321,22 @@ pub fn split_stage_from_version_tokens(cfg: &mut OutputConfig) {
     cfg.organization_pattern = split_stage_from_version_token(&cfg.organization_pattern);
 }
 
+fn pattern_has_config_token(template: &str) -> bool {
+    template.to_ascii_lowercase().contains("{config}")
+}
+
+fn append_config_suffix_to_path(path: &mut PathBuf, config_name: &str) {
+    let safe_cfg = sanitize_segment(config_name);
+    if safe_cfg.is_empty() {
+        return;
+    }
+    if let Some(leaf) = path.file_name().and_then(|s| s.to_str()).map(str::to_string) {
+        if !leaf.to_ascii_lowercase().contains(&safe_cfg.to_ascii_lowercase()) {
+            path.set_file_name(format!("{leaf}_{safe_cfg}"));
+        }
+    }
+}
+
 pub fn resolve_output_layout_with_now(
     cfg: &OutputConfig,
     ctx: &OutputRenderContext<'_>,
@@ -324,12 +344,14 @@ pub fn resolve_output_layout_with_now(
 ) -> ResolvedOutputLayout {
     let root_dir = resolve_effective_root_dir(cfg);
 
+    let mut org_has_config = false;
     let group_dir = if cfg.organize_builds {
         let org_tpl = if cfg.organization_pattern.trim().is_empty() {
             DEFAULT_ORGANIZATION_PATTERN
         } else {
             cfg.organization_pattern.as_str()
         };
+        org_has_config = pattern_has_config_token(org_tpl);
         let rendered_org = render_output_template(org_tpl, cfg, ctx, now, None, None);
         let mut sub = sanitize_relative_subpath(&rendered_org);
         if sub.as_os_str().is_empty() {
@@ -361,6 +383,7 @@ pub fn resolve_output_layout_with_now(
     } else {
         cfg.folder_name_pattern.as_str()
     };
+    let folder_has_config = pattern_has_config_token(folder_tpl);
     let rendered_folder = render_output_template(folder_tpl, cfg, ctx, now, None, None);
     let mut folder_sub = sanitize_relative_subpath(&rendered_folder);
     if folder_sub.as_os_str().is_empty() {
@@ -370,6 +393,9 @@ pub fn resolve_output_layout_with_now(
         } else {
             fallback_name
         });
+    }
+    if ctx.disambiguate_config && !org_has_config && !folder_has_config {
+        append_config_suffix_to_path(&mut folder_sub, ctx.config_name);
     }
     let output_dir = folder_base.join(folder_sub);
 
@@ -437,6 +463,25 @@ pub fn resolve_zip_path_with_now(
         safe_name = sanitize_segment(folder_name);
         if safe_name.is_empty() {
             safe_name = "UnrealBuild".to_string();
+        }
+    }
+    if ctx.disambiguate_config {
+        let cfg_seg = sanitize_segment(ctx.config_name);
+        let cfg_lower = cfg_seg.to_ascii_lowercase();
+        let name_has_cfg = !cfg_lower.is_empty() && safe_name.to_ascii_lowercase().contains(&cfg_lower);
+        let zip_in_custom_dir = !crate::cloud_storage::uses_auto_cloud_staging(cfg)
+            && !cfg.zip_output_dir.trim().is_empty();
+        let group_has_cfg = !zip_in_custom_dir
+            && group_dir
+                .map(|g| g.to_string_lossy().to_ascii_lowercase().contains(&cfg_lower))
+                .unwrap_or(false);
+        if !cfg_seg.is_empty() && !name_has_cfg && !group_has_cfg {
+            let stem = if safe_name.len() >= 4 && safe_name[safe_name.len() - 4..].eq_ignore_ascii_case(".zip") {
+                &safe_name[..safe_name.len() - 4]
+            } else {
+                safe_name.as_str()
+            };
+            safe_name = format!("{stem}_{cfg_seg}.zip");
         }
     }
     if !safe_name.to_lowercase().ends_with(".zip") {
@@ -540,10 +585,26 @@ fn remove_retained_artifact<F>(
     }
 }
 
+#[cfg(test)]
 pub fn enforce_retention_policy<F>(
     cfg: &OutputConfig,
     current_output: &Path,
     profile_id: &str,
+    history: &[BuildHistoryEntry],
+    log: F,
+) where
+    F: FnMut(&str, &str),
+{
+    enforce_retention_policy_for_config(cfg, current_output, profile_id, None, history, log);
+}
+
+/// Applies disk retention, optionally scoped to a single `BuildConfiguration` so multi-config
+/// batches never prune a sibling configuration that just completed.
+pub fn enforce_retention_policy_for_config<F>(
+    cfg: &OutputConfig,
+    current_output: &Path,
+    profile_id: &str,
+    scope_configuration: Option<&str>,
     history: &[BuildHistoryEntry],
     mut log: F,
 ) where
@@ -557,6 +618,11 @@ pub fn enforce_retention_policy<F>(
     for entry in history {
         if entry.pinned || entry.profile_id != profile_id || entry.output_path.trim().is_empty() {
             continue;
+        }
+        if let Some(target_cfg) = scope_configuration {
+            if !entry.configuration.eq_ignore_ascii_case(target_cfg) {
+                continue;
+            }
         }
         let norm = normalize_path_key(&entry.output_path);
         if norm == cur_norm || !seen_keys.insert(norm) {
@@ -980,6 +1046,7 @@ mod tests {
             channel: "",
             steam_branch: "",
             target: "",
+            disambiguate_config: false,
         }
     }
 
@@ -1255,6 +1322,126 @@ mod tests {
         assert!(!build_dir.exists());
         assert!(zip_file.is_file());
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn multi_config_disambiguates_separate_folders_and_zips_without_duplicating_config() {
+        let root = PathBuf::from("C:\\Builds");
+        let mut cfg = sample_output_config(&root);
+        cfg.organize_builds = true;
+        cfg.organization_pattern = "{Date}-{Platform}-v{Version}-{Stage}".to_string();
+        cfg.folder_name_pattern = "{ProjectName}".to_string();
+        cfg.zip_name_pattern = "{FolderName}.zip".to_string();
+
+        let mut dev_ctx = sample_context();
+        dev_ctx.config_name = "Development";
+        dev_ctx.disambiguate_config = true;
+
+        let mut ship_ctx = sample_context();
+        ship_ctx.config_name = "Shipping";
+        ship_ctx.disambiguate_config = true;
+
+        let dev = resolve_output_layout_with_now(&cfg, &dev_ctx, fixed_now());
+        let ship = resolve_output_layout_with_now(&cfg, &ship_ctx, fixed_now());
+
+        assert_eq!(
+            dev.output_dir,
+            Path::new("C:\\Builds\\07-12-2026-PC-v1.0.11-dev\\MyGame_Development")
+        );
+        assert_eq!(
+            dev.zip_path,
+            Path::new("C:\\Builds\\07-12-2026-PC-v1.0.11-dev\\MyGame_Development.zip")
+        );
+        assert_eq!(
+            ship.output_dir,
+            Path::new("C:\\Builds\\07-12-2026-PC-v1.0.11-dev\\MyGame_Shipping")
+        );
+        assert_eq!(
+            ship.zip_path,
+            Path::new("C:\\Builds\\07-12-2026-PC-v1.0.11-dev\\MyGame_Shipping.zip")
+        );
+
+        // Patterns that omit {FolderName} and {Config} in zip still get separate zips.
+        cfg.zip_name_pattern = "{ProjectName}_v{Version}.zip".to_string();
+        let dev2 = resolve_output_layout_with_now(&cfg, &dev_ctx, fixed_now());
+        let ship2 = resolve_output_layout_with_now(&cfg, &ship_ctx, fixed_now());
+        assert_eq!(
+            dev2.zip_path,
+            Path::new("C:\\Builds\\07-12-2026-PC-v1.0.11-dev\\MyGame_v1.0.11_Development.zip")
+        );
+        assert_eq!(
+            ship2.zip_path,
+            Path::new("C:\\Builds\\07-12-2026-PC-v1.0.11-dev\\MyGame_v1.0.11_Shipping.zip")
+        );
+    }
+
+    #[test]
+    fn scoped_retention_preserves_sibling_configuration_artifacts() {
+        let root = std::env::temp_dir().join(format!("ubs_multi_ret_{}", Uuid::new_v4()));
+        let dev_zip = root.join("MyGame_Development.zip");
+        let ship_old_zip = root.join("MyGame_Shipping_old.zip");
+        let ship_cur = root.join("MyGame_Shipping_cur");
+        fs::create_dir_all(&ship_cur).unwrap();
+        fs::write(&dev_zip, b"devzip").unwrap();
+        fs::write(&ship_old_zip, b"oldship").unwrap();
+
+        let mut cfg = sample_output_config(&root);
+        cfg.retention_policy = OutputRetentionPolicy::ReplacePrevious;
+
+        let make_entry = |id: &str, config: &str, out: &Path, zip: &Path| BuildHistoryEntry {
+            id: id.to_string(),
+            profile_id: "p1".to_string(),
+            profile_name: "Egg Smash".to_string(),
+            project_name: "MyGame".to_string(),
+            started_at: "2026-12-18T10:00:00Z".to_string(),
+            finished_at: "2026-12-18T10:05:00Z".to_string(),
+            duration_secs: 60.0,
+            author: "Dev".to_string(),
+            git_branch: "main".to_string(),
+            git_commit: "abc".to_string(),
+            git_commit_subject: String::new(),
+            version: "1.0.0".to_string(),
+            build_number: 1,
+            engine_version: "5.9".to_string(),
+            platform: "Win64".to_string(),
+            configuration: config.to_string(),
+            output_path: out.to_string_lossy().to_string(),
+            zip_path: Some(zip.to_string_lossy().to_string()),
+            output_size_bytes: 10,
+            steam_uploaded: false,
+            steam_app_id: None,
+            steam_build_id: None,
+            steam_branch: None,
+            steam_preview: false,
+            stages_executed: Vec::new(),
+            status: BuildStatus::Success,
+            error_message: None,
+            log_file_path: String::new(),
+            pinned: false,
+            maps_used: Vec::new(),
+            trigger: BuildTrigger::default(),
+            config_variant: None,
+            copies: Vec::new(),
+            cloud_uploads: Vec::new(),
+        };
+
+        let history = vec![
+            make_entry("h-dev", "Development", &root.join("MyGame_Development"), &dev_zip),
+            make_entry("h-ship", "Shipping", &root.join("MyGame_Shipping_old"), &ship_old_zip),
+        ];
+
+        enforce_retention_policy_for_config(
+            &cfg,
+            &ship_cur,
+            "p1",
+            Some("Shipping"),
+            &history,
+            |_, _| {},
+        );
+
+        assert!(dev_zip.is_file(), "Sibling Development zip must stay untouched");
+        assert!(!ship_old_zip.exists(), "Older Shipping zip should be replaced");
         let _ = fs::remove_dir_all(&root);
     }
 }
