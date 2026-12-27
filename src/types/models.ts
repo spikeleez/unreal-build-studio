@@ -1,4 +1,4 @@
-import type { BuildTrigger } from "./automation";
+import type { BuildTrigger, EnqueueBuildRequest } from "./automation";
 
 export type BuildConfiguration = "Development" | "Shipping" | "DebugGame" | "Test";
 
@@ -739,6 +739,46 @@ export interface WebhookMessagePreview {
   rawPayload: Record<string, unknown>;
 }
 
+export type BuildAction = "build" | "build_and_steam" | "steam_only";
+
+/** A build already packaged, to be uploaded without running Unreal again. */
+export type BuildSource =
+  | { kind: "history"; entryId: string }
+  | { kind: "path"; path: string }
+  | { kind: "drive"; fileId: string; fileName: string; version: string; buildNumber: number }
+  | { kind: "batch" };
+
+/** One build of a click: what to generate, or which package to send, and where it goes. */
+export interface BuildStep {
+  id: string;
+  action: BuildAction;
+  /** Empty follows the project. */
+  platform: string;
+  /** Null follows the project. */
+  configuration: BuildConfiguration | null;
+  /** Null follows the project. Empty uploads without setting any branch live. */
+  steamBranch: string | null;
+  /** Ids of the depots to upload. Empty follows the ones enabled in the project. */
+  steamDepotIds: string[];
+  /** Package of a Steam-only step. Null is the newest one of its platform and configuration. */
+  source: BuildSource | null;
+}
+
+/** Builds that run one after the other with a single click. */
+export interface BuildSequence {
+  id: string;
+  name: string;
+  steps: BuildStep[];
+}
+
+/** What each run button of the project does. Every button remembers its own choices. */
+export interface ProjectRunConfig {
+  build: BuildStep | null;
+  buildAndSteam: BuildStep | null;
+  steamOnly: BuildStep | null;
+  sequences: BuildSequence[];
+}
+
 export interface BuildProfile {
   id: string;
   name: string;
@@ -759,6 +799,7 @@ export interface BuildProfile {
   steamConfig: SteamConfig;
   automation?: AutomationConfig;
   notificationConfig: NotificationConfig;
+  runConfig?: ProjectRunConfig;
 }
 
 export interface ProfileSecretsStatus {
@@ -776,6 +817,7 @@ export interface ProfileSecretsInput {
 
 export interface GlobalSecretsStatus {
   hasGithubPat: boolean;
+  hasSteamPublisherKey: boolean;
 }
 
 export interface SteamSdkInfo {
@@ -939,6 +981,17 @@ export interface AppUpdaterSnapshot {
   isHotfix?: boolean;
 }
 
+/** Whether an uploaded build is already on the Steam branch it was sent to. */
+export type SteamLiveStatus = "live" | "awaiting_confirmation" | "manual" | "failed";
+
+/** Position of a build in the click that started it. `index` starts at 1. */
+export interface BuildBatchInfo {
+  id: string;
+  name: string;
+  index: number;
+  total: number;
+}
+
 export interface BuildHistoryEntry {
   id: string;
   profileId: string;
@@ -974,6 +1027,42 @@ export interface BuildHistoryEntry {
   configVariant?: string | null;
   copies?: StoredBuildCopy[];
   cloudUploads?: CloudUploadRecord[];
+  batch?: BuildBatchInfo | null;
+  /** Branch the upload was meant for. `steamBranch` is set only once the build is live there. */
+  steamTargetBranch?: string | null;
+  steamLive?: SteamLiveStatus | null;
+  /** Entry of the build this run uploaded, when it did not generate one. */
+  sourceEntryId?: string | null;
+  /** What started the run, to start it again. */
+  request?: EnqueueBuildRequest | null;
+}
+
+export type PackageStorage = "folder" | "zip" | "drive";
+
+/** One time a package was sent to Steam. */
+export interface PackageUpload {
+  branch: string | null;
+  live: SteamLiveStatus | null;
+  steamBuildId: string | null;
+  finishedAt: string;
+}
+
+/** A build ready to be uploaded, wherever its files are. */
+export interface PackagedBuild {
+  source: BuildSource;
+  storage: PackageStorage;
+  location: string;
+  version: string;
+  buildNumber: number;
+  configuration: string;
+  platform: string;
+  gitBranch: string;
+  gitCommit: string;
+  gitCommitSubject: string;
+  configVariant: string | null;
+  finishedAt: string;
+  sizeBytes: number;
+  uploads: PackageUpload[];
 }
 
 export interface StoredBuildFolderInfo {
