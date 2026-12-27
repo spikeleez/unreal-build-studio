@@ -229,8 +229,9 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
         preferred_ide_id: None,
         git_config: GitProfileConfig {
             enabled_in_pipeline: true,
-            sync_mode: GitSyncMode::DirectSafe,
+            sync_mode: GitSyncMode::Automatic,
             worktree_path: String::new(),
+            follow_checkout: true,
             target_mode: GitTargetMode::DefaultBranch,
             target_branch: String::new(),
             target_commit: None,

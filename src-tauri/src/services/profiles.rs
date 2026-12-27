@@ -1,5 +1,6 @@
 use crate::models::BuildProfile;
 use crate::path_keys::normalize_path_key;
+use crate::services::BuildCopyService;
 use crate::storage;
 use crate::vault;
 use std::path::PathBuf;
@@ -59,8 +60,14 @@ impl ProfileService {
     }
 
     pub(crate) fn delete(&self, profile_id: &str) -> Result<(), String> {
+        let removed = self.get(profile_id).ok();
         storage::delete_profile(&self.data_dir, profile_id)?;
         let _ = vault::delete_profile_secrets(&self.data_dir, profile_id);
+        if let Some(profile) = removed {
+            // Tens of gigabytes may take a while to erase, and nobody has to wait for it.
+            let build_copies = BuildCopyService::new(self.data_dir.clone());
+            std::thread::spawn(move || build_copies.discard(&profile));
+        }
         Ok(())
     }
 

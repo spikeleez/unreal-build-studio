@@ -1,3 +1,7 @@
+use crate::build_source::{
+    builds_without_repository, sync_repository_for_build, BuildCopyLocation, BuildSourceRequest,
+    SyncObserver,
+};
 use crate::config_variants::{
     backup_root, find_config_variant, recover_interrupted_sessions, ConfigVariantApplier,
     ConfigVariantSession, OverlayRegistry,
@@ -5,10 +9,7 @@ use crate::config_variants::{
 use crate::discovery::{
     discover_unreal_engines, inspect_steam_sdk, inspect_uproject,
 };
-use crate::git_ops::{
-    create_build_tag, inspect_git_repo, restore_after_build, run_post_sync_steps,
-    sync_repository_for_build, SyncedWorkspace,
-};
+use crate::git_ops::{create_build_tag, inspect_git_repo};
 use crate::hooks::{HookContext, HookRunner};
 use crate::notifications::{BuildNotification, BuildNotifier};
 use crate::plan::PipelinePlan;
@@ -238,14 +239,7 @@ pub fn execute_pipeline(
                     finished_at: Utc::now().to_rfc3339(),
                     duration_secs: timer.elapsed().as_secs_f64(),
                     author: settings.author_display_name.clone(),
-                    git_branch: if matches!(profile.git_config.target_mode, crate::models::GitTargetMode::DefaultBranch)
-                        && (profile.git_config.target_branch.trim().is_empty()
-                            || profile.git_config.target_branch.trim() == "main")
-                    {
-                        "default".to_string()
-                    } else {
-                        profile.git_config.target_branch.clone()
-                    },
+                    git_branch: profile.git_config.chosen_branch().unwrap_or("default").to_string(),
                     git_commit: profile.git_config.target_commit.clone().unwrap_or_default(),
                     git_commit_subject: String::new(),
                     version: format_version(&profile.version_config),
@@ -381,41 +375,25 @@ struct IniBackup {
     original: String,
 }
 
-struct WorkspaceRestorer<'a> {
+/// Puts back the version written to `DefaultGame.ini`, also when the run fails halfway.
+struct IniRestorer<'a> {
     sink: &'a LogSink,
-    data_dir: &'a Path,
-    restore_branch_after_build: bool,
-    workspace: Option<SyncedWorkspace>,
-    ini_backup: Option<IniBackup>,
+    backup: Option<IniBackup>,
 }
 
-impl<'a> WorkspaceRestorer<'a> {
-    fn new(sink: &'a LogSink, data_dir: &'a Path, restore_branch_after_build: bool) -> Self {
-        Self {
-            sink,
-            data_dir,
-            restore_branch_after_build,
-            workspace: None,
-            ini_backup: None,
-        }
+impl<'a> IniRestorer<'a> {
+    fn new(sink: &'a LogSink) -> Self {
+        Self { sink, backup: None }
     }
 
-    fn track_workspace(&mut self, workspace: SyncedWorkspace) {
-        self.workspace = Some(workspace);
-    }
-
-    fn is_tracking_workspace(&self) -> bool {
-        self.workspace.is_some()
-    }
-
-    fn track_ini_backup(&mut self, path: PathBuf, original: String) {
-        if self.ini_backup.is_none() {
-            self.ini_backup = Some(IniBackup { path, original });
+    fn track(&mut self, path: PathBuf, original: String) {
+        if self.backup.is_none() {
+            self.backup = Some(IniBackup { path, original });
         }
     }
 
     fn restore_now(&mut self) {
-        if let Some(backup) = self.ini_backup.take() {
+        if let Some(backup) = self.backup.take() {
             match std::fs::write(&backup.path, backup.original) {
                 Ok(_) => self.sink.emit(
                     "git",
@@ -429,19 +407,27 @@ impl<'a> WorkspaceRestorer<'a> {
                 ),
             }
         }
-        if let Some(ws) = self.workspace.take() {
-            if ws.requires_restore(self.restore_branch_after_build) {
-                let pat = get_github_pat(self.data_dir).unwrap_or_default();
-                let pat_opt = (!pat.trim().is_empty()).then_some(pat.as_str());
-                restore_after_build(&ws, pat_opt, |l, m| self.sink.emit("git", l, m));
-            }
-        }
     }
 }
 
-impl Drop for WorkspaceRestorer<'_> {
+impl Drop for IniRestorer<'_> {
     fn drop(&mut self) {
         self.restore_now();
+    }
+}
+
+struct GitStageObserver<'a> {
+    sink: &'a LogSink,
+    control: &'a ActiveRunControl,
+}
+
+impl SyncObserver for GitStageObserver<'_> {
+    fn log(&mut self, level: &str, message: &str) {
+        self.sink.emit("git", level, message);
+    }
+
+    fn is_cancelled(&self) -> bool {
+        self.control.cancelled.load(Ordering::SeqCst)
     }
 }
 
@@ -564,7 +550,12 @@ fn execute_inner(
     let inspection = inspect_uproject(&profile.uproject_path)?;
     let engines = discover_unreal_engines(&settings.custom_engines);
 
-    let plan = PipelinePlan::for_mode(mode, profile);
+    let mut plan = PipelinePlan::for_mode(mode, profile);
+    if *mode != PipelineActionMode::GitOnly
+        && builds_without_repository(&profile.git_config, Path::new(&inspection.project_dir))
+    {
+        plan.run_git = false;
+    }
     let (run_git, run_unreal, run_zip, run_steam) =
         (plan.run_git, plan.run_unreal, plan.run_zip, plan.run_steam);
     let hook_definitions = profile.automation.hooks.clone();
@@ -623,20 +614,14 @@ fn execute_inner(
     let mut stage_idx = 0usize;
     let mut stages_executed = Vec::new();
 
-    // Active project paths (may switch to isolated git worktree!)
+    // Point to the build copy when the chosen branch is not the open one.
     let mut active_project_dir = PathBuf::from(&inspection.project_dir);
     let mut active_uproject = orig_uproject.clone();
-    let mut branch_label = match profile.git_config.target_mode {
-        crate::models::GitTargetMode::Branch if !profile.git_config.target_branch.trim().is_empty() => {
-            profile.git_config.target_branch.clone()
-        }
-        _ => String::new(),
-    };
+    let mut branch_label = profile.git_config.chosen_branch().unwrap_or_default().to_string();
     let mut commit_hash = String::new();
     let mut short_commit = String::new();
     let mut commit_subject = String::new();
-    let mut restorer =
-        WorkspaceRestorer::new(sink, data_dir, profile.git_config.restore_branch_after_build);
+    let mut ini_restorer = IniRestorer::new(sink);
 
     {
         let ctx = &mut artifacts.hook_context;
@@ -672,26 +657,22 @@ fn execute_inner(
         );
         let pat = get_github_pat(data_dir).unwrap_or_default();
         let ws = sync_repository_for_build(
-            &orig_uproject,
-            &profile.git_config,
-            &settings.default_worktree_root,
-            &profile.id,
-            if pat.trim().is_empty() { None } else { Some(pat.as_str()) },
-            |lvl, msg| sink.emit("git", lvl, msg),
+            &BuildSourceRequest {
+                uproject_path: &orig_uproject,
+                config: &profile.git_config,
+                build_copy: BuildCopyLocation::for_profile(profile, settings),
+                pat: (!pat.trim().is_empty()).then_some(pat.as_str()),
+                pinned_commit: None,
+            },
+            &mut GitStageObserver { sink, control },
         )?;
-        active_project_dir = ws.active_project_dir.clone();
-        active_uproject = ws.active_uproject_path.clone();
-        branch_label = ws.branch_label.clone();
-        commit_hash = ws.commit_hash.clone();
-        short_commit = ws.short_commit.clone();
-        commit_subject = ws.commit_subject.clone();
+        active_project_dir = ws.active_project_dir;
+        active_uproject = ws.active_uproject_path;
+        branch_label = ws.branch_label;
+        commit_hash = ws.commit_hash;
+        short_commit = ws.short_commit;
+        commit_subject = ws.commit_subject;
         stages_executed.push("Git Sync".to_string());
-        let post_sync = run_post_sync_steps(
-            &ws.active_project_dir,
-            &profile.git_config,
-            if pat.trim().is_empty() { None } else { Some(pat.as_str()) },
-            |lvl, msg| sink.emit("git", lvl, msg),
-        );
         {
             let ctx = &mut artifacts.hook_context;
             ctx.set("PROJECT_DIR", active_project_dir.to_string_lossy().to_string());
@@ -702,19 +683,9 @@ fn execute_inner(
         }
 
         if *mode == PipelineActionMode::GitOnly {
-            if ws.did_stash {
-                sink.emit(
-                    "git",
-                    "warn",
-                    "Suas alterações locais foram guardadas no stash 'UnrealSteamStudio-AutoStash'. Use 'git stash pop' quando quiser recuperá-las.",
-                );
-            }
-            post_sync?;
             hooks.run(HookStage::AfterGit, &artifacts.hook_context)?;
             return Ok(None);
         }
-        restorer.track_workspace(ws);
-        post_sync?;
         hooks.run(HookStage::AfterGit, &artifacts.hook_context)?;
         if total_stages > 1 {
             emit_stage_completed(
@@ -839,9 +810,9 @@ fn execute_inner(
 
         if profile.version_config.sync_to_default_game_ini {
             let ini_path = active_project_dir.join("Config").join("DefaultGame.ini");
-            if restorer.is_tracking_workspace() {
+            if run_git {
                 if let Ok(original) = std::fs::read_to_string(&ini_path) {
-                    restorer.track_ini_backup(ini_path, original);
+                    ini_restorer.track(ini_path, original);
                 }
             }
             match update_default_game_ini_version(&active_project_dir, &version_str) {
@@ -946,7 +917,7 @@ fn execute_inner(
         }
     }
 
-    restorer.restore_now();
+    ini_restorer.restore_now();
 
     // 3. OPTIONAL ZIP COMPRESSION
     let mut zip_path_result: Option<String> = None;

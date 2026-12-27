@@ -1,3 +1,4 @@
+pub(crate) mod build_copies;
 pub(crate) mod environment;
 pub(crate) mod history;
 pub(crate) mod previews;
@@ -5,6 +6,7 @@ pub(crate) mod profiles;
 pub(crate) mod runs;
 pub(crate) mod settings;
 
+pub(crate) use build_copies::BuildCopyService;
 pub(crate) use environment::{EnvironmentCatalog, EnvironmentSnapshot};
 pub(crate) use history::HistoryService;
 pub(crate) use previews::SourceContext;

@@ -234,6 +234,7 @@ pub fn apply_schedule_overrides(profile: &mut BuildProfile, overrides: &Schedule
         .filter(|b| !b.is_empty())
     {
         profile.git_config.enabled_in_pipeline = true;
+        profile.git_config.follow_checkout = false;
         profile.git_config.target_mode = GitTargetMode::Branch;
         profile.git_config.target_branch = branch.to_string();
         profile.git_config.target_commit = None;

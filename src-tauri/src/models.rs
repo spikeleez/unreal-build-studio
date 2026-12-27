@@ -22,7 +22,11 @@ impl BuildConfiguration {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum GitSyncMode {
-    DirectSafe,
+    /// The open branch builds in the working copy, any other one in the build copy.
+    /// Keeps the name it had when it switched branches, so older versions can read shared configs.
+    #[serde(rename = "direct_safe")]
+    Automatic,
+    /// Always builds in the build copy, even the open branch.
     IsolatedWorktree,
 }
 
@@ -529,11 +533,17 @@ pub struct GitHubRepoSummary {
 pub struct GitProfileConfig {
     pub enabled_in_pipeline: bool,
     pub sync_mode: GitSyncMode,
+    /// Custom folder for the build copy. Empty uses the default worktree root.
     pub worktree_path: String,
+    /// Builds whichever branch is open in the working copy, ignoring the target below.
+    #[serde(default)]
+    pub follow_checkout: bool,
     pub target_mode: GitTargetMode,
     pub target_branch: String,
     pub target_commit: Option<String>,
     pub auto_pull: bool,
+    /// Unused since builds stopped switching the working copy. Versions before 3.0 require it in
+    /// shared configs, like `restore_branch_after_build`.
     pub dirty_policy: GitDirtyPolicy,
     pub restore_branch_after_build: bool,
     #[serde(default)]
@@ -544,6 +554,15 @@ pub struct GitProfileConfig {
     pub tag_pattern: String,
     #[serde(default)]
     pub push_tag: bool,
+}
+
+impl GitProfileConfig {
+    /// Branch picked for the builds. `None` for the default branch, the open one or a fixed commit.
+    pub fn chosen_branch(&self) -> Option<&str> {
+        let branch = self.target_branch.trim();
+        (!self.follow_checkout && self.target_mode == GitTargetMode::Branch && !branch.is_empty())
+            .then_some(branch)
+    }
 }
 
 pub fn default_tag_pattern() -> String {

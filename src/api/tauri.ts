@@ -3,6 +3,7 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   AppUpdaterSnapshot,
   ArtifactCleanupResult,
+  BuildCopyStatus,
   BuildHistoryEntry,
   BuildLogSummary,
   BuildProfile,
@@ -207,6 +208,10 @@ export const api = {
     invoke<GitBranchPullResult>("git_pull_branch", { repoDir, branch, checkout }),
   gitSyncSubmodules: (repoDir: string) =>
     invoke<GitSubmoduleSyncResult>("git_sync_submodules", { repoDir }),
+  gitBuildCopyStatus: (profileId: string) =>
+    invoke<BuildCopyStatus>("git_build_copy_status", { profileId }),
+  gitRemoveBuildCopy: (profileId: string) =>
+    invoke<BuildCopyStatus>("git_remove_build_copy", { profileId }),
   gitListCommits: (repoDir: string, branchOrRef: string, limit = 50) =>
     invoke<GitCommitInfo[]>("git_list_commits", { repoDir, branchOrRef, limit }),
   githubFetchSummary: (ownerRepo: string) =>

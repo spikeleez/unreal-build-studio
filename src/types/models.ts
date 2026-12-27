@@ -307,10 +307,22 @@ export interface GitHubRepoSummary {
   latestReleaseTag: string | null;
 }
 
+/** Second folder of a project, used to build a branch that is not open in the working copy. */
+export interface BuildCopyStatus {
+  path: string;
+  exists: boolean;
+  /** Size on disk, or the expected size while the folder does not exist. */
+  sizeBytes: number;
+  freeBytes: number;
+}
+
 export interface GitProfileConfig {
   enabledInPipeline: boolean;
+  /** "direct_safe" builds the open branch in place and any other one in the build copy. */
   syncMode: GitSyncMode;
   worktreePath: string;
+  /** Builds whichever branch is open, ignoring the target below. */
+  followCheckout?: boolean;
   targetMode: GitTargetMode;
   targetBranch: string;
   targetCommit: string | null;
