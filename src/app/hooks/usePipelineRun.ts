@@ -1,17 +1,13 @@
-import { useCallback, useEffect, useState, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
-import type { ScreenId } from "../../components/ForgeUI";
+import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import type {
   LogLineEvent,
   PipelineActionMode,
   PipelineProgressEvent,
   SteamGuardPromptEvent,
 } from "../../types/models";
-import { useLatestRef } from "../../hooks/useLatestRef";
 import { useTauriEvent } from "../../hooks/useTauriEvent";
+import { runLogStore } from "../services/runLogStore";
 import type { Translate } from "../types";
-
-const MAX_BUFFERED_LOG_LINES = 3500;
-const TRIMMED_LOG_LINES = 2500;
 
 export interface PipelineStageTrack {
   gitSyncDone: boolean;
@@ -29,9 +25,8 @@ export interface PipelineRunState {
   isRunning: boolean;
   setIsRunning: Dispatch<SetStateAction<boolean>>;
   progress: PipelineProgressEvent | null;
-  logs: LogLineEvent[];
-  elapsedSecs: number;
-  elapsedSecsRef: MutableRefObject<number>;
+  /** Epoch ms of the start of the current run, or null when nothing runs. */
+  runStartedAt: number | null;
   steamGuardPrompt: SteamGuardPromptEvent | null;
   clearSteamGuardPrompt: () => void;
   lastRunError: string | null;
@@ -67,11 +62,10 @@ function advanceStageTrack(prev: PipelineStageTrack, stage: string): PipelineSta
   };
 }
 
-export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): PipelineRunState {
+export function usePipelineRun(): PipelineRunState {
   const [isRunning, setIsRunning] = useState(false);
   const [progress, setProgress] = useState<PipelineProgressEvent | null>(null);
-  const [logs, setLogs] = useState<LogLineEvent[]>([]);
-  const [elapsedSecs, setElapsedSecs] = useState(0);
+  const [runStartedAt, setRunStartedAt] = useState<number | null>(null);
   const [steamGuardPrompt, setSteamGuardPrompt] = useState<SteamGuardPromptEvent | null>(null);
   const [lastRunError, setLastRunError] = useState<string | null>(null);
   const [lastRunErrorStage, setLastRunErrorStage] = useState<string | null>(null);
@@ -82,43 +76,28 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
   const [lastRunActionMode, setLastRunActionMode] =
     useState<PipelineActionMode>("full_pipeline");
   const [stageTrack, setStageTrack] = useState<PipelineStageTrack>(EMPTY_STAGE_TRACK);
-  const elapsedSecsRef = useLatestRef(elapsedSecs);
 
   useTauriEvent<LogLineEvent>("pipeline-log", (line) => {
     if (line.level === "warn") {
       setHasWarnings(true);
     }
-    setLogs((prev) => {
-      const next = prev.length > MAX_BUFFERED_LOG_LINES ? prev.slice(-TRIMMED_LOG_LINES) : prev;
-      return [...next, line];
-    });
+    runLogStore.append(line);
   });
 
   useTauriEvent<PipelineProgressEvent>("pipeline-progress", (payload) => {
     setProgress(payload);
     setIsRunning(payload.running);
     setStageTrack((prev) => advanceStageTrack(prev, payload.stage));
-    if (payload.running && payload.stage.toLowerCase().includes("steam")) {
-      setScreen((cur) => (cur === "steam_guard" ? cur : "run"));
-    }
   });
 
-  useTauriEvent<SteamGuardPromptEvent>("steam-guard-prompt", (payload) => {
-    setSteamGuardPrompt(payload);
-    setScreen("steam_guard");
-  });
+  useTauriEvent<SteamGuardPromptEvent>("steam-guard-prompt", setSteamGuardPrompt);
 
-  useTauriEvent<{ runId: string; message?: string }>("steam-guard-resolved", () => {
-    setSteamGuardPrompt(null);
-    setScreen((cur) => (cur === "steam_guard" ? "run" : cur));
-  });
+  useTauriEvent<{ runId: string; message?: string }>("steam-guard-resolved", () =>
+    setSteamGuardPrompt(null)
+  );
 
   useEffect(() => {
-    if (!isRunning) return;
-    const timer = setInterval(() => {
-      setElapsedSecs((s) => s + 1);
-    }, 1000);
-    return () => clearInterval(timer);
+    setRunStartedAt((prev) => (isRunning ? prev ?? Date.now() : null));
   }, [isRunning]);
 
   useEffect(() => {
@@ -133,8 +112,8 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
   const clearSteamGuardPrompt = useCallback(() => setSteamGuardPrompt(null), []);
 
   const resetForRun = useCallback((mode: PipelineActionMode) => {
-    setLogs([]);
-    setElapsedSecs(0);
+    runLogStore.reset();
+    setRunStartedAt(Date.now());
     setSteamGuardPrompt(null);
     setLastRunError(null);
     setLastRunErrorStage(null);
@@ -202,9 +181,7 @@ export function usePipelineRun(setScreen: Dispatch<SetStateAction<ScreenId>>): P
     isRunning,
     setIsRunning,
     progress,
-    logs,
-    elapsedSecs,
-    elapsedSecsRef,
+    runStartedAt,
     steamGuardPrompt,
     clearSteamGuardPrompt,
     lastRunError,
