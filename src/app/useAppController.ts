@@ -37,6 +37,7 @@ import { useProjectLibrary } from "./hooks/useProjectLibrary";
 import { useProjectRuns } from "./hooks/useProjectRuns";
 import { useRunOutcome } from "./hooks/useRunOutcome";
 import { useSettingsState } from "./hooks/useSettingsState";
+import { useSteamSessions } from "./hooks/useSteamSessions";
 import { useSurfaces } from "./hooks/useSurfaces";
 import { useTrayBridge } from "./hooks/useTrayBridge";
 import { useTraySnapshotSync } from "./hooks/useTraySnapshotSync";
@@ -96,6 +97,14 @@ export function useAppController() {
     () => (settings ? computeVisibleEngines(environment.engines, settings) : []),
     [environment.engines, settings]
   );
+  const steamSessions = useSteamSessions({
+    profiles,
+    defaultSdkPath: settings?.defaultSteamSdkPath ?? "",
+    startPipeline: runs.startPipeline,
+    onSecretsSaved: (profileId, status) => {
+      if (profileId === activeProfileId) profilesState.setProfileSecrets(status);
+    },
+  });
   const hub = useHubProjects({
     profiles,
     engines: visibleEngines,
@@ -294,6 +303,7 @@ export function useAppController() {
     schedules,
     visibleEngines,
     hub,
+    steamSessions,
     cppCompile,
     gitActions,
     runs,

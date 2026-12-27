@@ -76,6 +76,7 @@ pub(crate) async fn preflight(
         let settings = storage::load_settings(&data_dir)?;
         let secrets = vault::get_profile_secrets(&data_dir, &profile.id).unwrap_or_default();
         Ok(preflight::run_preflight(&preflight::PreflightInput {
+            data_dir: &data_dir,
             profile: &profile,
             settings: &settings,
             mode: &mode,

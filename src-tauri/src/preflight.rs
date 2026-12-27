@@ -3,11 +3,12 @@ use crate::discovery::{discover_unreal_engines, inspect_steam_sdk, inspect_uproj
 use crate::git_ops::inspect_git_repo;
 use crate::models::{
     BuildProfile, GitDirtyPolicy, GitSyncMode, GlobalSettings, PipelineActionMode,
-    PreflightCheck, PreflightReport, PreflightStatus, ProfileSecrets,
+    PreflightCheck, PreflightReport, PreflightStatus, ProfileSecrets, SteamSessionState,
 };
 use crate::output_mgr::get_volume_space;
 use crate::plan::PipelinePlan;
 use crate::steam::resolve_depot_content_root;
+use crate::steam_session;
 use crate::unreal::{check_engine_version_warning, resolve_engine_for_project};
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,7 @@ const LOW_DISK_WARN_BYTES: u64 = 30 * 1024 * 1024 * 1024;
 const LOW_DISK_ERROR_BYTES: u64 = 5 * 1024 * 1024 * 1024;
 
 pub struct PreflightInput<'a> {
+    pub data_dir: &'a Path,
     pub profile: &'a BuildProfile,
     pub settings: &'a GlobalSettings,
     pub mode: &'a PipelineActionMode,
@@ -319,17 +321,10 @@ fn check_git(profile: &BuildProfile, project_dir: &Path, report: &mut ReportBuil
     }
 }
 
-fn steam_sdk_path(input: &PreflightInput) -> String {
-    let override_path = input.profile.steam_config.steam_sdk_path_override.trim();
-    if override_path.is_empty() {
-        input.settings.default_steam_sdk_path.clone()
-    } else {
-        override_path.to_string()
-    }
-}
-
 fn check_steam_credentials(input: &PreflightInput, report: &mut ReportBuilder) -> bool {
-    let sdk = inspect_steam_sdk(&steam_sdk_path(input));
+    let sdk = inspect_steam_sdk(
+        input.profile.steam_config.sdk_path(&input.settings.default_steam_sdk_path),
+    );
     if !sdk.valid {
         report.error(
             "steam.sdk",
@@ -341,22 +336,36 @@ fn check_steam_credentials(input: &PreflightInput, report: &mut ReportBuilder) -
     }
     report.ok("steam.sdk", "steam", "Steamworks SDK", sdk.sdk_root.clone());
 
-    let username = input.secrets.steam_username.trim();
-    if username.is_empty() {
-        report.error("steam.credentials", "steam", "Credenciais Steam", "Steam Username não configurado no cofre deste perfil.");
-        return false;
+    let session = steam_session::status(input.data_dir, &sdk, input.secrets);
+    match session.state {
+        SteamSessionState::Connected => {
+            report.ok(
+                "steam.credentials",
+                "steam",
+                "Conta Steam",
+                format!("{} conectada", session.account_masked),
+            );
+            true
+        }
+        SteamSessionState::Disconnected | SteamSessionState::Expired if session.has_password => {
+            report.warn(
+                "steam.credentials",
+                "steam",
+                "Conta Steam",
+                "Sem sessão válida neste PC: o envio vai pedir uma aprovação do Steam Guard. Conecte a conta antes para não precisar esperar.",
+            );
+            true
+        }
+        _ => {
+            report.error(
+                "steam.credentials",
+                "steam",
+                "Conta Steam",
+                "Conecte a conta Steam deste projeto antes de enviar.",
+            );
+            false
+        }
     }
-    if input.secrets.steam_password.is_empty() && !sdk.has_cached_session {
-        report.warn(
-            "steam.credentials",
-            "steam",
-            "Credenciais Steam",
-            "Sem senha salva e sem sessão em cache: o steamcmd vai pedir a senha durante o upload.",
-        );
-    } else {
-        report.ok("steam.credentials", "steam", "Credenciais Steam", format!("Conta {username}"));
-    }
-    true
 }
 
 fn check_steam(input: &PreflightInput, will_build: bool, report: &mut ReportBuilder) {

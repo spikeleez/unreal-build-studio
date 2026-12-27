@@ -355,6 +355,7 @@ fn run_blocking_preflight(
 ) -> Result<(), String> {
     let secrets = get_profile_secrets(data_dir, &profile.id).unwrap_or_default();
     let report = run_preflight(&PreflightInput {
+        data_dir,
         profile,
         settings,
         mode,
@@ -530,13 +531,8 @@ fn execute_inner(
 
     // Quick Steam Login Test doesn't even require uproject
     if *mode == PipelineActionMode::SteamLoginTest {
-        emit_progress(app, run_id, "Steam Auth", 1, 1, 20, "Testando login no SteamCMD...", true, None);
-        let sdk_path = if !profile.steam_config.steam_sdk_path_override.trim().is_empty() {
-            profile.steam_config.steam_sdk_path_override.clone()
-        } else {
-            settings.default_steam_sdk_path.clone()
-        };
-        let sdk = inspect_steam_sdk(&sdk_path);
+        emit_progress(app, run_id, "Steam Auth", 1, 1, 20, "Conectando a conta Steam...", true, None);
+        let sdk = inspect_steam_sdk(profile.steam_config.sdk_path(&settings.default_steam_sdk_path));
         let secrets = get_profile_secrets(data_dir, &profile.id)?;
         run_steampipe_upload(
             app,
@@ -552,7 +548,7 @@ fn execute_inner(
             sink,
             control,
         )?;
-        sink.emit("steam", "success", "Sessão SteamCMD validada e armazenada em cache!");
+        sink.emit("steam", "success", "Conta Steam conectada. Os próximos envios usam esta sessão.");
         return Ok(None);
     }
 
