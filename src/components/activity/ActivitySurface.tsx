@@ -3,6 +3,7 @@ import { useWorkspace } from "../../app/AppControllerContext";
 import type { SurfaceProps } from "../../app/surfaces/surfaceTypes";
 import { useRememberedState } from "../../hooks/useRememberedState";
 import { useI18n } from "../../i18n";
+import { configuredProjects } from "../../utils/configuredProjects";
 import { ForgeSelect } from "../ForgeUI";
 import { SurfaceBody } from "../surface/ForgeSurface";
 import { HistorySection } from "./HistorySection";
@@ -15,6 +16,7 @@ const ALL_PROJECTS = "all";
 export const ActivitySurface: React.FC<SurfaceProps<"activity">> = ({ params }) => {
   const { t } = useI18n();
   const { profiles } = useWorkspace();
+  const projects = configuredProjects(profiles);
   const [project, setProject] = useState(params.profileId ?? ALL_PROJECTS);
   const [openEntryId, setOpenEntryId] = useRememberedState<string | null>("activity.entry", null);
 
@@ -23,18 +25,18 @@ export const ActivitySurface: React.FC<SurfaceProps<"activity">> = ({ params }) 
     if (params.historyEntryId) setOpenEntryId(params.historyEntryId);
   }, [params, setOpenEntryId]);
 
-  const profileId = profiles.some((profile) => profile.id === project) ? project : null;
+  const profileId = projects.some((profile) => profile.id === project) ? project : null;
 
   return (
     <SurfaceBody>
-      {profiles.length > 1 && (
+      {projects.length > 1 && (
         <ForgeSelect
           aria-label={t("Projeto", "Project")}
           value={profileId ?? ALL_PROJECTS}
           onChange={(e) => setProject(e.target.value)}
         >
           <option value={ALL_PROJECTS}>{t("Todos os projetos", "All projects")}</option>
-          {profiles.map((profile) => (
+          {projects.map((profile) => (
             <option key={profile.id} value={profile.id}>
               {profile.name}
             </option>

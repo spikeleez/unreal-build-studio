@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { api } from "../../api/tauri";
 import type { BuildProfile, HubProjectQuickInfo, ProjectInspection } from "../../types/models";
+import { isConfiguredProject } from "../../utils/configuredProjects";
 import { isSamePath } from "../../utils/paths";
 import type { Translate } from "../types";
 import type { ActiveProjectActions } from "./useActiveProject";
@@ -93,7 +94,7 @@ export function useProjectLibrary({
         request.quickInfo?.projectName ||
         "Unreal Project";
 
-      const reusableBlank = known.every((p) => !p.uprojectPath.trim()) ? known[0] ?? null : null;
+      const reusableBlank = known.some(isConfiguredProject) ? null : known[0] ?? null;
       const base =
         existing ??
         (request.importedRawJson

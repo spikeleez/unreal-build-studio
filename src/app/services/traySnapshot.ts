@@ -10,6 +10,7 @@ import type {
   TrayProfileSummary,
   TraySnapshot,
 } from "../../types/models";
+import { configuredProjects } from "../../utils/configuredProjects";
 import { normalizeThemeMode, resolveEngineForProfile } from "../../utils/format";
 import { getAutoLiveBranch } from "../../utils/steamBranch";
 import type { PipelineStageTrack } from "../hooks/usePipelineRun";
@@ -51,7 +52,7 @@ export function buildTraySnapshot({
   stageTrack,
   lastRunActionMode,
 }: TraySnapshotInput): TraySnapshot {
-  const profSummaries: TrayProfileSummary[] = profiles.map((p) => {
+  const profSummaries: TrayProfileSummary[] = configuredProjects(profiles).map((p) => {
     const eng = resolveEngineForProfile(
       p,
       engines,

@@ -2,6 +2,7 @@ import { useEffect, useState, type Dispatch, type SetStateAction } from "react";
 import { api } from "../../api/tauri";
 import { tx } from "../../i18n";
 import type { BuildHistoryEntry, BuildProfile, GlobalSettings } from "../../types/models";
+import { configuredProjects } from "../../utils/configuredProjects";
 import { resolveUniqueProjectCoverMap } from "../../utils/projectCover";
 import { setCachedBranches, setCachedHubQuick } from "../services/fastCache";
 import {
@@ -81,7 +82,7 @@ export function useWorkspaceBootstrap(deps: WorkspaceBootstrapDeps): {
         settings = withFirstLaunchRecorded(snapshot);
         const language = settings.language;
         const start = resolveWorkspaceStart(snapshot);
-        const configured = snapshot.profiles.filter((p) => p.uprojectPath.trim().length > 0);
+        const configured = configuredProjects(snapshot.profiles);
 
         if (settings === snapshot.settings) setSettings(settings);
         else void persistSettings(settings);
