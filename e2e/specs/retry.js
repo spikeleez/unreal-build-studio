@@ -1,0 +1,21 @@
+// A package that is ready is never compiled again because a delivery failed.
+const fs = require("fs");
+const { launch, seed, profile, sleep, steam, uat } = require("../lib"); const { createDrive } = require("../fakes/drive");
+const step = (action, configuration, steamBranch = null) => ({ id: "", action, platform: "", configuration, steamBranch, steamDepotIds: [], source: null });
+module.exports = async (check) => {
+  const drive = createDrive({ tls: { key: fs.readFileSync("C:\\fake\\drive\\key.pem"), cert: fs.readFileSync("C:\\fake\\drive\\cert.pem") } }); await drive.start(); steam.set("approve"); uat.set("fail", null); drive.add({ id: "builds", name: "Builds", mimeType: drive.FOLDER });
+  const a = await launch("pc-retry");
+  try {
+    await sleep(4000); const account = await a.invoke("connect_google_drive_service_account", { label: "Estúdio", rawJson: drive.serviceAccount });
+    const { id } = await seed(a, { outputConfig: { createZip: true, cloudTarget: { mode: "google_drive", accountId: account.id, driveId: "root", driveName: "Meu Drive", isSharedDrive: false, folderId: "builds", folderName: "Builds", folderPathLabel: "Meu Drive / Builds", folderBreadcrumbs: [], deleteLocalAfterUpload: false, shareAnyoneWithLink: false } } });
+    const card = a.page.locator("[aria-label='Egg Smash']").first(); const last = async () => (await a.invoke("list_build_history"))[0]; const number = async () => (await profile(a, id)).versionConfig.buildNumber; const zips = () => drive.list().filter((f) => /\.zip$/.test(f.name)).length;
+    const run = async (steps) => { await a.invoke("run_build_steps", { profileId: id, name: "", steps, overrides: null }); await a.waitIdle(120); await sleep(800); return last(); };
+    const again = async (entry) => { const from = { u: uat.calls().length, s: steam.uploads().length, z: zips(), n: await number() }; await a.invoke("retry_build", { entryId: entry.id }); await a.waitIdle(120); await sleep(800); return { h: await last(), compiled: uat.calls().length - from.u, sent: steam.uploads().slice(from.s), zips: zips() - from.z, moved: (await number()) - from.n }; };
+    drive.flags.rejectUploads = true; let h = await run([step("build", "Development")]); await a.shot("retry-1-drive"); console.log("card", (await card.innerText()).replace(/\n/g, " | ")); drive.flags.rejectUploads = false; check("Drive refused the upload", h.status === "failed", [h.version, h.errorMessage]);
+    let r = await again(h); check("retry sends the ready build to Drive without compiling", r.h.status === "success" && r.compiled === 0 && r.zips === 1, [r.h.status, r.h.errorMessage, r.compiled, r.zips]); check("same version, nothing skipped", r.h.version === h.version && r.moved === 0, [h.version, r.h.version, r.moved]); check("a plain build never goes to Steam on retry", r.sent.length === 0, r.sent); await a.shot("retry-2-ok");
+    drive.flags.rejectUploads = true; h = await run([step("build_and_steam", "Development", "rebirth")]); drive.flags.rejectUploads = false; const already = h.steamUploaded; r = await again(h); check("retry finishes Drive and Steam", r.h.status === "success" && r.compiled === 0 && r.zips === 1 && (already || r.sent.length === 1), [r.h.status, r.h.errorMessage, r.compiled, r.zips, r.sent.map((u) => u.setLive), already]);
+    drive.flags.offline = true; h = await run([step("build", "Shipping")]); drive.flags.offline = false; check("no internet: the build is still on disk", h.status === "failed" && (fs.existsSync(h.zipPath || "") || fs.existsSync(h.outputPath || "")), [h.errorMessage, h.zipPath]); for (const f of [h.zipPath, h.outputPath]) if (f) fs.rmSync(f, { recursive: true, force: true });
+    r = await again(h); check("with the package gone, retry compiles", r.h.status === "success" && r.compiled === 1, [r.h.status, r.h.errorMessage, r.compiled]);
+    steam.set("fail-commit"); h = await run([step("build_and_steam", "Development", "rebirth")]); steam.set("fail-commit", false); console.log("card", (await card.innerText()).replace(/\n/g, " | ")); r = await again(h); check("Steam failed: retry only uploads", h.status === "failed" && r.h.status === "success" && r.compiled === 0 && r.sent.length === 1 && r.zips === 0, [h.errorMessage, r.h.status, r.h.errorMessage, r.compiled, r.sent.length, r.zips]);
+  } finally { await a.close(); await drive.stop?.(); }
+};
