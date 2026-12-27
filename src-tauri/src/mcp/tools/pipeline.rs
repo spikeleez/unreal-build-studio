@@ -8,7 +8,7 @@ use super::outputs::resolve_source;
 use super::run_requests::{mode_label, mode_schema, overrides_schema, plan_from_args};
 use super::{load_profile, to_value};
 use crate::discovery;
-use crate::models::{BuildTrigger, PipelineActionMode, ScheduleBuildOverrides};
+use crate::models::{BuildTrigger, PipelineActionMode};
 use crate::services::{previews, run_blocking, runs};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -113,7 +113,7 @@ Call again while finished is false.",
         },
         |ctx, _args| async move { describe_cancel(&ctx) },
         |ctx, _args| async move {
-            runs::cancel(&ctx.state())?;
+            runs::cancel(ctx.app(), false)?;
             Ok(json!({ "cancelRequested": true }))
         },
     );
@@ -199,10 +199,10 @@ async fn start(ctx: &ToolContext, args: ToolArgs) -> Result<Value, String> {
         runs::RunRequest {
             profile: planned.profile,
             mode: planned.mode,
-            existing_output_override: None,
+            source: None,
             trigger: BuildTrigger::mcp(ctx.client()),
             persist_profile: false,
-            overrides: ScheduleBuildOverrides::default(),
+            overrides: planned.overrides,
         },
     )
     .await

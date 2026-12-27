@@ -5,6 +5,7 @@ pub(crate) mod previews;
 pub(crate) mod profiles;
 pub(crate) mod runs;
 pub(crate) mod settings;
+pub(crate) mod steam_releases;
 pub(crate) mod steam_sessions;
 
 pub(crate) use build_copies::BuildCopyService;
@@ -13,6 +14,7 @@ pub(crate) use history::HistoryService;
 pub(crate) use previews::SourceContext;
 pub(crate) use profiles::ProfileService;
 pub(crate) use settings::SettingsService;
+pub(crate) use steam_releases::SteamReleaseService;
 pub(crate) use steam_sessions::SteamSessionService;
 
 pub(crate) async fn run_blocking<T, F>(task: F) -> Result<T, String>

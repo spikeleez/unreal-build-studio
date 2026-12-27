@@ -1,6 +1,7 @@
 use crate::build_sequences::platform_label;
 use crate::models::{
-    BuildConfiguration, BuildHistoryEntry, BuildSource, PackageStorage, PackageUpload, PackagedBuild,
+    BuildConfiguration, BuildHistoryEntry, BuildProfile, BuildSource, PackageStorage, PackageUpload,
+    PackagedBuild,
 };
 use crate::output_mgr::extract_build_zip;
 use crate::path_keys::normalize_path_key;
@@ -214,6 +215,36 @@ pub fn resolve_package(
     }
 }
 
+/// What a run that does not build works with.
+#[derive(Debug, Clone)]
+pub enum UploadContent {
+    Package(Box<PackagedBuild>),
+    /// Every depot takes its files from a folder fixed in the project.
+    FixedFolders,
+}
+
+/// Finds what to upload for a profile that already carries the choices of the run.
+pub fn resolve_upload_content(
+    profile: &BuildProfile,
+    source: Option<&BuildSource>,
+    batch_id: Option<&str>,
+    history: &[BuildHistoryEntry],
+) -> Result<UploadContent, String> {
+    let query = PackageQuery {
+        profile_id: &profile.id,
+        platform: &profile.unreal_config.platform,
+        configuration: &profile.unreal_config.configuration,
+        batch_id,
+    };
+    match resolve_package(query, source, history, &|path| path.exists()) {
+        Ok(build) => Ok(UploadContent::Package(Box::new(build))),
+        Err(_) if source.is_none() && profile.steam_config.has_fixed_content() => {
+            Ok(UploadContent::FixedFolders)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 /// History entry that built the package, when this machine knows it.
 pub fn entry_id_of(build: &PackagedBuild) -> Option<&str> {
     match &build.source {
@@ -276,6 +307,9 @@ pub enum PrepareStep {
     Extracting,
 }
 
+/// Saves the archive of a package to the given path, reporting the percentage.
+pub type DownloadPackage<'a> = dyn FnMut(&Path, &mut dyn FnMut(u8)) -> Result<(), String> + 'a;
+
 pub fn package_staging_root() -> PathBuf {
     std::env::temp_dir().join("UnrealBuildStudio").join("SteamStaging")
 }
@@ -284,7 +318,7 @@ pub fn package_staging_root() -> PathBuf {
 pub fn prepare_package(
     build: &PackagedBuild,
     staging_dir: &Path,
-    download: &mut dyn FnMut(&Path, &mut dyn FnMut(u8)) -> Result<(), String>,
+    download: &mut DownloadPackage<'_>,
     on_progress: &mut dyn FnMut(PrepareStep, u8),
     is_cancelled: &dyn Fn() -> bool,
 ) -> Result<PreparedPackage, String> {

@@ -179,7 +179,7 @@ fn format_suggested_version(
     format_version(&next_cfg)
 }
 
-fn short_sha(commit: &str) -> String {
+pub fn short_sha(commit: &str) -> String {
     commit.trim().chars().take(7).collect()
 }
 

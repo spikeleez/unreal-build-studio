@@ -6,7 +6,7 @@ use crate::models::{
     RunReceipt, ScheduleBuildOverrides,
 };
 use crate::run_launcher::{launch_pipeline, LaunchError, PipelineLaunchRequest, RunOutcome};
-use crate::{storage, AppState};
+use crate::storage;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -561,7 +561,7 @@ mod tests {
         assert_eq!(batches[0].id, batches[1].id);
         assert_eq!(
             batches[0].configurations,
-            vec![BuildConfiguration::Development, BuildConfiguration::Shipping]
+            vec![BuildConfiguration::Shipping, BuildConfiguration::Development]
         );
 
         request.sequence_id = Some("deleted".to_string());

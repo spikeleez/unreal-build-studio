@@ -1582,12 +1582,16 @@ impl BuildHistoryEntry {
         self.status != BuildStatus::Success
             && !self.output_path.trim().is_empty()
             && !self.has_packaged_build()
-            && !self.stages_executed.iter().any(|stage| stage == STEAM_ONLY_RUN)
+            && !self
+                .stages_executed
+                .iter()
+                .any(|stage| stage == STEAM_ONLY_RUN || stage == STEAM_STAGE)
     }
 }
 
 pub const UNREAL_STAGE: &str = "Unreal Build";
-/// Recorded in place of the stages by Steam-only runs that failed.
+pub const STEAM_STAGE: &str = "Steam Upload";
+/// Recorded in place of the stages by Steam-only runs that failed before uploading.
 const STEAM_ONLY_RUN: &str = "SteamOnly";
 
 /// Where an uploaded build stands on its target branch.

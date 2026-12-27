@@ -107,11 +107,8 @@ async fn describe_enqueue(ctx: &ToolContext, args: ToolArgs) -> Result<ApprovalD
 async fn enqueue(ctx: &ToolContext, args: ToolArgs) -> Result<Value, String> {
     let planned = plan_from_args(ctx, &args).await?;
     let summary = planned.summary();
-    let request = EnqueueBuildRequest {
-        profile_id: planned.profile.id.clone(),
-        mode: planned.mode,
-        overrides: planned.overrides,
-    };
+    let request =
+        EnqueueBuildRequest::new(&planned.profile.id, planned.mode, planned.overrides);
     let trigger = BuildTrigger::mcp(ctx.client());
     let app = ctx.app().clone();
     run_blocking(move || queue_dispatcher::enqueue_builds(&app, &[request], &trigger, false))

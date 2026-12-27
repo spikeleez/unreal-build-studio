@@ -1,8 +1,8 @@
 use crate::models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, DiskVolumeInfo,
-    GlobalSettings,
+    GlobalSettings, PackagedBuild,
 };
-use crate::{log_summary, output_mgr, storage};
+use crate::{build_packages, log_summary, output_mgr, storage};
 use std::fs;
 use std::path::PathBuf;
 
@@ -18,6 +18,12 @@ impl HistoryService {
 
     pub(crate) fn list(&self) -> Result<Vec<BuildHistoryEntry>, String> {
         storage::load_history(&self.data_dir)
+    }
+
+    /// Builds of a project that can still be sent to Steam, newest first.
+    pub(crate) fn packages(&self, profile_id: &str) -> Result<Vec<PackagedBuild>, String> {
+        let history = self.list()?;
+        Ok(build_packages::list_packages(profile_id, &history, &|path| path.exists()))
     }
 
     pub(crate) fn delete_entry(&self, id: &str) -> Result<Vec<BuildHistoryEntry>, String> {
