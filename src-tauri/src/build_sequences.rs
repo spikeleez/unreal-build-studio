@@ -1,10 +1,8 @@
 use crate::models::{
-    BuildAction, BuildConfiguration, BuildHistoryEntry, BuildProfile, BuildSequence, BuildSource, BuildStep,
-    EnqueueBuildRequest, PipelineActionMode, ProjectRunConfig, ScheduleBuildOverrides,
+    BuildAction, BuildConfiguration, BuildHistoryEntry, BuildProfile, BuildSequence, BuildSource, BuildStatus,
+    BuildStep, EnqueueBuildRequest, PipelineActionMode, ProjectRunConfig, ScheduleBuildOverrides,
 };
 use crate::output_mgr::add_platform_to_names;
-use crate::plan::PipelinePlan;
-use crate::queue_dispatcher::apply_schedule_overrides;
 use uuid::Uuid;
 
 /// A step with everything the project decides already filled in.
@@ -94,7 +92,7 @@ impl ResolvedStep {
             profile_id: profile_id.to_string(),
             mode,
             overrides,
-            source: self.source,
+            source: self.source.filter(|_| !self.action.builds()),
             sequence_id: None,
         }
     }
@@ -146,30 +144,35 @@ pub fn requests_for_steps(
         .collect())
 }
 
-/// Request that runs a history entry again. A build it already packaged only goes to Steam.
-pub fn retry_request(
-    profile: &BuildProfile,
-    entry: &BuildHistoryEntry,
-    is_package_available: bool,
-) -> EnqueueBuildRequest {
+/// Request that runs a history entry again. A build that failed after Unreal finished is not compiled again:
+/// its package goes on from the stage that stopped it.
+pub fn retry_request(entry: &BuildHistoryEntry, is_package_available: bool) -> EnqueueBuildRequest {
     let mut request = entry
         .request
         .clone()
         .unwrap_or_else(|| request_before_records(entry));
-    let mut planned = profile.clone();
-    apply_schedule_overrides(&mut planned, &request.overrides);
-    let uploads = PipelinePlan::for_mode(&request.mode, &planned).run_steam;
-
-    if uploads && is_package_available && !entry.steam_uploaded {
-        request.mode = PipelineActionMode::SteamOnly;
-        request.source = Some(BuildSource::History { entry_id: entry.id.clone() });
+    let compiles = matches!(
+        request.mode,
+        PipelineActionMode::FullPipeline | PipelineActionMode::UnrealOnly
+    );
+    if compiles {
+        request.source = (is_package_available && entry.status != BuildStatus::Success)
+            .then(|| package_of(entry));
     } else if matches!(request.source, None | Some(BuildSource::Batch)) {
-        request.source = entry
-            .source_entry_id
-            .clone()
-            .map(|entry_id| BuildSource::History { entry_id });
+        request.source = entry.source_entry_id.is_some().then(|| package_of(entry));
     }
     request
+}
+
+/// The package a history entry made or, when it did not compile, the one it worked with.
+fn package_of(entry: &BuildHistoryEntry) -> BuildSource {
+    BuildSource::History {
+        entry_id: package_id_of(entry).to_string(),
+    }
+}
+
+pub fn package_id_of(entry: &BuildHistoryEntry) -> &str {
+    entry.source_entry_id.as_deref().unwrap_or(&entry.id)
 }
 
 /// Entries written before the request was recorded only tell what was built.
@@ -326,13 +329,22 @@ mod tests {
         .remove(0);
 
         let after_unreal = failed_entry(&profile, &[UNREAL_STAGE], Some(request.clone()));
-        let retry = retry_request(&profile, &after_unreal, true);
-        assert_eq!(retry.mode, PipelineActionMode::SteamOnly);
+        let retry = retry_request(&after_unreal, true);
+        assert_eq!(retry.mode, PipelineActionMode::FullPipeline);
         assert_eq!(retry.source, Some(BuildSource::History { entry_id: "run-1".to_string() }));
         assert_eq!(retry.overrides.steam_live_branch.as_deref(), Some("default"));
 
-        let deleted_since = retry_request(&profile, &after_unreal, false);
-        assert_eq!(deleted_since, request);
+        let mut failed_again = failed_entry(&profile, &["Google Drive"], Some(retry.clone()));
+        failed_again.id = "run-2".to_string();
+        failed_again.source_entry_id = Some("run-1".to_string());
+        assert_eq!(retry_request(&failed_again, true), retry);
+        assert_eq!(retry_request(&failed_again, false), request);
+
+        assert_eq!(retry_request(&after_unreal, false), request);
+
+        let mut finished = after_unreal;
+        finished.status = BuildStatus::Success;
+        assert_eq!(retry_request(&finished, true), request);
     }
 
     #[test]
@@ -341,7 +353,10 @@ mod tests {
         let request =
             plan(&profile, &[step(BuildAction::Build, BuildConfiguration::Development, "")]).remove(0);
         let entry = failed_entry(&profile, &[UNREAL_STAGE], Some(request.clone()));
-        assert_eq!(retry_request(&profile, &entry, true), request);
+        let retry = retry_request(&entry, true);
+        assert_eq!(retry.mode, PipelineActionMode::UnrealOnly);
+        assert_eq!(retry.overrides, request.overrides);
+        assert_eq!(retry.source, Some(BuildSource::History { entry_id: "run-1".to_string() }));
     }
 
     #[test]
@@ -356,7 +371,7 @@ mod tests {
         let mut entry = failed_entry(&profile, &["SteamOnly"], Some(request));
         entry.source_entry_id = Some("built-before".to_string());
         assert_eq!(
-            retry_request(&profile, &entry, false).source,
+            retry_request(&entry, false).source,
             Some(BuildSource::History { entry_id: "built-before".to_string() })
         );
     }
@@ -365,7 +380,7 @@ mod tests {
     fn entries_without_a_recorded_request_build_the_same_configuration() {
         let mut profile = steam_profile();
         profile.steam_config.enabled_in_pipeline = false;
-        let retry = retry_request(&profile, &failed_entry(&profile, &["Git Sync"], None), false);
+        let retry = retry_request(&failed_entry(&profile, &["Git Sync"], None), false);
         assert_eq!(retry.mode, PipelineActionMode::FullPipeline);
         assert_eq!(retry.overrides.configuration, Some(BuildConfiguration::Shipping));
         assert_eq!(retry.overrides.platform.as_deref(), Some("Win64"));

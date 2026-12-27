@@ -535,6 +535,17 @@ pub fn resolve_zip_path_for_output(
     resolve_zip_path_with_now(cfg, ctx, output_dir, group_dir, Local::now())
 }
 
+/// Folder that groups the builds of a version, for a build that is already in `output_dir`.
+pub fn existing_group_dir(root_dir: &Path, output_dir: &Path) -> Option<PathBuf> {
+    let group = output_dir.parent()?;
+    let root_key = normalize_path_key(&root_dir.to_string_lossy());
+    let group_key = normalize_path_key(&group.to_string_lossy());
+    let is_inside_root = group_key
+        .strip_prefix(&root_key)
+        .is_some_and(|rest| rest.starts_with('\\'));
+    (!root_key.is_empty() && is_inside_root).then(|| group.to_path_buf())
+}
+
 pub fn dir_size_bytes(dir: &Path) -> u64 {
     if !dir.exists() {
         return 0;
@@ -628,7 +639,7 @@ impl RetentionScope<'_> {
         entry.profile_id == self.profile_id
             && entry.configuration.eq_ignore_ascii_case(self.configuration)
             && entry.platform.eq_ignore_ascii_case(self.platform)
-            && entry.source_entry_id.is_none()
+            && !entry.used_finished_build()
             && !entry.has_partial_build()
     }
 }
@@ -987,7 +998,7 @@ pub fn collect_disk_volume_info(root_path: &str, history: &[BuildHistoryEntry]) 
 
     for entry in history {
         let out_trimmed = entry.output_path.trim();
-        if out_trimmed.is_empty() || entry.source_entry_id.is_some() {
+        if out_trimmed.is_empty() || entry.used_finished_build() {
             continue;
         }
         let norm = normalize_path_key(out_trimmed);
@@ -1128,7 +1139,9 @@ pub fn delete_artifacts_for_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{BuildStatus, BuildTrigger};
+    use crate::models::{
+        BuildSource, BuildStatus, BuildTrigger, EnqueueBuildRequest, PipelineActionMode, ScheduleBuildOverrides,
+    };
     use chrono::TimeZone;
     use uuid::Uuid;
 
@@ -1194,6 +1207,15 @@ mod tests {
             layout.zip_path,
             Path::new("C:\\Builds\\07-12-2026-PC-v1.0.11-dev\\MyGame.zip")
         );
+        assert_eq!(existing_group_dir(&layout.root_dir, &layout.output_dir), layout.group_dir);
+    }
+
+    #[test]
+    fn a_build_outside_a_version_folder_has_no_group() {
+        let root = Path::new("C:\\Builds");
+        assert_eq!(existing_group_dir(root, Path::new("C:\\Builds\\MyGame")), None);
+        assert_eq!(existing_group_dir(root, Path::new("C:\\BuildsOld\\v1\\MyGame")), None);
+        assert_eq!(existing_group_dir(Path::new(""), Path::new("C:\\Builds\\v1\\MyGame")), None);
     }
 
     #[test]
@@ -1561,7 +1583,19 @@ mod tests {
             request: None,
         };
 
+        let picked_dir = root.join("Picked by hand");
+        fs::create_dir_all(&picked_dir).unwrap();
+        let mut sent_folder = make_entry("h-sent", "Shipping", &picked_dir, &root.join("none.zip"));
+        let mut request = EnqueueBuildRequest::new(
+            "p1",
+            PipelineActionMode::SteamOnly,
+            ScheduleBuildOverrides::default(),
+        );
+        request.source = Some(BuildSource::Path { path: picked_dir.to_string_lossy().to_string() });
+        sent_folder.request = Some(request);
+
         let history = vec![
+            sent_folder,
             make_entry("h-dev", "Development", &root.join("MyGame_Development"), &dev_zip),
             make_entry("h-ship", "Shipping", &root.join("MyGame_Shipping_old"), &ship_old_zip),
         ];
@@ -1575,6 +1609,7 @@ mod tests {
 
         assert!(dev_zip.is_file(), "Sibling Development zip must stay untouched");
         assert!(!ship_old_zip.exists(), "Older Shipping zip should be replaced");
+        assert!(picked_dir.is_dir(), "A folder that was only sent to Steam is not a build to replace");
         let _ = fs::remove_dir_all(&root);
     }
 

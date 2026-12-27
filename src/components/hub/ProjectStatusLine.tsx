@@ -6,14 +6,15 @@ import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry } from "../../types/models";
 import { formatRelativePtBr } from "../../utils/format";
 import {
+  describeOutcome,
   describeResult,
+  findMissingDeliveries,
   findResultToShow,
   isWaitingToGoLive,
-  onlyUploadIsMissing,
   resultsOfSameClick,
 } from "../../utils/runResults";
 import { describeSteamResult } from "../../utils/steamBranch";
-import { BuildStatusIcon, buildStatusLabel } from "../BuildStatusIcon";
+import { BuildStatusIcon } from "../BuildStatusIcon";
 import { useSteamRelease } from "../run/useSteamRelease";
 import type { HubProject, ProjectSlotProps } from "./hubProject";
 
@@ -31,9 +32,10 @@ function useStatusActions(project: HubProject, entry: BuildHistoryEntry): Status
   const { openSurface, retryRun, showToast, steamSessions } = useWorkspace();
   const releaseActions = useSteamRelease(entry);
 
+  const missing = findMissingDeliveries(entry, project.profile);
   const retry: StatusAction = {
     id: "retry",
-    label: onlyUploadIsMissing(entry)
+    label: missing.length
       ? t("Enviar de novo", "Upload again")
       : t("Tentar de novo", "Try again"),
     run: () => void retryRun(project.profile, entry),
@@ -41,7 +43,7 @@ function useStatusActions(project: HubProject, entry: BuildHistoryEntry): Status
   if (entry.status === "failed") {
     const session = steamSessions.statusOf(project.profile.id);
     const needsSteamSignIn =
-      onlyUploadIsMissing(entry) && session !== null && session.state !== "connected";
+      missing.includes("steam") && session !== null && session.state !== "connected";
     const next: StatusAction = needsSteamSignIn
       ? {
           id: "connect",
@@ -88,7 +90,7 @@ const LastResult: React.FC<ProjectSlotProps & { last: BuildHistoryEntry }> = ({ 
   const outcome =
     results.length > 1 && failures > 0
       ? t(`${failures} de ${results.length} falhou`, `${failures} of ${results.length} failed`)
-      : entry.status !== "success" && buildStatusLabel(entry.status, t);
+      : describeOutcome(entry, project.profile, t);
   const builds = entry.status === "success" ? results : [entry];
   const details = [
     outcome,

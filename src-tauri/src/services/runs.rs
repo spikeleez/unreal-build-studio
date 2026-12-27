@@ -1,10 +1,13 @@
 use super::run_blocking;
 use crate::build_packages::{entry_id_of, list_packages, resolve_upload_content};
-use crate::build_sequences::{find_sequence, requests_for_steps, retry_request, ResolvedStep};
+use crate::build_sequences::{
+    find_sequence, package_id_of, requests_for_steps, retry_request, ResolvedStep,
+};
 use crate::models::{
     BuildProfile, BuildSource, BuildStep, BuildTrigger, EnqueueBuildRequest, GlobalSettings,
     PipelineActionMode, PreflightReport, RunReceipt, ScheduleBuildOverrides,
 };
+use crate::plan::uses_finished_build;
 use crate::runner::ActiveRunControl;
 use crate::{preflight, queue_dispatcher, run_launcher, storage, vault, AppState};
 use std::path::{Path, PathBuf};
@@ -120,8 +123,8 @@ pub(crate) async fn retry(
         let profile = storage::get_profile(&state.data_dir, &entry.profile_id)?;
         let is_package_available = list_packages(&profile.id, &history, &|path| path.exists())
             .iter()
-            .any(|build| entry_id_of(build) == Some(entry.id.as_str()));
-        let request = retry_request(&profile, entry, is_package_available);
+            .any(|build| entry_id_of(build) == Some(package_id_of(entry)));
+        let request = retry_request(entry, is_package_available);
         queue_dispatcher::start_or_enqueue(&app, &profile, vec![request], "", &trigger)
     })
     .await
@@ -159,8 +162,8 @@ fn check_profile(
     source: Option<&BuildSource>,
 ) -> PreflightReport {
     let secrets = vault::get_profile_secrets(data_dir, &profile.id).unwrap_or_default();
-    let is_upload = *mode == PipelineActionMode::SteamOnly && source != Some(&BuildSource::Batch);
-    let upload_content = is_upload.then(|| {
+    let has_package = uses_finished_build(mode, source) && source != Some(&BuildSource::Batch);
+    let upload_content = has_package.then(|| {
         let history = storage::load_history(data_dir).unwrap_or_default();
         resolve_upload_content(profile, source, None, &history)
     });

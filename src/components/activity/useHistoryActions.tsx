@@ -14,7 +14,7 @@ import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry } from "../../types/models";
-import { isWaitingToGoLive, onlyUploadIsMissing } from "../../utils/runResults";
+import { findMissingDeliveries, isWaitingToGoLive } from "../../utils/runResults";
 import { useSteamRelease } from "../run/useSteamRelease";
 
 export interface HistoryAction {
@@ -58,7 +58,9 @@ export function useHistoryActions(entry: BuildHistoryEntry): HistoryAction[] {
     attempt(async () => setHistory(await load()));
 
   const retryLabel = (): string => {
-    if (onlyUploadIsMissing(entry)) return t("Enviar de novo", "Upload again");
+    if (project && findMissingDeliveries(entry, project).length > 0) {
+      return t("Enviar de novo", "Upload again");
+    }
     return succeeded ? t("Gerar de novo", "Build again") : t("Tentar de novo", "Try again");
   };
 

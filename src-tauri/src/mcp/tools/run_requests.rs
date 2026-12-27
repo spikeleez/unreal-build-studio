@@ -69,7 +69,7 @@ pub(super) fn run_schema() -> Value {
             },
             "source": {
                 "type": "object",
-                "description": "Build that steam_only sends, taken from outputs_list_packages. Default: the newest one of the profile's platform and configuration. A folder or .zip works as {\"kind\":\"path\",\"path\":\"...\"}."
+                "description": "Build that steam_only sends, taken from outputs_list_packages. Default: the newest one of the profile's platform and configuration. With a build mode, that build is delivered (zip, cloud, Steam) without compiling again. A folder or .zip works as {\"kind\":\"path\",\"path\":\"...\"}."
             },
             "overrides": overrides_schema()
         }),
@@ -103,7 +103,7 @@ impl PlannedRun {
     fn new(profile: &BuildProfile, request: &EnqueueBuildRequest, targets: &[StorageTarget]) -> Self {
         let mut profile = profile.clone();
         apply_schedule_overrides(&mut profile, &request.overrides);
-        let plan = PipelinePlan::for_mode(&request.mode, &profile);
+        let plan = PipelinePlan::for_run(&request.mode, &profile, request.source.as_ref());
         let copy_targets = if plan.run_copy {
             selected_targets(
                 targets,

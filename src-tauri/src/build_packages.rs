@@ -1,7 +1,7 @@
 use crate::build_sequences::platform_label;
 use crate::models::{
-    BuildConfiguration, BuildHistoryEntry, BuildProfile, BuildSource, PackageStorage, PackageUpload,
-    PackagedBuild, RemoteBuildArchive,
+    BuildConfiguration, BuildHistoryEntry, BuildProfile, BuildSource, CloudUploadRecord, PackageStorage,
+    PackageUpload, PackagedBuild, RemoteBuildArchive, StoredBuildCopy, VersionChoice,
 };
 use crate::output_mgr::extract_build_zip;
 use crate::path_keys::normalize_path_key;
@@ -29,18 +29,76 @@ impl PackageQuery<'_> {
     }
 }
 
+/// Where a package was already taken.
+#[derive(Debug, Clone, Default)]
+pub struct PackageDeliveries {
+    pub zip_path: Option<String>,
+    pub copies: Vec<StoredBuildCopy>,
+    pub cloud_uploads: Vec<CloudUploadRecord>,
+}
+
+/// What the run that built the package and the ones that used it later did with it.
+pub fn deliveries_of(
+    entry_id: &str,
+    history: &[BuildHistoryEntry],
+    exists: &dyn Fn(&Path) -> bool,
+) -> PackageDeliveries {
+    let runs = || {
+        history
+            .iter()
+            .filter(|entry| entry.id == entry_id || entry.source_entry_id.as_deref() == Some(entry_id))
+    };
+    let mut known_files = HashSet::new();
+    PackageDeliveries {
+        zip_path: runs()
+            .filter_map(|entry| entry.zip_path.clone())
+            .find(|zip| exists(Path::new(zip))),
+        copies: runs()
+            .flat_map(|entry| entry.copies.clone())
+            .filter(|copy| known_files.insert(normalize_path_key(&copy.path)))
+            .collect(),
+        cloud_uploads: runs()
+            .flat_map(|entry| entry.cloud_uploads.clone())
+            .filter(|upload| known_files.insert(upload.file_id.clone()))
+            .collect(),
+    }
+}
+
+/// Whether the build was asked for with a version that already had one, whose files it replaces.
+pub fn replaces_older_build(entry: &BuildHistoryEntry, history: &[BuildHistoryEntry]) -> bool {
+    let choice = entry
+        .request
+        .as_ref()
+        .and_then(|request| request.overrides.version.as_ref());
+    !matches!(choice, None | Some(VersionChoice::Next))
+        && history.iter().any(|other| {
+            other.id != entry.id
+                && other.has_packaged_build()
+                && other.profile_id == entry.profile_id
+                && other.version == entry.version
+                && other.configuration == entry.configuration
+                && other.platform == entry.platform
+        })
+}
+
 /// Finds where the files of a package are, skipping places a newer build already took over.
-/// `later_zips` are archives made from the package after it was built.
+/// `reuses` are the runs that worked with the package after it was built.
 fn locate_package<'a>(
     entry: &'a BuildHistoryEntry,
-    later_zips: impl Iterator<Item = &'a str>,
+    reuses: &[&'a BuildHistoryEntry],
     taken: &mut HashSet<String>,
     exists: &dyn Fn(&Path) -> bool,
 ) -> Option<(PackageStorage, String)> {
+    let later_zips = reuses.iter().filter_map(|reuse| reuse.zip_path.as_deref());
     let local = std::iter::once((PackageStorage::Folder, entry.output_path.as_str()))
         .chain(entry.zip_path.iter().map(|zip| (PackageStorage::Zip, zip.as_str())))
         .chain(later_zips.map(|zip| (PackageStorage::Zip, zip)))
-        .chain(entry.copies.iter().map(|copy| (storage_of(&copy.path), copy.path.as_str())));
+        .chain(
+            std::iter::once(&entry)
+                .chain(reuses)
+                .flat_map(|run| &run.copies)
+                .map(|copy| (storage_of(&copy.path), copy.path.as_str())),
+        );
 
     let mut found = None;
     for (storage, path) in local {
@@ -54,9 +112,9 @@ fn locate_package<'a>(
         }
     }
     found.or_else(|| {
-        entry
-            .cloud_uploads
-            .first()
+        std::iter::once(&entry)
+            .chain(reuses)
+            .find_map(|run| run.cloud_uploads.first())
             .map(|upload| (PackageStorage::Drive, upload.file_name.clone()))
     })
 }
@@ -128,12 +186,16 @@ pub fn list_packages(
             }
             continue;
         }
-        let reuses = || own.iter().filter(|other| other.source_entry_id.as_ref() == Some(&entry.id));
-        let later_zips = reuses().filter_map(|other| other.zip_path.as_deref());
-        let Some((storage, location)) = locate_package(entry, later_zips, &mut taken, exists) else {
+        let reuses: Vec<&BuildHistoryEntry> = own
+            .iter()
+            .copied()
+            .filter(|other| other.source_entry_id.as_ref() == Some(&entry.id))
+            .collect();
+        let Some((storage, location)) = locate_package(entry, &reuses, &mut taken, exists) else {
             continue;
         };
-        let uploads = reuses()
+        let uploads = reuses
+            .iter()
             .chain(std::iter::once(entry))
             .filter_map(|other| upload_of(other))
             .collect();
@@ -259,7 +321,7 @@ pub fn resolve_package(
     }
 }
 
-/// What a run that does not build works with.
+/// What a run that does not compile works with.
 #[derive(Debug, Clone)]
 pub enum UploadContent {
     Package(Box<PackagedBuild>),
@@ -406,7 +468,7 @@ mod tests {
     use super::*;
     use crate::models::{
         BuildBatchInfo, BuildStatus, BuildTrigger, CloudProviderKind, CloudUploadRecord,
-        SteamLiveStatus, UNREAL_STAGE,
+        EnqueueBuildRequest, PipelineActionMode, ScheduleBuildOverrides, SteamLiveStatus, UNREAL_STAGE,
     };
     use crate::output_mgr::compress_folder_to_zip;
 
@@ -542,6 +604,64 @@ mod tests {
         failed.status = BuildStatus::Failed;
         let packages = list_packages("game", &[failed], &|_| true);
         assert_eq!(ids(&packages), vec!["2"]);
+    }
+
+    #[test]
+    fn deliveries_count_the_runs_that_used_the_package_later() {
+        let mut built = entry("1", "Shipping", "D:\\Builds\\1");
+        built.status = BuildStatus::Failed;
+        built.zip_path = Some("D:\\Builds\\1.zip".to_string());
+        let mut resent = entry("2", "Shipping", "D:\\Builds\\1");
+        resent.stages_executed = vec!["Google Drive".to_string()];
+        resent.source_entry_id = Some("1".to_string());
+        resent.cloud_uploads = vec![drive_upload("drive-1")];
+        let mut resent_again = resent.clone();
+        resent_again.id = "3".to_string();
+        let history = [resent_again, resent, built];
+
+        let done = deliveries_of("1", &history, &|_| true);
+        assert_eq!(done.zip_path.as_deref(), Some("D:\\Builds\\1.zip"));
+        assert_eq!(done.cloud_uploads.len(), 1);
+        assert!(done.copies.is_empty());
+        assert!(deliveries_of("1", &history, &|_| false).zip_path.is_none());
+
+        let packages = list_packages("game", &history, &|_| false);
+        assert_eq!(ids(&packages), vec!["1"]);
+        assert_eq!(packages[0].storage, PackageStorage::Drive);
+    }
+
+    #[test]
+    fn a_failed_delivery_never_marks_the_build_as_unfinished() {
+        let built = entry("1", "Shipping", "D:\\Builds\\1");
+        let mut delivery = entry("2", "Shipping", "D:\\Builds\\1");
+        delivery.status = BuildStatus::Failed;
+        delivery.stages_executed = vec!["UnrealOnly".to_string()];
+        delivery.source_entry_id = Some("1".to_string());
+        assert!(!delivery.has_partial_build());
+        assert_eq!(ids(&list_packages("game", &[delivery, built], &|_| true)), vec!["1"]);
+    }
+
+    #[test]
+    fn only_a_version_asked_for_again_replaces_the_older_build() {
+        let mut older = entry("1", "Shipping", "D:\\Builds\\1");
+        older.version = "0.1.0".to_string();
+        let mut built = entry("2", "Shipping", "D:\\Builds\\2");
+        built.version = "0.1.0".to_string();
+        let asking_for = |choice: VersionChoice| {
+            let mut asked = built.clone();
+            let mut request = EnqueueBuildRequest::new(
+                "game",
+                PipelineActionMode::FullPipeline,
+                ScheduleBuildOverrides::default(),
+            );
+            request.overrides.version = Some(choice);
+            asked.request = Some(request);
+            asked
+        };
+        let history = [built.clone(), older];
+        assert!(replaces_older_build(&asking_for(VersionChoice::Repeat), &history));
+        assert!(!replaces_older_build(&asking_for(VersionChoice::Next), &history));
+        assert!(!replaces_older_build(&asking_for(VersionChoice::Repeat), &history[..1]));
     }
 
     #[test]

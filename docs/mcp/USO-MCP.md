@@ -47,6 +47,8 @@ Detalhes:
 - **Várias builds de uma vez**
   - `pipeline_start` e `queue_enqueue` aceitam `sequenceId`, a sequência salva no botão do projeto, e rodam todas as builds dela.
   - Para só enviar à Steam, `outputs_list_packages` lista as builds prontas e `source` diz qual delas vai.
+  - `source` em um modo que compila entrega essa build (.zip, Drive e Steam) sem compilar de novo. É assim que
+    uma build que falhou no envio continua de onde parou.
   - `pipeline_cancel` para a sequência inteira. Com `onlyCurrent`, para só a build atual e segue para a próxima.
 - **Config Variants**
   - As ferramentas escrevem só dentro de `Build/Variants` do projeto.

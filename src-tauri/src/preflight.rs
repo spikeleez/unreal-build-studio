@@ -74,6 +74,9 @@ impl ReportBuilder {
 pub fn run_preflight(input: &PreflightInput) -> PreflightReport {
     let mut report = ReportBuilder::default();
     let mut plan = PipelinePlan::for_mode(input.mode, input.profile);
+    if input.upload_content.is_some() {
+        plan = plan.without_build();
+    }
 
     match input.mode {
         PipelineActionMode::SteamLoginTest => {

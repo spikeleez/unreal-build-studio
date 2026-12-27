@@ -1,10 +1,12 @@
 import React, { useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Pin } from "lucide-react";
+import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry } from "../../types/models";
 import { formatDurationSecs } from "../../utils/format";
-import { BuildStatusIcon, buildStatusLabel } from "../BuildStatusIcon";
+import { describeOutcome } from "../../utils/runResults";
+import { BuildStatusIcon } from "../BuildStatusIcon";
 import { useMotionTokens } from "../motion/MotionPreference";
 import { HistoryEntryDetails } from "./HistoryEntryDetails";
 
@@ -23,6 +25,7 @@ export const HistoryEntryRow: React.FC<HistoryEntryRowProps> = ({
   onToggle,
 }) => {
   const { t, dateLocale } = useI18n();
+  const { profiles } = useWorkspace();
   const motionTokens = useMotionTokens();
   const rowRef = useRef<HTMLLIElement>(null);
 
@@ -31,13 +34,14 @@ export const HistoryEntryRow: React.FC<HistoryEntryRowProps> = ({
   }, [focused]);
 
   const time = new Date(entry.startedAt);
+  const project = profiles.find((item) => item.id === entry.profileId) ?? null;
   const details = [
-    entry.status !== "success" && buildStatusLabel(entry.status, t),
+    describeOutcome(entry, project, t),
     entry.version && `v${entry.version}`,
     entry.configuration,
     entry.gitBranch,
     entry.batch && entry.batch.total > 1 && t(`${entry.batch.index} de ${entry.batch.total}`, `${entry.batch.index} of ${entry.batch.total}`),
-    formatDurationSecs(entry.durationSecs),
+    formatDurationSecs(entry.durationSecs).replace(" ", "\u00a0"),
   ].filter(Boolean);
 
   return (
