@@ -6,6 +6,7 @@ use crate::git_ops::{
 };
 use crate::models::{BuildProfile, GlobalSettings};
 use crate::output_mgr::{dir_size_bytes, get_volume_space};
+use crate::storage::default_worktree_root;
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -32,12 +33,16 @@ impl BuildCopyLocation {
             .file_stem()
             .and_then(|stem| stem.to_str())
             .unwrap_or("Project");
-        Self::resolve(
-            &profile.git_config.worktree_path,
-            &settings.default_worktree_root,
-            project_name,
-            &profile.id,
-        )
+        let resolve = |root: &str| Self::resolve(&profile.git_config.worktree_path, root, project_name, &profile.id);
+
+        let location = resolve(&settings.default_worktree_root);
+        if location.path.exists() {
+            return location;
+        }
+        match root_on_project_drive(&settings.default_worktree_root, &default_worktree_root(), &profile.uproject_path) {
+            Some(root) => resolve(&root),
+            None => location,
+        }
     }
 
     pub fn resolve(custom_path: &str, root: &str, project_name: &str, profile_id: &str) -> Self {
@@ -61,6 +66,24 @@ impl BuildCopyLocation {
     pub fn is_managed(&self) -> bool {
         self.is_managed
     }
+}
+
+/// The untouched default root is on the system drive, often too small for a second copy of a game
+/// kept somewhere else.
+pub(super) fn root_on_project_drive(root: &str, default_root: &str, uproject_path: &str) -> Option<String> {
+    let root = root.trim();
+    let project_drive = drive_letter(uproject_path)?;
+    if root != default_root || drive_letter(root) == Some(project_drive) {
+        return None;
+    }
+    let folder = root.rsplit(['\\', '/']).next()?;
+    Some(format!("{project_drive}:\\{folder}"))
+}
+
+fn drive_letter(path: &str) -> Option<char> {
+    let mut chars = path.trim().chars();
+    let letter = chars.next().filter(char::is_ascii_alphabetic)?;
+    (chars.next() == Some(':')).then_some(letter.to_ascii_uppercase())
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -33,6 +33,11 @@ impl TestObserver {
     }
 }
 
+/// Git for Windows checks text files out with CRLF.
+fn read_text(path: impl AsRef<Path>) -> String {
+    fs::read_to_string(path).unwrap().replace("\r\n", "\n")
+}
+
 fn config_for(branch: &str, auto_pull: bool) -> GitProfileConfig {
     GitProfileConfig {
         enabled_in_pipeline: true,
@@ -149,10 +154,10 @@ fn another_branch_builds_apart_and_leaves_pending_work_alone() {
     assert_eq!(ws.commit_hash, newest);
     assert_eq!(ws.branch_label, "Test");
     assert_eq!(ws.active_project_dir, scenario.location().path);
-    assert_eq!(fs::read_to_string(ws.active_project_dir.join("test.txt")).unwrap(), "v9\n");
+    assert_eq!(read_text(ws.active_project_dir.join("test.txt")), "v9\n");
     assert!(!ws.active_project_dir.join("untracked.txt").exists());
     assert_eq!(scenario.working_copy_state(), before);
-    assert_eq!(fs::read_to_string(scenario.mine.join("file.txt")).unwrap(), "work in progress\n");
+    assert_eq!(read_text(scenario.mine.join("file.txt")), "work in progress\n");
 }
 
 #[test]
@@ -174,8 +179,8 @@ fn build_copy_is_reused_and_keeps_ignored_folders() {
 
     assert_eq!(second.active_project_dir, copy);
     assert_eq!(second.commit_hash, newest);
-    assert_eq!(fs::read_to_string(copy.join("test.txt")).unwrap(), "v10\n");
-    assert_eq!(fs::read_to_string(copy.join("Intermediate/cache.bin")).unwrap(), "warm");
+    assert_eq!(read_text(copy.join("test.txt")), "v10\n");
+    assert_eq!(read_text(copy.join("Intermediate/cache.bin")), "warm");
     assert!(!copy.join("leftover.txt").exists());
 }
 
@@ -190,8 +195,8 @@ fn open_branch_builds_in_place_with_pending_work() {
 
     assert_eq!(ws.active_uproject_path, scenario.mine.join(PROJECT));
     assert_eq!(ws.commit_hash, newest);
-    assert_eq!(fs::read_to_string(scenario.mine.join("file.txt")).unwrap(), "work in progress\n");
-    assert_eq!(fs::read_to_string(scenario.mine.join("dev.txt")).unwrap(), "dev9\n");
+    assert_eq!(read_text(scenario.mine.join("file.txt")), "work in progress\n");
+    assert_eq!(read_text(scenario.mine.join("dev.txt")), "dev9\n");
     assert!(observer.said("1 arquivo(s) ainda não commitado(s)"));
     assert!(!scenario.location().path.exists());
 }
@@ -207,7 +212,7 @@ fn update_that_would_overwrite_pending_work_stops_before_touching_it() {
 
     assert!(err.contains("dev.txt"), "{err}");
     assert_eq!(scenario.working_copy_state(), before);
-    assert_eq!(fs::read_to_string(scenario.mine.join("dev.txt")).unwrap(), "my unsaved idea\n");
+    assert_eq!(read_text(scenario.mine.join("dev.txt")), "my unsaved idea\n");
 }
 
 #[test]
@@ -313,7 +318,7 @@ fn a_specific_commit_builds_apart_unless_it_is_open_and_clean() {
     fs::write(scenario.mine.join("file.txt"), "dirty\n").unwrap();
     let ws = scenario.sync(&config, None, &mut TestObserver::default()).unwrap();
     assert_eq!(ws.active_project_dir, scenario.location().path);
-    assert_eq!(fs::read_to_string(ws.active_project_dir.join("file.txt")).unwrap(), "base\n");
+    assert_eq!(read_text(ws.active_project_dir.join("file.txt")), "base\n");
 }
 
 #[test]
@@ -346,7 +351,7 @@ fn cancelling_during_the_checkout_stops_git_and_the_next_run_finishes_it() {
 
     git_ok(&scenario.mine, &["config", "filter.slow.smudge", "cat"]);
     let workspace = scenario.sync(&config_for("Test", true), None, &mut TestObserver::default()).unwrap();
-    assert_eq!(fs::read_to_string(workspace.active_project_dir.join("level.slow")).unwrap(), "level\n");
+    assert_eq!(read_text(workspace.active_project_dir.join("level.slow")), "level\n");
     assert!(git_ok(&workspace.active_project_dir, &["status", "--porcelain"]).is_empty());
 }
 
@@ -365,12 +370,12 @@ fn build_copy_has_the_lfs_content_of_its_branch() {
 
     let workspace = scenario.sync(&config, None, &mut TestObserver::default()).unwrap();
     let asset = workspace.active_project_dir.join("Hero.uasset");
-    assert_eq!(fs::read_to_string(&asset).unwrap(), "asset v1");
+    assert_eq!(read_text(&asset), "asset v1");
     assert!(git_ok(&scenario.teammate, &["show", "Test:Hero.uasset"]).starts_with("version https://git-lfs"));
 
     scenario.push_from_teammate("Test", "Hero.uasset", "asset v2");
     scenario.sync(&config, None, &mut TestObserver::default()).unwrap();
-    assert_eq!(fs::read_to_string(&asset).unwrap(), "asset v2");
+    assert_eq!(read_text(&asset), "asset v2");
 }
 
 #[test]
@@ -452,6 +457,17 @@ fn copy_folder_has_a_short_name_unless_an_older_one_exists() {
 }
 
 #[test]
+fn untouched_default_root_moves_to_the_drive_of_the_project() {
+    let default_root = r"C:\Users\dev\UnrealSteamWorktrees";
+    let on_drive = |root: &str, project: &str| build_copy::root_on_project_drive(root, default_root, project);
+
+    assert_eq!(on_drive(default_root, r"g:\Games\Egg\Egg.uproject").as_deref(), Some(r"G:\UnrealSteamWorktrees"));
+    assert_eq!(on_drive(default_root, r"C:\Games\Egg\Egg.uproject"), None);
+    assert_eq!(on_drive(default_root, r"\\server\Games\Egg.uproject"), None);
+    assert_eq!(on_drive(r"D:\Worktrees", r"G:\Games\Egg\Egg.uproject"), None);
+}
+
+#[test]
 fn build_copy_gets_the_submodules_of_its_branch() {
     let (sandbox, _super_a, super_b, _sub_remote, sub_v1, sub_v2) = setup_superproject_with_submodule("copy_submodules");
     allow_submodules_from_disk();
@@ -481,7 +497,7 @@ fn build_copy_gets_the_submodules_of_its_branch() {
     assert_eq!(git_ok(&copy_submodule, &["rev-parse", "HEAD"]), sub_v2, "{:?}", observer.lines);
     assert_eq!(git_ok(&super_b.join("Plugins/MyPlugin"), &["rev-parse", "HEAD"]), sub_v1);
     assert_eq!(
-        fs::read_to_string(super_b.join("Plugins/MyPlugin/plugin.txt")).unwrap(),
+        read_text(super_b.join("Plugins/MyPlugin/plugin.txt")),
         "work in progress\n"
     );
     remove_build_copy(&super_b, &location).unwrap();
