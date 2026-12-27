@@ -379,6 +379,16 @@ async fn list_steam_sessions(
 }
 
 #[tauri::command]
+async fn reuse_steam_account(
+    state: State<'_, AppState>,
+    profile_id: String,
+    source_profile_id: String,
+) -> Result<(), String> {
+    let sessions = state.steam_sessions();
+    run_blocking(move || sessions.reuse_account(&profile_id, &source_profile_id)).await
+}
+
+#[tauri::command]
 async fn list_profiles(state: State<'_, AppState>) -> Result<Vec<BuildProfile>, String> {
     let profiles = state.profiles();
     run_blocking(move || profiles.list_or_seed()).await
@@ -1278,6 +1288,7 @@ pub fn run() {
             reset_project_to_repo_config,
             inspect_steam_sdk,
             list_steam_sessions,
+            reuse_steam_account,
             list_profiles,
             create_profile,
             save_profile,
