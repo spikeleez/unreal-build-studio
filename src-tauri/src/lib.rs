@@ -1212,6 +1212,11 @@ async fn run_build_sequence(
 }
 
 #[tauri::command]
+async fn retry_build(app: AppHandle, entry_id: String) -> Result<models::RunReceipt, String> {
+    services::runs::retry(app, entry_id, models::BuildTrigger::manual()).await
+}
+
+#[tauri::command]
 fn cancel_pipeline(app: AppHandle, only_current: Option<bool>) -> Result<(), String> {
     services::runs::cancel(&app, only_current.unwrap_or(false))
 }
@@ -1233,6 +1238,15 @@ async fn list_packaged_builds(
 ) -> Result<Vec<models::PackagedBuild>, String> {
     let history = state.history();
     run_blocking(move || history.packages(&profile_id)).await
+}
+
+#[tauri::command]
+async fn list_cloud_packages(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<Vec<models::PackagedBuild>, String> {
+    let history = state.history();
+    run_blocking(move || history.cloud_packages(&profile_id)).await
 }
 
 #[tauri::command]
@@ -1451,7 +1465,9 @@ pub fn run() {
             start_pipeline,
             run_build_steps,
             run_build_sequence,
+            retry_build,
             list_packaged_builds,
+            list_cloud_packages,
             set_steam_publisher_key,
             release_build_to_default,
             cancel_pipeline,
@@ -2005,6 +2021,7 @@ mod tests {
             steam_target_branch: None,
             steam_live: None,
             source_entry_id: None,
+            request: None,
         }
     }
 

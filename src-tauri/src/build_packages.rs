@@ -1,7 +1,7 @@
 use crate::build_sequences::platform_label;
 use crate::models::{
     BuildConfiguration, BuildHistoryEntry, BuildProfile, BuildSource, PackageStorage, PackageUpload,
-    PackagedBuild,
+    PackagedBuild, RemoteBuildArchive,
 };
 use crate::output_mgr::extract_build_zip;
 use crate::path_keys::normalize_path_key;
@@ -140,6 +140,50 @@ pub fn list_packages(
         packages.push(package_from_entry(entry, storage, location, uploads));
     }
     packages
+}
+
+/// Builds in the cloud that this machine did not send there, such as the ones of a teammate.
+pub fn packages_from_archives(
+    archives: Vec<RemoteBuildArchive>,
+    history: &[BuildHistoryEntry],
+) -> Vec<PackagedBuild> {
+    let sent_from_here: HashSet<&str> = history
+        .iter()
+        .flat_map(|entry| &entry.cloud_uploads)
+        .map(|upload| upload.file_id.as_str())
+        .collect();
+    archives
+        .into_iter()
+        .filter(|archive| !sent_from_here.contains(archive.file_id.as_str()))
+        .map(|archive| {
+            let version = archive.version_label.unwrap_or_default();
+            let build_number = archive.version.map(|version| version.build).unwrap_or_default();
+            PackagedBuild {
+                source: BuildSource::Drive {
+                    file_id: archive.file_id,
+                    file_name: archive.file_name.clone(),
+                    version: version.clone(),
+                    build_number,
+                },
+                storage: PackageStorage::Drive,
+                location: archive.file_name,
+                version,
+                build_number,
+                configuration: archive
+                    .configuration
+                    .map(|configuration| configuration.as_str().to_string())
+                    .unwrap_or_default(),
+                platform: archive.platform.unwrap_or_default(),
+                git_branch: String::new(),
+                git_commit: String::new(),
+                git_commit_subject: String::new(),
+                config_variant: None,
+                finished_at: archive.modified_at,
+                size_bytes: archive.size_bytes,
+                uploads: Vec::new(),
+            }
+        })
+        .collect()
 }
 
 /// Finds the package a Steam-only run uploads.
@@ -406,6 +450,7 @@ mod tests {
             steam_target_branch: None,
             steam_live: None,
             source_entry_id: None,
+            request: None,
         }
     }
 
@@ -420,6 +465,29 @@ mod tests {
             web_view_link: String::new(),
             size_bytes: 70,
         }
+    }
+
+    #[test]
+    fn cloud_packages_leave_out_what_this_machine_sent() {
+        let mut mine = entry("1", "Shipping", "D:\\Builds\\1");
+        mine.cloud_uploads = vec![drive_upload("mine")];
+        let archive = |file_id: &str| RemoteBuildArchive {
+            file_id: file_id.to_string(),
+            file_name: format!("{file_id}.zip"),
+            folder_name: String::new(),
+            size_bytes: 10,
+            modified_at: "2026-12-26T10:00:00Z".to_string(),
+            web_view_link: String::new(),
+            version_label: Some("0.1.0.22.dev".to_string()),
+            version: None,
+            configuration: Some(BuildConfiguration::Development),
+            platform: None,
+        };
+        let packages = packages_from_archives(vec![archive("mine"), archive("theirs")], &[mine]);
+        assert_eq!(packages.len(), 1);
+        assert_eq!(packages[0].location, "theirs.zip");
+        assert_eq!(packages[0].version, "0.1.0.22.dev");
+        assert_eq!(packages[0].configuration, "Development");
     }
 
     fn query<'a>(configuration: &'a BuildConfiguration, batch_id: Option<&'a str>) -> PackageQuery<'a> {

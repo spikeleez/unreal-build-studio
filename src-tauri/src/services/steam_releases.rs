@@ -32,6 +32,9 @@ impl SteamReleaseService {
         let (Some(app_id), Some(build_id)) = (&entry.steam_app_id, &entry.steam_build_id) else {
             return Err("Esta build ainda não foi enviada para a Steam.".to_string());
         };
+        if steam_live::is_on_default(&self.data_dir, app_id, build_id) {
+            return self.record(&entry.id, SteamLiveStatus::Live);
+        }
         let profile = storage::get_profile(&self.data_dir, &entry.profile_id)?;
         let settings = storage::load_settings(&self.data_dir)?;
         let sdk = discovery::inspect_steam_sdk(
@@ -45,9 +48,12 @@ impl SteamReleaseService {
         };
         let status = steam_live::release_with_saved_key(&self.data_dir, &sdk, &secrets, release)?
             .ok_or_else(|| "Salve a chave de publicação da Steam antes de publicar na default.".to_string())?;
+        self.record(&entry.id, status)
+    }
 
+    fn record(&self, entry_id: &str, status: SteamLiveStatus) -> Result<Vec<BuildHistoryEntry>, String> {
         storage::modify_history(&self.data_dir, |history| {
-            if let Some(saved) = history.iter_mut().find(|saved| saved.id == entry.id) {
+            if let Some(saved) = history.iter_mut().find(|saved| saved.id == entry_id) {
                 saved.steam_live = Some(status);
                 if status == SteamLiveStatus::Live {
                     saved.steam_branch = saved.steam_target_branch.clone();
