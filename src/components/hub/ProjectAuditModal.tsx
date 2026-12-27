@@ -4,6 +4,7 @@ import { api } from "../../api/tauri";
 import { ForgeButton, ForgeModal, ForgeSelect } from "../ForgeUI";
 import { useI18n } from "../../i18n";
 import type { BuildProfile, EngineInstallation } from "../../types/models";
+import { isConfiguredProject } from "../../utils/configuredProjects";
 import { getEngineFolderLabel } from "../../utils/format";
 import {
   auditHubProjects,
@@ -39,7 +40,7 @@ async function readAssociations(
 ): Promise<Map<string, string | null>> {
   const entries = await Promise.all(
     profiles
-      .filter((p) => p.uprojectPath.trim())
+      .filter(isConfiguredProject)
       .map(async (p) => {
         try {
           const info = await api.inspectHubProjectQuick(p.uprojectPath);
