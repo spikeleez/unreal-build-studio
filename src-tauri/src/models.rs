@@ -1,3 +1,4 @@
+use crate::versioning::VersionNumber;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -702,6 +703,43 @@ pub struct VersionLedger {
     pub next_suggested_version: String,
 }
 
+/// What a build does with the version sequence. Absent means `Next`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum VersionChoice {
+    #[default]
+    Next,
+    /// The last version again: another configuration of it, or a new build under the same number.
+    Repeat,
+    Exact { version: String },
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum KnownBuildSource {
+    History,
+    Cloud,
+    /// The last build recorded in a profile that came from another machine.
+    Ledger,
+}
+
+/// A build that already took a version, here or on a teammate's machine.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct KnownBuild {
+    pub number: VersionNumber,
+    pub version: String,
+    /// `None` when the source does not tell, unlike an empty stage.
+    pub stage: Option<String>,
+    pub configuration: Option<String>,
+    pub platform: Option<String>,
+    pub source: KnownBuildSource,
+    pub in_progress: bool,
+    pub author: String,
+    pub built_at: String,
+    pub run_id: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VersionConfig {
@@ -967,6 +1005,22 @@ pub struct CloudUploadRecord {
     pub file_name: String,
     pub web_view_link: String,
     pub size_bytes: u64,
+}
+
+/// A build of the project found in the cloud. What its names do not tell is `None`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RemoteBuildArchive {
+    pub file_id: String,
+    pub file_name: String,
+    pub folder_name: String,
+    pub size_bytes: u64,
+    pub modified_at: String,
+    pub web_view_link: String,
+    pub version_label: Option<String>,
+    pub version: Option<VersionNumber>,
+    pub configuration: Option<BuildConfiguration>,
+    pub platform: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
@@ -1824,6 +1878,8 @@ pub struct ScheduleBuildOverrides {
     pub git_pull: Option<bool>,
     #[serde(default)]
     pub only_if_new_commits: bool,
+    #[serde(default)]
+    pub version: Option<VersionChoice>,
 }
 
 /// Everything that decides a build's version label.

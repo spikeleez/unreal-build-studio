@@ -425,6 +425,7 @@ mod tests {
             steam_preview_only: Some(true),
             git_pull: Some(false),
             only_if_new_commits: true,
+            version: None,
         };
 
         apply_schedule_overrides(&mut profile, &ov_release);
