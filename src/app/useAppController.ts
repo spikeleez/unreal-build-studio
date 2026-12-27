@@ -41,6 +41,7 @@ import { useSteamSessions } from "./hooks/useSteamSessions";
 import { useSurfaces } from "./hooks/useSurfaces";
 import { useTrayBridge } from "./hooks/useTrayBridge";
 import { useTraySnapshotSync } from "./hooks/useTraySnapshotSync";
+import { useVersionConflicts } from "./hooks/useVersionConflicts";
 import { useWorkspaceBootstrap } from "./hooks/useWorkspaceBootstrap";
 import { describeMcpProfileChange } from "./services/mcpNotifications";
 import { runAccentRevealTransition, runThemeRevealTransition } from "./services/themeTransition";
@@ -85,13 +86,7 @@ export function useAppController() {
   });
   const library = useProjectLibrary({ profilesState, project, activeProject, showToast, t });
   const cppCompile = useCppCompile(showToast, t);
-  const gitActions = useGitActions({
-    activeProfile,
-    project,
-    replaceProfile: profilesState.replaceProfile,
-    showToast,
-    t,
-  });
+  useVersionConflicts(showToast, t);
   const runs = useProjectRuns({ profilesState, pipeline, showToast, t });
   const visibleEngines = useMemo(
     () => (settings ? computeVisibleEngines(environment.engines, settings) : []),
@@ -110,6 +105,13 @@ export function useAppController() {
     engines: visibleEngines,
     history,
     runningProfileId: pipeline.isRunning ? runs.runningProfileId ?? activeProfileId : null,
+  });
+  const gitActions = useGitActions({
+    activeProfile,
+    project,
+    refreshHubProject: hub.refreshHubProject,
+    showToast,
+    t,
   });
 
   const { surface, showSurface, closeSurface } = useSurfaces();
@@ -163,7 +165,6 @@ export function useAppController() {
   });
   const profileImport = useProfileImport({
     profiles,
-    history,
     activateProfile: activeProject.activateProfile,
     setGlobalSecrets,
     showToast,

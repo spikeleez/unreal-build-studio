@@ -167,6 +167,7 @@ export interface HubProjectQuickInfo {
   slnPath: string | null;
   gitRepoRoot: string | null;
   gitBranch: string;
+  gitDefaultBranch?: string;
   gitDirty: boolean;
   githubOwnerRepo: string | null;
   thumbnailDataUrl?: string | null;
@@ -218,20 +219,6 @@ export interface GitBranchInfo {
   ahead?: number;
   behind?: number;
   hasRemote?: boolean;
-}
-
-export interface GitBranchPullResult {
-  branch: string;
-  remote: string;
-  previousCommit: string | null;
-  currentCommit: string;
-  shortCommit: string;
-  updated: boolean;
-  commitsPulled: number;
-  createdLocal: boolean;
-  submodulesUpdated?: boolean;
-  submoduleWarning?: string | null;
-  status: GitRepoStatus;
 }
 
 export interface GitSubmoduleSyncResult {
@@ -314,6 +301,8 @@ export interface BuildCopyStatus {
   /** Size on disk, or the expected size while the folder does not exist. */
   sizeBytes: number;
   freeBytes: number;
+  /** False when the disk cannot take a new folder. */
+  hasRoom: boolean;
 }
 
 export interface GitProfileConfig {

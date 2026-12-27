@@ -8,22 +8,18 @@ import {
 } from "../services/fastCache";
 import type {
   BuildProfile,
-  GitCommitInfo,
   GitHubRepoSummary,
   GitRepoStatus,
   ProjectInspection,
 } from "../../types/models";
 
-const COMMIT_PAGE_SIZE = 40;
-
 export interface ProjectInspectionState {
   inspection: ProjectInspection | null;
   setInspection: Dispatch<SetStateAction<ProjectInspection | null>>;
   gitStatus: GitRepoStatus | null;
-  commits: GitCommitInfo[];
   ghSummary: GitHubRepoSummary | null;
-  refreshProjectAndGit: (profile: BuildProfile | null, loadCommits?: boolean) => Promise<void>;
-  loadCommitsForRef: (repoRoot: string, refName: string) => Promise<void>;
+  /** `askRemote` also confirms the default branch with the remote and GitHub, in the background. */
+  refreshProjectAndGit: (profile: BuildProfile | null, askRemote?: boolean) => Promise<void>;
 }
 
 export function useProjectInspection(
@@ -31,17 +27,15 @@ export function useProjectInspection(
 ): ProjectInspectionState {
   const [inspection, setInspection] = useState<ProjectInspection | null>(null);
   const [gitStatus, setGitStatus] = useState<GitRepoStatus | null>(null);
-  const [commits, setCommits] = useState<GitCommitInfo[]>([]);
   const [ghSummary, setGhSummary] = useState<GitHubRepoSummary | null>(null);
   const gitRefreshSeqRef = useRef(0);
 
   const refreshProjectAndGit = useCallback(
-    async (profile: BuildProfile | null, loadCommits = true) => {
+    async (profile: BuildProfile | null, askRemote = true) => {
       const reqSeq = ++gitRefreshSeqRef.current;
       if (!profile?.uprojectPath?.trim()) {
         setInspection(null);
         setGitStatus(null);
-        setCommits([]);
         setGhSummary(null);
         return;
       }
@@ -94,50 +88,23 @@ export function useProjectInspection(
             );
           }
 
-          if (loadCommits && gs.isGitRepo) {
-            const targetRef =
-              profile.gitConfig.targetMode === "default_branch"
-                ? gs.defaultBranch || gs.currentBranch || "HEAD"
-                : profile.gitConfig.targetBranch || gs.currentBranch || "HEAD";
-            const cm = await api
-              .gitListCommits(gs.repoRoot, targetRef, COMMIT_PAGE_SIZE)
-              .catch(async () =>
-                targetRef !== "HEAD"
-                  ? api.gitListCommits(gs.repoRoot, "HEAD", COMMIT_PAGE_SIZE).catch(() => [])
-                  : []
-              );
-            if (reqSeq !== gitRefreshSeqRef.current) return;
-            setCommits(cm);
-
+          if (askRemote && gs.isGitRepo) {
             // Sync remote HEAD in background (bounded 8s timeout) so refs/remotes/<remote>/HEAD
             // stays accurate even if repo changed default branch from main -> develop.
             let latestDefault = gs.defaultBranch;
             api
               .gitSyncRemoteHead(gs.repoRoot)
-              .then(async (syncedGs) => {
+              .then((syncedGs) => {
                 if (reqSeq !== gitRefreshSeqRef.current) return;
                 setGitStatus(syncedGs);
-                if (
-                  syncedGs.defaultBranch &&
-                  syncedGs.defaultBranch !== latestDefault
-                ) {
-                  latestDefault = syncedGs.defaultBranch;
-                  if (profile.gitConfig.targetMode === "default_branch") {
-                    const updatedCommits = await api
-                      .gitListCommits(syncedGs.repoRoot, syncedGs.defaultBranch, COMMIT_PAGE_SIZE)
-                      .catch(() => null);
-                    if (updatedCommits && reqSeq === gitRefreshSeqRef.current) {
-                      setCommits(updatedCommits);
-                    }
-                  }
-                }
+                latestDefault = syncedGs.defaultBranch || latestDefault;
               })
               .catch(() => {});
 
             if (gs.githubOwnerRepo) {
               api
                 .githubFetchSummary(gs.githubOwnerRepo)
-                .then(async (summary) => {
+                .then((summary) => {
                   if (reqSeq !== gitRefreshSeqRef.current) return;
                   setGhSummary(summary);
                   if (
@@ -150,14 +117,6 @@ export function useProjectInspection(
                         ? { ...prev, defaultBranch: summary.defaultBranch }
                         : prev
                     );
-                    if (profile.gitConfig.targetMode === "default_branch") {
-                      const updatedCommits = await api
-                        .gitListCommits(gs.repoRoot, summary.defaultBranch, COMMIT_PAGE_SIZE)
-                        .catch(() => null);
-                      if (updatedCommits && reqSeq === gitRefreshSeqRef.current) {
-                        setCommits(updatedCommits);
-                      }
-                    }
                   }
                 })
                 .catch(() => {});
@@ -165,7 +124,6 @@ export function useProjectInspection(
           }
         } else {
           setGitStatus(null);
-          setCommits([]);
           setGhSummary(null);
         }
       } catch {
@@ -177,20 +135,11 @@ export function useProjectInspection(
     [setProfiles]
   );
 
-  const loadCommitsForRef = useCallback(async (repoRoot: string, refName: string) => {
-    const list = await api
-      .gitListCommits(repoRoot, refName || "HEAD", COMMIT_PAGE_SIZE)
-      .catch(() => []);
-    setCommits(list);
-  }, []);
-
   return {
     inspection,
     setInspection,
     gitStatus,
-    commits,
     ghSummary,
     refreshProjectAndGit,
-    loadCommitsForRef,
   };
 }

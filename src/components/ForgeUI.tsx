@@ -271,6 +271,8 @@ export const ForgeSelect: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>
 export const ForgeSwitch: React.FC<{
   checked: boolean;
   onChange: (checked: boolean) => void;
+  /** Accessible name, for switches whose visible label is somewhere else. */
+  ariaLabel?: string;
   showStateText?: boolean;
   onText?: string;
   offText?: string;
@@ -278,6 +280,7 @@ export const ForgeSwitch: React.FC<{
 }> = ({
   checked,
   onChange,
+  ariaLabel,
   showStateText = true,
   onText,
   offText,
@@ -297,6 +300,7 @@ export const ForgeSwitch: React.FC<{
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className={`relative inline-flex h-[24px] w-[46px] shrink-0 items-center rounded-full p-[2px] transition-all duration-200 cursor-pointer active:scale-[0.96] disabled:opacity-45 ${

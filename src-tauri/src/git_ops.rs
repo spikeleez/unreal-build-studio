@@ -1,5 +1,5 @@
 use crate::models::{
-    GitBranchInfo, GitBranchPullResult, GitBranchesSnapshot, GitCommitInfo, GitHubPrInfo,
+    GitBranchInfo, GitBranchesSnapshot, GitCommitInfo, GitHubPrInfo,
     GitHubRepoSummary, GitProfileConfig, GitRepoStatus, GitSubmoduleSyncResult, GitTargetMode,
     GitWorktreeInfo,
 };
@@ -20,6 +20,7 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 /// Submodules are realigned by the post-sync step, so their pointers never count as local changes.
 pub(crate) const IGNORE_SUBMODULES_ARG: &str = "--ignore-submodules=all";
+const COMMON_DEFAULT_BRANCHES: [&str; 5] = ["main", "master", "develop", "development", "trunk"];
 
 /// Git prints paths with `/` on every platform.
 fn native_path(raw: &str) -> PathBuf {
@@ -466,9 +467,18 @@ pub fn inspect_git_branches_fast(project_or_repo_dir: &Path) -> Result<GitBranch
     })
 }
 
-pub fn inspect_git_quick(project_or_repo_dir: &Path) -> Option<(String, bool, Option<String>)> {
+#[derive(Debug, Default)]
+pub struct GitQuickInfo {
+    /// Empty while no branch is checked out.
+    pub branch: String,
+    pub default_branch: String,
+    pub is_dirty: bool,
+    pub github_owner_repo: Option<String>,
+}
+
+pub fn inspect_git_quick(project_or_repo_dir: &Path) -> Option<GitQuickInfo> {
     let repo_root = get_git_repo_root(project_or_repo_dir)?;
-    let (current_branch, status_out, github_owner_repo) = std::thread::scope(|s| {
+    let (branch, is_dirty, github_owner_repo, detected_default) = std::thread::scope(|s| {
         let r1 = &repo_root;
         let r2 = &repo_root;
         let r3 = &repo_root;
@@ -484,20 +494,69 @@ pub fn inspect_git_quick(project_or_repo_dir: &Path) -> Option<(String, bool, Op
                 .map(|out| out.lines().any(|l| !l.trim().is_empty()))
                 .unwrap_or(false)
         });
-        let h_repo = s.spawn(move || {
+        let h_remote = s.spawn(move || {
             let primary = get_primary_remote(r3);
             let rname = primary.as_deref().unwrap_or("origin");
-            run_git_readonly_capture(r3, &["remote", "get-url", rname])
+            let owner_repo = run_git_readonly_capture(r3, &["remote", "get-url", rname])
                 .ok()
-                .and_then(|u| parse_github_owner_repo(u.trim()))
+                .and_then(|u| parse_github_owner_repo(u.trim()));
+            (owner_repo, detect_default_branch(r3, rname))
         });
+        let (owner_repo, detected_default) = h_remote.join().unwrap_or_default();
         (
             h_branch.join().unwrap_or_default(),
             h_dirty.join().unwrap_or(false),
-            h_repo.join().ok().flatten(),
+            owner_repo,
+            detected_default,
         )
     });
-    Some((current_branch, status_out, github_owner_repo))
+    Some(GitQuickInfo {
+        default_branch: detected_default.unwrap_or_else(|| branch.clone()),
+        branch,
+        is_dirty,
+        github_owner_repo,
+    })
+}
+
+/// Branch that `<remote>/HEAD` points to, whether or not it still exists.
+fn read_remote_head(repo_root: &Path, remote: &str) -> Option<String> {
+    let prefix = format!("refs/remotes/{remote}/");
+    run_git_readonly_capture(repo_root, &["symbolic-ref", &format!("{prefix}HEAD")])
+        .ok()
+        .and_then(|sym| sym.trim().strip_prefix(&prefix).map(str::to_string))
+}
+
+fn detect_default_branch(repo_root: &Path, remote: &str) -> Option<String> {
+    let remote_prefix = format!("refs/remotes/{remote}/");
+    let refs = run_git_readonly_capture(
+        repo_root,
+        &["for-each-ref", "--format=%(refname)", "refs/heads", &remote_prefix],
+    )
+    .ok()?;
+    let names_under = |prefix: &str| -> HashSet<String> {
+        refs.lines().filter_map(|line| line.trim().strip_prefix(prefix)).map(str::to_string).collect()
+    };
+    pick_default_branch(
+        read_remote_head(repo_root, remote),
+        &names_under(&remote_prefix),
+        &names_under("refs/heads/"),
+    )
+}
+
+/// A remote HEAD can point to a deleted branch, so it only counts while the branch exists.
+fn pick_default_branch(
+    remote_head: Option<String>,
+    remote_names: &HashSet<String>,
+    local_names: &HashSet<String>,
+) -> Option<String> {
+    let exists = |name: &String| remote_names.contains(name) || local_names.contains(name);
+    remote_head.filter(exists).or_else(|| {
+        // The remote goes first because a local-only "main" is often stale.
+        [remote_names, local_names]
+            .into_iter()
+            .find_map(|names| COMMON_DEFAULT_BRANCHES.into_iter().find(|name| names.contains(*name)))
+            .map(str::to_string)
+    })
 }
 
 pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, String> {
@@ -589,20 +648,7 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
             )
             .unwrap_or_default()
         });
-        let h_symhead = s.spawn(move || {
-            prim.as_deref().and_then(|remote| {
-                run_git_readonly_capture(
-                    r,
-                    &["symbolic-ref", &format!("refs/remotes/{remote}/HEAD")],
-                )
-                .ok()
-                .and_then(|sym| {
-                    sym.trim()
-                        .strip_prefix(&format!("refs/remotes/{remote}/"))
-                        .map(|v| v.trim().to_string())
-                })
-            })
-        });
+        let h_symhead = s.spawn(move || prim.as_deref().and_then(|remote| read_remote_head(r, remote)));
         let h_tags = s.spawn(move || {
             run_git_readonly_capture(r, &["tag", "--sort=-creatordate"]).unwrap_or_default()
         });
@@ -704,32 +750,10 @@ pub fn inspect_git_repo(project_or_repo_dir: &Path) -> Result<GitRepoStatus, Str
         &track_by_full_name,
     );
 
-    // Default branch detection:
-    // 1) Validate <remote>/HEAD points to an existing branch (reject dangling refs like deleted main!)
-    let mut default_branch = remote_head_sym
-        .filter(|stripped| remote_short_names.contains(stripped) || local_names.contains(stripped))
-        .unwrap_or_default();
+    let mut default_branch =
+        pick_default_branch(remote_head_sym, &remote_short_names, &local_names).unwrap_or_default();
 
-    // 2) Check common candidate names in remote branches first (avoids stale local-only main),
-    // then local branches.
-    if default_branch.is_empty() {
-        for candidate in ["main", "master", "develop", "development", "trunk"] {
-            if remote_short_names.contains(candidate) {
-                default_branch = candidate.to_string();
-                break;
-            }
-        }
-    }
-    if default_branch.is_empty() {
-        for candidate in ["main", "master", "develop", "development", "trunk"] {
-            if local_names.contains(candidate) {
-                default_branch = candidate.to_string();
-                break;
-            }
-        }
-    }
-
-    // 3) Fallback to current checked-out branch, then any existing branch (never invent "main")
+    // Fallback to current checked-out branch, then any existing branch (never invent "main")
     if default_branch.is_empty() {
         if let Some(cur) = &current_branch {
             default_branch = cur.clone();
@@ -1159,11 +1183,6 @@ pub async fn fetch_github_summary(
         open_prs,
         latest_release_tag,
     })
-}
-
-fn is_diverged_pull_error(stderr: &str) -> bool {
-    let lower = stderr.to_ascii_lowercase();
-    lower.contains("not possible to fast-forward") || lower.contains("diverging branches")
 }
 
 /// Parses `git rev-list --left-right --count local...remote` into (ahead, behind).
@@ -1937,16 +1956,6 @@ pub fn sync_submodules_now(
     })
 }
 
-fn is_non_fast_forward_fetch_error(stderr: &str) -> bool {
-    let lower = stderr.to_ascii_lowercase();
-    lower.contains("non-fast-forward") || lower.contains("[rejected]")
-}
-
-fn is_worktree_branch_in_use_error(stderr: &str) -> bool {
-    let lower = stderr.to_ascii_lowercase();
-    lower.contains("refusing to fetch into branch") || lower.contains("checked out at")
-}
-
 pub(crate) fn is_commit_ancestor(repo_root: &Path, ancestor: &str, descendant: &str) -> bool {
     git_cmd_readonly(repo_root)
         .args(["merge-base", "--is-ancestor", ancestor, descendant])
@@ -1977,177 +1986,6 @@ pub(crate) fn branch_fetch_command(
 pub(crate) fn is_missing_remote_branch_error(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
     lower.contains("couldn't find remote ref") || lower.contains("could not find remote ref")
-}
-
-/// Fetches and fast-forwards only the target branch from the primary remote without touching
-/// other local branches (such as `develop` or the repository default branch).
-pub fn pull_branch(
-    project_or_repo_dir: &Path,
-    branch: &str,
-    checkout: bool,
-    pat: Option<&str>,
-) -> Result<GitBranchPullResult, String> {
-    let repo_root = get_git_repo_root(project_or_repo_dir)
-        .ok_or_else(|| "Nenhum repositório Git encontrado neste projeto.".to_string())?;
-    let remote = get_primary_remote(&repo_root)
-        .ok_or_else(|| "Nenhum remoto Git configurado neste repositório.".to_string())?;
-    let local_branch = normalize_branch_input(branch, &remote)?;
-
-    let remote_ref = format!("refs/remotes/{remote}/{local_branch}");
-    let fetch_cmd = branch_fetch_command(&repo_root, &remote, &local_branch, pat);
-    let fetch_out = run_command_with_timeout(fetch_cmd, Duration::from_secs(60))?;
-    if !fetch_out.status.success() {
-        let err = String::from_utf8_lossy(&fetch_out.stderr).trim().to_string();
-        if is_missing_remote_branch_error(&err) {
-            return Err(format!(
-                "A branch '{local_branch}' não existe no remoto '{remote}'."
-            ));
-        }
-        return Err(if err.is_empty() {
-            format!("Falha ao buscar '{local_branch}' em '{remote}'.")
-        } else {
-            format!("Erro ao buscar '{local_branch}' em '{remote}': {err}")
-        });
-    }
-
-    let remote_commit = run_git_readonly_capture(&repo_root, &["rev-parse", &remote_ref])?
-        .trim()
-        .to_string();
-
-    let local_ref = format!("refs/heads/{local_branch}");
-    let has_local = ref_exists(&repo_root, &local_ref);
-    let previous_commit = if has_local {
-        run_git_readonly_capture(&repo_root, &["rev-parse", &local_ref])
-            .ok()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-    } else {
-        None
-    };
-
-    let current_branch = run_git_readonly_capture(&repo_root, &["symbolic-ref", "--short", "HEAD"])
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-
-    let commits_ahead_remote = match previous_commit.as_deref() {
-        Some(prev) if prev == remote_commit => 0,
-        Some(prev) => {
-            let range = format!("{prev}..{remote_commit}");
-            run_git_readonly_capture(&repo_root, &["rev-list", "--count", &range])
-                .ok()
-                .and_then(|s| s.trim().parse::<u32>().ok())
-                .unwrap_or(0)
-        }
-        None => 0,
-    };
-
-    let mut created_local = false;
-    let mut updated = false;
-    let mut working_tree_on_branch = false;
-
-    if !has_local {
-        if checkout {
-            run_git_cmd_capture(
-                git_cmd_no_submodule_recurse(&repo_root),
-                &["checkout", "-b", &local_branch, "--track", &remote_ref],
-            )
-            .map_err(|e| format!("Falha ao criar e trocar para a branch '{local_branch}': {e}"))?;
-            working_tree_on_branch = true;
-        } else {
-            run_git_capture(&repo_root, &["branch", "--track", &local_branch, &remote_ref])
-                .map_err(|e| format!("Falha ao criar branch local '{local_branch}': {e}"))?;
-        }
-        created_local = true;
-        updated = true;
-    } else if current_branch.as_deref() == Some(local_branch.as_str()) {
-        working_tree_on_branch = true;
-        let needs_ff = previous_commit
-            .as_deref()
-            .map(|prev| prev != remote_commit && !is_commit_ancestor(&repo_root, &remote_commit, prev))
-            .unwrap_or(true);
-        if needs_ff {
-            let mut merge_cmd = git_cmd_no_submodule_recurse(&repo_root);
-            merge_cmd.env("LC_ALL", "C");
-            merge_cmd.env("GIT_TERMINAL_PROMPT", "0");
-            run_git_cmd_capture(merge_cmd, &["merge", "--ff-only", &remote_ref]).map_err(|err| {
-                if is_diverged_pull_error(&err) {
-                    format!(
-                        "A branch local '{local_branch}' divergiu de {remote}/{local_branch} e não pode ser atualizada por fast-forward."
-                    )
-                } else {
-                    format!("Falha ao atualizar a branch '{local_branch}': {err}")
-                }
-            })?;
-            updated = true;
-        }
-    } else {
-        let needs_ff = previous_commit
-            .as_deref()
-            .map(|prev| prev != remote_commit && !is_commit_ancestor(&repo_root, &remote_commit, prev))
-            .unwrap_or(true);
-        if needs_ff {
-            let local_ff_spec = format!("{remote_ref}:{local_ref}");
-            let mut ff_cmd = git_cmd(&repo_root);
-            ff_cmd.env("LC_ALL", "C");
-            ff_cmd.env("GIT_TERMINAL_PROMPT", "0");
-            run_git_cmd_capture(ff_cmd, &["fetch", ".", &local_ff_spec]).map_err(|err| {
-                if is_worktree_branch_in_use_error(&err) {
-                    format!(
-                        "A branch '{local_branch}' está em uso em outro Git worktree e não pôde ser atualizada diretamente."
-                    )
-                } else if is_non_fast_forward_fetch_error(&err) || is_diverged_pull_error(&err) {
-                    format!(
-                        "A branch local '{local_branch}' divergiu de {remote}/{local_branch} e não pode ser atualizada por fast-forward."
-                    )
-                } else {
-                    format!("Falha ao atualizar a branch '{local_branch}': {err}")
-                }
-            })?;
-            updated = true;
-        }
-        if checkout {
-            run_git_cmd_capture(
-                git_cmd_no_submodule_recurse(&repo_root),
-                &["checkout", &local_branch],
-            )
-            .map_err(|e| format!("Branch '{local_branch}' atualizada, mas falhou ao trocar para ela: {e}"))?;
-            working_tree_on_branch = true;
-        }
-    }
-
-    let mut submodules_updated = false;
-    let mut submodule_warning = None;
-    if working_tree_on_branch && repo_root.join(".gitmodules").is_file() {
-        match sync_and_update_submodules(&repo_root, pat, &mut |_, _| {}) {
-            Ok(outcome) => {
-                submodules_updated = outcome.total_submodules > 0;
-            }
-            Err(err) => {
-                submodule_warning = Some(err);
-            }
-        }
-    }
-
-    let current_commit = run_git_readonly_capture(&repo_root, &["rev-parse", &local_ref])
-        .map(|s| s.trim().to_string())
-        .unwrap_or(remote_commit);
-    let short_commit: String = current_commit.chars().take(8).collect();
-    let status = inspect_git_repo(&repo_root)?;
-
-    Ok(GitBranchPullResult {
-        branch: local_branch,
-        remote,
-        previous_commit,
-        current_commit,
-        short_commit,
-        updated,
-        commits_pulled: if updated { commits_ahead_remote } else { 0 },
-        created_local,
-        submodules_updated,
-        submodule_warning,
-        status,
-    })
 }
 
 fn resolve_git_bash_executable() -> Option<PathBuf> {
@@ -2228,6 +2066,19 @@ mod tests {
     }
 
     #[test]
+    fn default_branch_ignores_a_deleted_remote_head_and_never_invents_a_name() {
+        let names = |list: &[&str]| -> HashSet<String> { list.iter().map(|name| name.to_string()).collect() };
+        let pick = |head: Option<&str>, remote: &[&str], local: &[&str]| {
+            pick_default_branch(head.map(str::to_string), &names(remote), &names(local))
+        };
+
+        assert_eq!(pick(Some("trunk"), &["main", "trunk"], &[]).as_deref(), Some("trunk"));
+        assert_eq!(pick(Some("gone"), &["develop"], &["main"]).as_deref(), Some("develop"));
+        assert_eq!(pick(None, &["feature/a"], &["master"]).as_deref(), Some("master"));
+        assert_eq!(pick(None, &["feature/a"], &["feature/b"]), None);
+    }
+
+    #[test]
     fn submodule_parsers_handle_gitmodules_gitlinks_and_status() {
         let raw_gm = "submodule.Plugins/ActorIO.path\nPlugins/ActorIO\0submodule.Plugins/My Plugin.path\nPlugins/My Plugin\0";
         let entries = parse_gitmodules_paths(raw_gm);
@@ -2261,15 +2112,6 @@ mod tests {
         assert!(resolve_safe_relative_subpath(base, "Plugins/ActorIO").is_some());
         assert!(resolve_safe_relative_subpath(base, "../escape").is_none());
         assert!(resolve_safe_relative_subpath(base, "/abs/path").is_none());
-    }
-
-    #[test]
-    fn diverged_pull_errors_are_detected() {
-        assert!(is_diverged_pull_error(
-            "hint: Diverging branches can't be fast-forwarded, you need to either:"
-        ));
-        assert!(is_diverged_pull_error("fatal: Not possible to fast-forward, aborting."));
-        assert!(!is_diverged_pull_error("fatal: could not read Username"));
     }
 
     #[test]
@@ -2310,42 +2152,11 @@ mod tests {
     }
 
     #[test]
-    fn pull_branch_updates_only_target_branch_without_touching_develop() {
-        let (_sb, work_a, work_b) = setup_remote_and_clones("isolated_pull");
-        let dev_before = git_ok(&work_b, &["rev-parse", "refs/heads/develop"]);
-        let remote_test_head = git_ok(&work_a, &["rev-parse", "refs/heads/Test"]);
-
-        // User is on develop and pulls ONLY Test (without checkout)
-        let res = pull_branch(&work_b, "Test", false, None).unwrap();
-        assert_eq!(res.branch, "Test");
-        assert!(res.updated);
-        assert_eq!(res.commits_pulled, 2);
-        assert_eq!(res.current_commit, remote_test_head);
-        assert_eq!(res.status.current_branch.as_deref(), Some("develop"));
-
-        // Local develop MUST remain untouched at dev_before
-        let dev_after = git_ok(&work_b, &["rev-parse", "refs/heads/develop"]);
-        assert_eq!(dev_after, dev_before);
-
-        // Local Test is now at remote_test_head
-        let local_test_after = git_ok(&work_b, &["rev-parse", "refs/heads/Test"]);
-        assert_eq!(local_test_after, remote_test_head);
-
-        // Second pull is a clean no-op
-        let res2 = pull_branch(&work_b, "Test", false, None).unwrap();
-        assert!(!res2.updated);
-        assert_eq!(res2.commits_pulled, 0);
-    }
-
-    #[test]
-    fn pull_branch_updates_checked_out_branch_and_reports_behind_count() {
-        let (_sb, work_a, work_b) = setup_remote_and_clones("checked_out_pull");
-        let dev_before = git_ok(&work_b, &["rev-parse", "refs/heads/develop"]);
-        let remote_test_head = git_ok(&work_a, &["rev-parse", "refs/heads/Test"]);
-
+    fn fast_branch_list_reports_how_far_behind_a_branch_is() {
+        let (_sb, _work_a, work_b) = setup_remote_and_clones("behind_count");
         git_ok(&work_b, &["fetch", "origin", "Test"]);
-        let fast = inspect_git_branches_fast(&work_b).unwrap();
-        let test_info = fast
+        let snapshot = inspect_git_branches_fast(&work_b).unwrap();
+        let test_info = snapshot
             .branches
             .iter()
             .find(|b| !b.is_remote && b.name == "Test")
@@ -2353,43 +2164,11 @@ mod tests {
         assert_eq!(test_info.behind, 2);
         assert_eq!(test_info.ahead, 0);
         assert!(test_info.has_remote);
-
-        git_ok(&work_b, &["checkout", "Test"]);
-        let res = pull_branch(&work_b, "origin/Test", false, None).unwrap();
-        assert!(res.updated);
-        assert_eq!(res.commits_pulled, 2);
-        assert_eq!(res.current_commit, remote_test_head);
-        assert_eq!(fs::read_to_string(work_b.join("test.txt")).unwrap().trim(), "v3");
-        assert_eq!(
-            git_ok(&work_b, &["rev-parse", "refs/heads/develop"]),
-            dev_before
-        );
-
-        let updated_test = res
-            .status
-            .branches
-            .iter()
-            .find(|b| !b.is_remote && b.name == "Test")
-            .unwrap();
-        assert_eq!(updated_test.behind, 0);
     }
 
     #[test]
-    fn pull_branch_rejects_diverged_branch_cleanly() {
-        let (_sb, _work_a, work_b) = setup_remote_and_clones("diverged_pull");
-        git_ok(&work_b, &["checkout", "Test"]);
-        fs::write(work_b.join("local_only.txt"), "local\n").unwrap();
-        git_ok(&work_b, &["add", "."]);
-        git_ok(&work_b, &["commit", "-m", "local diverging commit"]);
-        git_ok(&work_b, &["checkout", "develop"]);
-
-        let err = pull_branch(&work_b, "Test", false, None).unwrap_err();
-        assert!(err.contains("divergiu"), "unexpected error: {err}");
-    }
-
-    #[test]
-    fn checkout_branch_and_pull_branch_update_submodules_and_heal_issues() {
-        let (_sb, super_a, super_b, _sub_remote, sub_sha_v1, sub_sha_v2) =
+    fn checkout_branch_updates_submodules_and_heals_issues() {
+        let (_sb, _super_a, super_b, _sub_remote, sub_sha_v1, sub_sha_v2) =
             setup_superproject_with_submodule("submodule_ops");
         let sub_dir = super_b.join("Plugins/MyPlugin");
 
@@ -2407,22 +2186,6 @@ mod tests {
         assert_eq!(status_dev.submodule_warning, None);
         assert_eq!(git_ok(&sub_dir, &["rev-parse", "HEAD"]), sub_sha_v1);
         assert_eq!(fs::read_to_string(sub_dir.join("plugin.txt")).unwrap().trim(), "v1");
-
-        // 3. Untracked file colliding with v2 + remote update on develop ->
-        // pull_branch must fast-forward develop AND heal/update submodule to v2.
-        git_ok(&super_a, &["checkout", "develop"]);
-        git_ok(&super_a.join("Plugins/MyPlugin"), &["checkout", &sub_sha_v2]);
-        git_ok(&super_a, &["add", "Plugins/MyPlugin"]);
-        git_ok(&super_a, &["commit", "-m", "advance develop submodule to v2"]);
-        git_ok(&super_a, &["push", "origin", "develop"]);
-
-        fs::write(sub_dir.join("extra.txt"), "colliding untracked file\n").unwrap();
-        let pull_res = pull_branch(&super_b, "develop", false, None).unwrap();
-        assert!(pull_res.updated);
-        assert!(pull_res.submodules_updated);
-        assert_eq!(pull_res.submodule_warning, None);
-        assert_eq!(git_ok(&sub_dir, &["rev-parse", "HEAD"]), sub_sha_v2);
-        assert_eq!(fs::read_to_string(sub_dir.join("extra.txt")).unwrap().trim(), "from v2");
     }
 
     #[test]

@@ -1,12 +1,20 @@
 import { useCallback, useState } from "react";
 import { api } from "../../api/tauri";
 import type {
-  BuildHistoryEntry,
   BuildProfile,
   GlobalSecretsStatus,
   ProfileImportPreview,
+  VersionLedger,
 } from "../../types/models";
-import { mergeImportedVersionConfig } from "../../utils/smartVersioning";
+
+/** An imported file may know of builds this PC never saw, and the other way around. */
+function newestLedger(
+  imported: VersionLedger | null | undefined,
+  local: VersionLedger | null | undefined
+): VersionLedger | null {
+  if (!imported || !local) return imported ?? local ?? null;
+  return local.lastBuildNumber > imported.lastBuildNumber ? local : imported;
+}
 
 export interface ProfileImportCommitPayload {
   applyMode: "update_existing" | "create_new";
@@ -32,13 +40,12 @@ export interface ProfileImportState {
 
 export function useProfileImport(deps: {
   profiles: BuildProfile[];
-  history: BuildHistoryEntry[];
   activateProfile: (p: BuildProfile) => Promise<void>;
   setGlobalSecrets: (status: GlobalSecretsStatus) => void;
   showToast: (msg: string) => void;
   t: (pt: string, en: string) => string;
 }): ProfileImportState {
-  const { profiles, history, activateProfile, setGlobalSecrets, showToast, t } = deps;
+  const { profiles, activateProfile, setGlobalSecrets, showToast, t } = deps;
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -110,11 +117,13 @@ export function useProfileImport(deps: {
                 ...base.gitConfig,
                 worktreePath: matchedExisting.gitConfig.worktreePath,
               },
-              versionConfig: mergeImportedVersionConfig(
-                matchedExisting,
-                base.versionConfig,
-                history
-              ),
+              versionConfig: {
+                ...base.versionConfig,
+                versionLedger: newestLedger(
+                  base.versionConfig.versionLedger,
+                  matchedExisting.versionConfig.versionLedger
+                ),
+              },
               unrealConfig: {
                 ...base.unrealConfig,
                 signPakKeyFile: matchedExisting.unrealConfig.signPakKeyFile,
@@ -195,7 +204,7 @@ export function useProfileImport(deps: {
         setApplying(false);
       }
     },
-    [activateProfile, history, preview, profiles, setGlobalSecrets, showToast, t]
+    [activateProfile, preview, profiles, setGlobalSecrets, showToast, t]
   );
 
   return {

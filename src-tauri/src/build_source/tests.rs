@@ -427,6 +427,46 @@ fn broken_copies_are_rebuilt_only_in_the_managed_folder() {
 }
 
 #[test]
+fn a_chosen_folder_is_only_overwritten_when_nobody_works_in_it() {
+    let scenario = Scenario::new("by_hand");
+    let config = config_for("Test", false);
+    let folder = scenario.sandbox.root.join("chosen");
+    let location = || BuildCopyLocation::resolve(&folder.to_string_lossy(), "", "Game", "id");
+    let build = || {
+        sync_repository_for_build(
+            &BuildSourceRequest {
+                uproject_path: &scenario.mine.join(PROJECT),
+                config: &config,
+                build_copy: location(),
+                pat: None,
+                pinned_commit: None,
+            },
+            &mut TestObserver::default(),
+        )
+        .map(|_| ())
+    };
+    let folder_arg = folder.to_string_lossy().to_string();
+
+    // Made by hand on a branch, then detached with work in progress.
+    git_ok(&scenario.mine, &["worktree", "add", "-b", "mine", &folder_arg, "Test"]);
+    assert!(build().unwrap_err().contains("Escolha uma pasta vazia"));
+    git_ok(&folder, &["checkout", "--detach"]);
+    fs::write(folder.join(PROJECT), "work in progress").unwrap();
+    assert!(build().unwrap_err().contains("Escolha uma pasta vazia"));
+    assert!(remove_build_copy(&scenario.mine, &location()).is_err());
+    assert_eq!(read_text(folder.join(PROJECT)), "work in progress");
+
+    // Made by the app, with what the last build left behind.
+    git_ok(&scenario.mine, &["worktree", "remove", "--force", &folder_arg]);
+    build().unwrap();
+    fs::write(folder.join(PROJECT), "written by a build").unwrap();
+    build().unwrap();
+    assert_eq!(read_text(folder.join(PROJECT)), "{}");
+    remove_build_copy(&scenario.mine, &location()).unwrap();
+    assert!(!folder.exists());
+}
+
+#[test]
 fn build_copy_is_measured_and_removed_on_demand() {
     let scenario = Scenario::new("remove");
     let location = scenario.location();
