@@ -21,6 +21,14 @@ pub struct CloudAccountProbe {
     pub shared_drives_count: usize,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct UploadFile<'a> {
+    pub local_path: &'a Path,
+    pub remote_name: &'a str,
+    /// File that receives the content in place of a new one.
+    pub replaced_id: Option<&'a str>,
+}
+
 /// Extensible strategy trait for cloud storage uploaders (Google Drive now; Dropbox, S3/R2, OneDrive next).
 pub trait CloudStorageProvider: Send + Sync {
     #[allow(dead_code)]
@@ -130,8 +138,7 @@ pub trait CloudStorageProvider: Send + Sync {
         account: &CloudAccount,
         secret: &CloudAccountSecret,
         target: &CloudUploadTarget,
-        local_path: &Path,
-        remote_name: &str,
+        file: &UploadFile,
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<CloudUploadRecord, String>;
     fn download_file(
@@ -258,6 +265,7 @@ pub fn run_cloud_upload_stage(
     output_dir: &Path,
     zip_path: Option<&Path>,
     fallback_zip_path: &Path,
+    replaces_same_name: bool,
     log: impl Fn(&str, &str),
     mut on_percent: impl FnMut(u8, String),
 ) -> Result<CloudUploadRecord, String> {
@@ -337,6 +345,15 @@ pub fn run_cloud_upload_stage(
         };
     }
 
+    let replaced_file_id = if replaces_same_name {
+        find_file(data_dir, profile, settings, &effective_target, &remote_name)?
+    } else {
+        None
+    };
+    if replaced_file_id.is_some() {
+        log("info", &format!("{remote_name} já está no Google Drive e recebe o conteúdo da build nova, no mesmo link."));
+    }
+
     let drive_desc = if effective_target.is_shared_drive {
         format!(
             "{} (Drive Compartilhado · cota da empresa)",
@@ -371,8 +388,11 @@ pub fn run_cloud_upload_stage(
         account,
         &secret,
         &effective_target,
-        &upload_path,
-        &remote_name,
+        &UploadFile {
+            local_path: &upload_path,
+            remote_name: &remote_name,
+            replaced_id: replaced_file_id.as_deref(),
+        },
         &mut |sent, total| {
             let pct = if total > 0 {
                 ((sent as f64 / total as f64) * 100.0).round() as u8
@@ -409,6 +429,23 @@ pub fn run_cloud_upload_stage(
     }
 
     Ok(record)
+}
+
+/// The newest file with that name in the target folder.
+fn find_file(
+    data_dir: &Path,
+    profile: &BuildProfile,
+    settings: &GlobalSettings,
+    target: &CloudUploadTarget,
+    name: &str,
+) -> Result<Option<String>, String> {
+    let catalog = catalog::open_catalog(data_dir, profile, settings)?;
+    let entries = catalog.children(&[catalog::upload_root_id(target).to_string()])?;
+    Ok(entries
+        .into_iter()
+        .filter(|entry| !entry.is_folder && entry.name == name)
+        .max_by(|a, b| a.modified_at.cmp(&b.modified_at))
+        .map(|entry| entry.id))
 }
 
 /// Downloads a build archive with the account the project uses on this machine.

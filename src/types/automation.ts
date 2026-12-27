@@ -1,4 +1,5 @@
 import type { BuildBatchInfo, BuildConfiguration, BuildSource, PipelineActionMode } from "./models";
+import type { VersionChoice } from "./versions";
 
 export type BuildTriggerKind = "manual" | "queue" | "schedule" | "git_commit" | "mcp";
 
@@ -25,6 +26,7 @@ export interface ScheduleBuildOverrides {
   steamDepotIds?: string[] | null;
   /** Forces the Steam stage of a full pipeline on or off. */
   steamUpload?: boolean | null;
+  version?: VersionChoice | null;
 }
 
 export interface ScheduleBranchCatalog {
