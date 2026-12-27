@@ -22,7 +22,7 @@ import { VerbPopover } from "./VerbPopover";
 /** Sends a build that is already made. Nothing is compiled. */
 export const SteamOnlyButton: React.FC<{ profile: BuildProfile }> = ({ profile }) => {
   const { t } = useI18n();
-  const { history, changeProfile, runVerb } = useWorkspace();
+  const { history, changeProfile, openSurface, runVerb } = useWorkspace();
   const canRun = useSteamGate(profile);
   const [open, setOpen] = useState(false);
   const [picked, setPicked] = useState<PackagedBuild | null>(null);
@@ -106,7 +106,15 @@ export const SteamOnlyButton: React.FC<{ profile: BuildProfile }> = ({ profile }
             onSelect={pick}
           />
         </ForgeFieldLabel>
-        <SteamTargetFields profile={profile} step={step} onChange={remember} />
+        <SteamTargetFields
+          profile={profile}
+          step={step}
+          onChange={remember}
+          onOpenSteam={() => {
+            close();
+            openSurface("steam", { profileId: profile.id });
+          }}
+        />
       </VerbPopover>
     </>
   );

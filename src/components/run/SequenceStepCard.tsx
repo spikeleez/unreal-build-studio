@@ -27,6 +27,7 @@ export interface SequenceStepCardProps {
   onChange: (change: BuildStepChange) => void;
   onMove: (offset: -1 | 1) => void;
   onRemove: () => void;
+  onOpenSteam: () => void;
 }
 
 export const SequenceStepCard: React.FC<SequenceStepCardProps> = ({
@@ -41,6 +42,7 @@ export const SequenceStepCard: React.FC<SequenceStepCardProps> = ({
   onChange,
   onMove,
   onRemove,
+  onOpenSteam,
 }) => {
   const { t } = useI18n();
   const motionTokens = useMotionTokens();
@@ -140,7 +142,12 @@ export const SequenceStepCard: React.FC<SequenceStepCardProps> = ({
               </ForgeFieldLabel>
               <BuildTargetFields step={resolved} onChange={onChange} />
               {step.action !== "build" && (
-                <SteamTargetFields profile={profile} step={resolved} onChange={onChange} />
+                <SteamTargetFields
+                  profile={profile}
+                  step={resolved}
+                  onChange={onChange}
+                  onOpenSteam={onOpenSteam}
+                />
               )}
             </div>
           </motion.div>
