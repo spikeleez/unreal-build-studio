@@ -304,6 +304,26 @@
   --profile-ink: #475569;
 }
 
+/* Accent taken from the project cover. Popovers and surfaces opened from a card carry the same scope. */
+.forge-project-scope {
+  --profile-accent: oklch(0.72 calc(0.15 * var(--cover-chroma, 1)) var(--cover-hue));
+  --profile-accent-mid: oklch(0.71 calc(0.15 * var(--cover-chroma, 1)) calc(var(--cover-hue) + 16));
+  --profile-accent-end: oklch(0.77 calc(0.13 * var(--cover-chroma, 1)) calc(var(--cover-hue) + 38));
+  --profile-ink: oklch(0.84 calc(0.11 * var(--cover-chroma, 1)) var(--cover-hue));
+  --profile-tint: oklch(0.72 calc(0.15 * var(--cover-chroma, 1)) var(--cover-hue) / 0.16);
+  --profile-on-accent: oklch(0.2 calc(0.05 * var(--cover-chroma, 1)) var(--cover-hue));
+}
+[data-theme="light"] .forge-project-scope {
+  --profile-ink: oklch(0.47 calc(0.13 * var(--cover-chroma, 1)) var(--cover-hue));
+}
+
+:root,
+[data-accent],
+.forge-project-scope {
+  --profile-soft: color-mix(in srgb, var(--profile-accent) 12%, transparent);
+  --profile-border: color-mix(in srgb, var(--profile-accent) 42%, transparent);
+}
+
 :root,
 [data-aura="idle"] {
   --aura-primary: transparent;
@@ -510,6 +530,24 @@
     var(--fill-primary) 100%
   );
   border-color: color-mix(in srgb, var(--profile-accent) 36%, var(--divider));
+}
+
+@keyframes forge-stage-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(260%);
+  }
+}
+
+.forge-stage-sweep {
+  animation: forge-stage-sweep 1.7s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+/* The cover dissolves into the card instead of ending in an edge. */
+.forge-card-cover {
+  mask-image: linear-gradient(90deg, #000 0%, rgba(0, 0, 0, 0.72) 42%, transparent 100%);
 }
 
 .forge-progress-gradient {

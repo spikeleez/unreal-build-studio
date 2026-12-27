@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type React from "react";
 import { api } from "../api/tauri";
 import { tx } from "../i18n";
@@ -15,6 +15,7 @@ import type {
   ProfileAccentColor,
   ThemeMode,
 } from "../types/models";
+import { computeVisibleEngines } from "../utils/engines";
 import { normalizeThemeMode } from "../utils/format";
 import { useAppearance } from "./appearance/useAppearance";
 import { useUiScaleShortcuts } from "./appearance/useUiScaleShortcuts";
@@ -54,7 +55,6 @@ export function useAppController() {
   useUiScaleShortcuts(Boolean(settings), appearance.stepUiScale, appearance.resetUiScale);
 
   const [history, setHistory] = useState<BuildHistoryEntry[]>([]);
-  const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [patchNotesOpen, setPatchNotesOpen] = useState(false);
 
   const profilesState = useProfilesState((e) =>
@@ -92,9 +92,13 @@ export function useAppController() {
     t,
   });
   const runs = useProjectRuns({ profilesState, pipeline, showToast, t });
+  const visibleEngines = useMemo(
+    () => (settings ? computeVisibleEngines(environment.engines, settings) : []),
+    [environment.engines, settings]
+  );
   const hub = useHubProjects({
     profiles,
-    engines: environment.engines,
+    engines: visibleEngines,
     history,
     runningProfileId: pipeline.isRunning ? runs.runningProfileId ?? activeProfileId : null,
   });
@@ -187,11 +191,6 @@ export function useAppController() {
     openSurface,
   });
 
-  const { dismissActiveTaskExit } = closeFlow;
-  const closeRunDialogs = useCallback(() => {
-    setCancelDialogOpen(false);
-    dismissActiveTaskExit();
-  }, [dismissActiveTaskExit]);
   useRunOutcome({
     settings,
     language,
@@ -201,7 +200,7 @@ export function useAppController() {
     setRunningProfileId: runs.setRunningProfileId,
     setHistory,
     refreshDiskAndSdk: environment.refreshDiskAndSdk,
-    onFinished: closeRunDialogs,
+    onFinished: closeFlow.dismissActiveTaskExit,
     showToast,
     t,
   });
@@ -293,6 +292,7 @@ export function useAppController() {
     previews,
     queue,
     schedules,
+    visibleEngines,
     hub,
     cppCompile,
     gitActions,
@@ -307,7 +307,7 @@ export function useAppController() {
     history,
     setHistory,
     surfaces: { surface, openSurface, closeSurface },
-    dialogs: { cancelDialogOpen, setCancelDialogOpen, patchNotesOpen, showPatchNotes, dismissPatchNotes },
+    patchNotes: { open: patchNotesOpen, show: showPatchNotes, dismiss: dismissPatchNotes },
     actions: { changeTheme, changeAppAccent, rescanEnvironment },
   };
 }
