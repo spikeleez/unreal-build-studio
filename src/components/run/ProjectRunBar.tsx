@@ -5,6 +5,7 @@ import { useI18n } from "../../i18n";
 import { ForgeIconButton } from "../ForgeIconButton";
 import type { ProjectSlotProps } from "../hub/hubProject";
 import { BuildVerbButton } from "./BuildVerbButton";
+import { QueueNotice } from "./QueueNotice";
 import { SequenceButtons } from "./SequenceButtons";
 import { SteamOnlyButton } from "./SteamOnlyButton";
 
@@ -23,6 +24,7 @@ export const ProjectRunBar: React.FC<ProjectSlotProps> = ({ project }) => {
         <SteamOnlyButton profile={profile} />
         <SequenceButtons profile={profile} />
       </div>
+      <QueueNotice profileId={profile.id} />
       {problem && (
         <div role="alert" className="min-w-0 flex items-start gap-[7px] text-[var(--red)]">
           <CircleAlert className="w-[14px] h-[14px] mt-[6px] shrink-0" />

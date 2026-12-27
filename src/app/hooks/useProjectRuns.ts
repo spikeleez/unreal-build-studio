@@ -83,7 +83,7 @@ export function useProjectRuns({
     setDirtyDraft(false);
   };
 
-  /** The card reacts to the click at once. The events of the run take over from there. */
+  /** The card reacts to the click at once. The events of the run and of the queue take over from there. */
   const launch = async (
     profile: BuildProfile,
     mode: PipelineActionMode,
@@ -98,15 +98,9 @@ export function useProjectRuns({
     try {
       await saveLatest(profile.id);
       const receipt = await start();
-      if (receipt.queued) {
-        showToast(
-          receipt.total > 1
-            ? t(
-                `${receipt.total} builds de ${profile.name} entraram na fila.`,
-                `${receipt.total} builds of ${profile.name} joined the queue.`
-              )
-            : t(`${profile.name} entrou na fila.`, `${profile.name} joined the queue.`)
-        );
+      if (receipt.queued && wasIdle) {
+        pipeline.markStopped();
+        setRunningProfileId(null);
       }
     } catch (e) {
       if (wasIdle) {
