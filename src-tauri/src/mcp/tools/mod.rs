@@ -10,6 +10,7 @@ mod schedules;
 mod settings;
 mod storage_targets;
 mod variants;
+mod versions;
 
 pub(super) use history::find_entry as find_history_entry;
 
@@ -35,6 +36,7 @@ pub(crate) fn build_registry() -> ToolRegistry {
     schedules::register(&mut registry);
     storage_targets::register(&mut registry);
     variants::register(&mut registry);
+    versions::register(&mut registry);
     registry
 }
 

@@ -7,6 +7,7 @@ pub(crate) mod runs;
 pub(crate) mod settings;
 pub(crate) mod steam_releases;
 pub(crate) mod steam_sessions;
+pub(crate) mod versions;
 
 pub(crate) use build_copies::BuildCopyService;
 pub(crate) use environment::{EnvironmentCatalog, EnvironmentSnapshot};
@@ -16,6 +17,7 @@ pub(crate) use profiles::ProfileService;
 pub(crate) use settings::SettingsService;
 pub(crate) use steam_releases::SteamReleaseService;
 pub(crate) use steam_sessions::SteamSessionService;
+pub(crate) use versions::VersionService;
 
 pub(crate) async fn run_blocking<T, F>(task: F) -> Result<T, String>
 where
