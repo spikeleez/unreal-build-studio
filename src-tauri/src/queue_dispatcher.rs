@@ -473,6 +473,7 @@ mod tests {
             steam_preview_only: Some(true),
             git_pull: Some(false),
             only_if_new_commits: true,
+            version: None,
             platform: Some("Linux".to_string()),
             steam_depot_ids: Some(vec!["demo".to_string()]),
             steam_upload: Some(true),
