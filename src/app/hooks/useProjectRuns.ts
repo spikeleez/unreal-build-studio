@@ -11,6 +11,7 @@ import type {
   PipelineActionMode,
 } from "../../types/models";
 import { createStep, resolveVerb, type BuildStepChange } from "../../utils/buildSteps";
+import { getVersionChoice, resetVersionChoice } from "../services/versionChoice";
 import type { Translate } from "../types";
 import type { PipelineRunState } from "./usePipelineRun";
 import type { ProfilesState } from "./useProfilesState";
@@ -116,17 +117,32 @@ export function useProjectRuns({
     }
   };
 
+  /** Only a run that builds uses up the version picked on the card. */
+  const launchSteps = (
+    profile: BuildProfile,
+    steps: BuildStep[],
+    start: (overrides: ScheduleBuildOverrides | null) => Promise<RunReceipt>
+  ): Promise<void> => {
+    const builds = steps.some((step) => step.action !== "steam_only");
+    const version = builds ? getVersionChoice(profile.id) : null;
+    return launch(profile, ACTION_MODES[steps[0]?.action ?? "build"], async () => {
+      const receipt = await start(version && { version });
+      if (version) resetVersionChoice(profile.id);
+      return receipt;
+    });
+  };
+
   const runSteps: ProjectRuns["runSteps"] = (profile, steps, name = "") =>
-    launch(profile, ACTION_MODES[steps[0]?.action ?? "build"], () =>
-      runsApi.runSteps(profile.id, steps, name)
+    launchSteps(profile, steps, (overrides) =>
+      runsApi.runSteps(profile.id, steps, name, overrides)
     );
 
   const runVerb: ProjectRuns["runVerb"] = (profile, action, change) =>
     runSteps(profile, [createStep(action, { ...resolveVerb(profile, action), ...change })]);
 
   const runSequence: ProjectRuns["runSequence"] = (profile, sequence) =>
-    launch(profile, ACTION_MODES[sequence.steps[0]?.action ?? "build"], () =>
-      runsApi.runSequence(profile.id, sequence.id)
+    launchSteps(profile, sequence.steps, (overrides) =>
+      runsApi.runSequence(profile.id, sequence.id, overrides)
     );
 
   const retryRun: ProjectRuns["retryRun"] = (profile, entry) =>
