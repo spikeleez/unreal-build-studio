@@ -24,6 +24,7 @@ only when no existing one fits, and then every surface uses it.
 | Destructive confirmation | `ForgeConfirmDialog` | Deleting on a single click |
 | Chip of a project card | `ForgeChip` | Ad-hoc pill spans |
 | Icon-only button | `ForgeIconButton` (`label` is its accessible name) | A button without a name |
+| List row that is a checkbox | `ForgeCheckRow` | A checkbox beside a clickable card |
 | Selectable chip | `ForgeChoiceButton` (same `indicatorId` per single-choice group) | Swapping `forge-tab-active` + `font-semibold` on the button itself |
 
 ## 2. Floating UI (menus, dropdowns, popovers)
@@ -68,10 +69,11 @@ only when no existing one fits, and then every surface uses it.
 ## 5. State and data flow
 
 - Profiles are changed through `useProfilesState`: `upsertProfile`, `replaceProfile`,
-  `removeProfile`, `changeProfile` (debounced autosave, one timer per profile).
+  `removeProfiles`, `changeProfile` (debounced autosave, one timer per profile).
   Never call `setProfiles([...profiles, x])` from an async function: `profiles` in that
   closure is stale after the first `await`. Read `profilesRef.current` instead.
-- Removing a profile goes through `removeProfile` so a pending autosave cannot recreate it.
+- Removing profiles goes through `removeProfiles`, one call for the whole list, so a pending
+  autosave cannot recreate them and the Hub is drawn once.
 - Settings written after an `await` read `settingsRef.current`, never the `settings`
   captured by the closure, or earlier writes in the same flow are lost.
 - Compare Windows paths only with `normalizePathKey` / `isSamePath` from
@@ -99,6 +101,9 @@ only when no existing one fits, and then every surface uses it.
 - One profile per `.uproject`: `ProfileService::save` rejects a second profile for the same file.
 - Removing projects goes through `deleteProfiles` (bulk, keeps the active profile valid).
   Removing an engine removes the projects listed under it, after a `ForgeConfirmDialog`.
+- A project without an engine says why on its card (`src/utils/missingEngine.ts`): the engine is
+  on this PC but not in the Hub, is not installed, or was built from source.
+- A project with an empty association inside an engine folder is linked to that engine when added.
 - Project health checks (duplicates, missing files, wrong or broken engine links) are rules in
   `src/utils/projectAudit.ts`; add a rule there instead of special-casing the Hub.
 

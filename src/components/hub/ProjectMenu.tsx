@@ -117,6 +117,7 @@ export const ProjectMenu: React.FC<ProjectMenuProps> = ({
         label: t("Remover do Hub", "Remove from the Hub"),
         icon: <Trash2 className="w-[15px] h-[15px]" />,
         tone: "danger",
+        disabled: project.isRunning,
         onSelect: onRemove,
       },
     ],

@@ -5,7 +5,8 @@ export type SettingsSectionId =
   | "accounts"
   | "environment"
   | "mcp"
-  | "updates";
+  | "updates"
+  | "data";
 
 /** Parameters each surface accepts. A new surface starts with an entry here. */
 export interface SurfaceParamsMap {

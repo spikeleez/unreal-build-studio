@@ -8,7 +8,7 @@ export type AddEngineResult = "added" | "cancelled" | "not_an_engine";
 
 export interface HubEngineActions {
   moveEngine: (engine: EngineInstallation, delta: -1 | 1) => Promise<void>;
-  hideEngine: (engine: EngineInstallation) => Promise<void>;
+  hideEngines: (engines: readonly EngineInstallation[]) => Promise<void>;
   restoreEngine: (engine: EngineInstallation) => Promise<void>;
   addEngineFromFolder: () => Promise<AddEngineResult>;
 }
@@ -30,11 +30,13 @@ export function useHubEngines(): HubEngineActions {
     await persistSettings({ ...settings, engineOrder: order });
   };
 
-  const hideEngine: HubEngineActions["hideEngine"] = async (engine) => {
+  const hideEngines: HubEngineActions["hideEngines"] = async (engines) => {
+    const leaving = new Set(engines.map((engine) => normalizePathKey(engine.installDir)));
+    const stays = (dir: string) => !leaving.has(normalizePathKey(dir));
     await persistSettings({
       ...settings,
-      customEngines: settings.customEngines.filter((dir) => !isSamePath(dir, engine.installDir)),
-      hiddenEngines: [...withoutHidden(engine.installDir), normalizePathKey(engine.installDir)],
+      customEngines: settings.customEngines.filter(stays),
+      hiddenEngines: [...(settings.hiddenEngines ?? []).filter(stays), ...leaving],
     });
   };
 
@@ -63,5 +65,5 @@ export function useHubEngines(): HubEngineActions {
     return engines.some((e) => isSamePath(e.installDir, picked)) ? "added" : "not_an_engine";
   };
 
-  return { moveEngine, hideEngine, restoreEngine, addEngineFromFolder };
+  return { moveEngine, hideEngines, restoreEngine, addEngineFromFolder };
 }

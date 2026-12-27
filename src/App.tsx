@@ -31,7 +31,7 @@ export const App: React.FC = () => {
           />
           <div
             aria-hidden="true"
-            className="forge-top-accent-glow fixed inset-x-0 top-0 h-[360px] pointer-events-none z-0"
+            className="forge-accent-aurora fixed inset-0 pointer-events-none z-0"
           />
           <div
             aria-hidden="true"

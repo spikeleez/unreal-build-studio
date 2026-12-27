@@ -7,40 +7,7 @@ import { useI18n } from "../../i18n";
 import { ForgeMenu } from "../ForgeMenu";
 import { useMotionTokens } from "../motion/MotionPreference";
 import { ProgressRing } from "../ProgressRing";
-
-const ACTION_CLASS =
-  "h-[30px] rounded-[9px] px-[10px] flex items-center gap-[7px] text-[12.5px] leading-[16px] font-medium cursor-pointer transition-colors";
-
-const TitleBarButton: React.FC<{
-  label: string;
-  icon: React.ReactNode;
-  active?: boolean;
-  badge?: number;
-  onClick: () => void;
-  ref?: React.Ref<HTMLButtonElement>;
-}> = ({ label, icon, active = false, badge = 0, onClick, ref }) => (
-  <button
-    ref={ref}
-    type="button"
-    title={label}
-    aria-label={label}
-    aria-pressed={active}
-    onClick={onClick}
-    className={`${ACTION_CLASS} ${
-      active
-        ? "bg-[var(--fill-hover)] text-[var(--label-primary)]"
-        : "text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)]"
-    }`}
-  >
-    <span className="w-[16px] h-[16px] flex items-center justify-center shrink-0">{icon}</span>
-    <span className="max-[760px]:hidden">{label}</span>
-    {badge > 0 && (
-      <span className="min-w-[17px] h-[17px] px-[4px] rounded-full bg-[var(--fill-hover)] text-[10.5px] leading-[17px] text-center font-semibold tabular-nums text-[var(--label-primary)]">
-        {badge}
-      </span>
-    )}
-  </button>
-);
+import { TitleBarButton } from "./TitleBarButton";
 
 const UpdateButton: React.FC = () => {
   const { t } = useI18n();
@@ -84,9 +51,15 @@ const UpdateButton: React.FC = () => {
 export interface TitleBarActionsProps {
   onAddGame: () => void;
   onAddEngine: () => void;
+  /** Menu of the actions over the whole Hub. */
+  hubMenu: React.ReactNode;
 }
 
-export const TitleBarActions: React.FC<TitleBarActionsProps> = ({ onAddGame, onAddEngine }) => {
+export const TitleBarActions: React.FC<TitleBarActionsProps> = ({
+  onAddGame,
+  onAddEngine,
+  hubMenu,
+}) => {
   const { t } = useI18n();
   const { surfaces } = useAppControllerContext();
   const { isRunning, progress, buildQueue, openSurface, closeSurface, openAutoDetect, importProfile } =
@@ -112,6 +85,7 @@ export const TitleBarActions: React.FC<TitleBarActionsProps> = ({ onAddGame, onA
         active={addOpen}
         onClick={() => setAddOpen((prev) => !prev)}
       />
+      {hubMenu}
       <TitleBarButton
         label={t("Atividade", "Activity")}
         icon={

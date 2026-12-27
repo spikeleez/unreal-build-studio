@@ -33,7 +33,8 @@ export interface HubProjectsState {
 /** Coming back to the window reads the projects again, at most this often. */
 const FOCUS_REFRESH_INTERVAL_MS = 5000;
 
-type QuickInfoMap = Record<string, HubProjectQuickInfo>;
+/** Null when the project could not be read from disk. */
+type QuickInfoMap = Record<string, HubProjectQuickInfo | null>;
 
 async function inspectQuick(uprojectPath: string): Promise<QuickInfoMap> {
   try {
@@ -42,7 +43,7 @@ async function inspectQuick(uprojectPath: string): Promise<QuickInfoMap> {
     warmBranchesInBackground(info.gitRepoRoot || info.projectDir);
     return { [normalizePathKey(uprojectPath)]: info };
   } catch {
-    return {};
+    return { [normalizePathKey(uprojectPath)]: null };
   }
 }
 
@@ -85,9 +86,14 @@ export function useHubProjects({
     [configured, inspectPaths]
   );
 
+  // Reading a project runs Git, so adding or removing one must not read all the others again.
+  const readPathsRef = useRef<ReadonlySet<string>>(new Set());
   useEffect(() => {
-    void refreshHubProjects();
-  }, [refreshHubProjects]);
+    const paths = pathSignature ? pathSignature.split("|") : [];
+    const unread = paths.filter((path) => !readPathsRef.current.has(path));
+    readPathsRef.current = new Set(paths);
+    if (unread.length > 0) void inspectPaths(unread);
+  }, [inspectPaths, pathSignature]);
 
   // Branches are often switched in another app, and the chips have to show what a build would use.
   const lastFocusRefreshRef = useRef(0);
@@ -103,16 +109,17 @@ export function useHubProjects({
 
   const hubProjects = useMemo(
     () =>
-      configured.map((profile) =>
-        toHubProject(
+      configured.map((profile) => {
+        const quick = quickMap[normalizePathKey(profile.uprojectPath)];
+        return toHubProject(
           profile,
-          quickMap[normalizePathKey(profile.uprojectPath)] ??
-            getCachedHubQuick(profile.uprojectPath),
+          quick ?? getCachedHubQuick(profile.uprojectPath),
+          quick === null,
           engines,
           history,
           runningProfileId === profile.id
-        )
-      ),
+        );
+      }),
     [configured, quickMap, engines, history, runningProfileId]
   );
 

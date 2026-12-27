@@ -57,6 +57,12 @@ export interface DiscoveredUnrealProject {
   engineKind: ProjectEngineKind;
 }
 
+export interface ProfilesRemoval {
+  /** What is left. Never empty: a blank profile takes the place of the last project. */
+  profiles: BuildProfile[];
+  errors: string[];
+}
+
 export interface CppCompileProgressEvent {
   profileId: string;
   projectName: string;

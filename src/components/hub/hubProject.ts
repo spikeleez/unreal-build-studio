@@ -18,6 +18,10 @@ export interface HubProject {
   defaultBranch: string | null;
   gitDirty: boolean;
   engine: EngineInstallation | null;
+  /** What the `.uproject` says about its engine. Empty for source builds and unread projects. */
+  engineAssociation: string;
+  /** The `.uproject` was moved, deleted or is on a disconnected drive. */
+  isMissing: boolean;
   thumbnailUrl: string | null;
   /** The repository holds a shared build configuration file. */
   hasRepoConfig: boolean;
@@ -32,6 +36,7 @@ export interface ProjectSlotProps {
 export function toHubProject(
   profile: BuildProfile,
   quick: HubProjectQuickInfo | null,
+  isMissing: boolean,
   engines: EngineInstallation[],
   history: BuildHistoryEntry[],
   isRunning: boolean
@@ -45,6 +50,8 @@ export function toHubProject(
     defaultBranch: quick?.gitDefaultBranch || null,
     gitDirty: Boolean(quick?.gitDirty),
     engine: resolveEngineForProfile(profile, engines, quick?.engineAssociation || ""),
+    engineAssociation: quick?.engineAssociation ?? "",
+    isMissing,
     thumbnailUrl: quick?.thumbnailDataUrl || null,
     hasRepoConfig: Boolean(quick?.hasRepoConfig),
     lastBuild: history.find((entry) => entry.profileId === profile.id) ?? null,

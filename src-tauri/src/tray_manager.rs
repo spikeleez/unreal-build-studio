@@ -477,7 +477,9 @@ pub fn setup_tray_and_windows(app: &App) -> tauri::Result<()> {
     let settings = storage::load_settings(&state.data_dir)
         .unwrap_or_else(|_| storage::default_global_settings());
     let launch_with_tray_flag = std::env::args().any(|a| a == "--tray");
-    let start_in_tray = launch_with_tray_flag || settings.start_in_tray;
+    // A restart repeats the arguments of the launch before it, and a reset ends with the app open.
+    let start_in_tray =
+        !state.started_from_reset && (launch_with_tray_flag || settings.start_in_tray);
 
     if let Some(main_win) = app.get_webview_window("main") {
         let _ = main_win.set_icon(tauri::include_image!("icons/window-icon.png"));

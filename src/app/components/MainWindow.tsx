@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from "react";
 import { HubView } from "../../components/hub/HubView";
+import { HubMenu } from "../../components/hub/HubMenu";
 import { useAddGame } from "../../components/hub/useAddGame";
+import { useCollapsedGroups } from "../../components/hub/useCollapsedGroups";
 import { useHubDialogs } from "../../components/hub/useHubDialogs";
+import { useHubSelection } from "../../components/hub/useHubSelection";
 import { AppTitleBar } from "../../components/shell/AppTitleBar";
 import { TitleBarActions } from "../../components/shell/TitleBarActions";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -17,6 +20,8 @@ const PANEL_GUTTER_PX = 14;
 export const MainWindow: React.FC = () => {
   const { surfaces, closeFlow } = useAppControllerContext();
   const dialogs = useHubDialogs();
+  const selection = useHubSelection();
+  const collapsedGroups = useCollapsedGroups();
   const { addGame } = useAddGame();
   const canDock = useMediaQuery(PANEL_DOCK_QUERY);
 
@@ -36,6 +41,13 @@ export const MainWindow: React.FC = () => {
         <TitleBarActions
           onAddGame={() => void addGame()}
           onAddEngine={() => dialogs.openDialog({ kind: "add_engine" })}
+          hubMenu={
+            <HubMenu
+              collapsedGroups={collapsedGroups}
+              onSelectMany={selection.start}
+              onAudit={() => dialogs.openDialog({ kind: "audit" })}
+            />
+          }
         />
       </AppTitleBar>
       <main
@@ -43,7 +55,12 @@ export const MainWindow: React.FC = () => {
         style={{ paddingRight: dockedWidth }}
         className="relative z-10 flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable_both-edges] transition-[padding] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
       >
-        <HubView dialogs={dialogs} addGame={addGame} />
+        <HubView
+          dialogs={dialogs}
+          selection={selection}
+          collapsedGroups={collapsedGroups}
+          addGame={addGame}
+        />
       </main>
       <SurfaceHost />
     </>
