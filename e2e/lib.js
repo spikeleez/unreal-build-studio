@@ -17,7 +17,7 @@ async function seed(a, patch = {}) {
   const known = (await a.invoke("list_profiles")).find((x) => x.uprojectPath);
   const p = known || (await a.invoke("create_profile", { name: "Egg Smash" }));
   p.uprojectPath = "C:\\fake\\EggSmash\\EggSmash.uproject"; p.outputConfig.outputRootDir = "C:\\fake\\builds"; p.unrealConfig.targetName = "EggSmashGame";
-  Object.assign(p.steamConfig, { appId: "4601710", setLiveBranch: "rebirth" }); p.steamConfig.depots[0].depotId = "4601711";
+  Object.assign(p.steamConfig, { enabledInPipeline: true, appId: "4601710", setLiveBranch: "rebirth" }); p.steamConfig.depots[0].depotId = "4601711";
   Object.assign(p.gitConfig, { targetMode: "branch", targetBranch: "develop", dirtyPolicy: "auto_stash" });
   for (const k in patch) Object.assign(p[k], patch[k]);
   const saved = await a.invoke("save_profile", { profile: p });
@@ -26,8 +26,8 @@ async function seed(a, patch = {}) {
 }
 const profile = async (a, id) => (await a.invoke("list_profiles")).find((x) => x.id === id);
 const filesUnder = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => (f.parentPath || f.path) + "\\" + f.name) : []);
-async function launch() {
-  const app = spawn(process.env.UBS_EXE, [], { env: { ...process.env, APPDATA: "C:\\fake\\appdata", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" }, stdio: ["ignore", fs.openSync(OUT + "\\app.log", "a"), fs.openSync(OUT + "\\app.log", "a")] });
+async function launch(machine = "appdata") {
+  const app = spawn(process.env.UBS_EXE, [], { env: { ...process.env, APPDATA: "C:\\fake\\" + machine, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" }, stdio: ["ignore", fs.openSync(OUT + "\\app.log", "a"), fs.openSync(OUT + "\\app.log", "a")] });
   let browser = null;
   for (let i = 0; i < 40 && !browser; i++) { await sleep(1000); browser = await chromium.connectOverCDP("http://127.0.0.1:9222").catch(() => null); }
   if (!browser) { diagnose(); app.kill(); throw new Error("WebView2 did not open the debugging port"); }
@@ -35,7 +35,7 @@ async function launch() {
   for (let i = 0; i < 60 && !page; i++) { page = browser.contexts().flatMap((c) => c.pages()).find((p) => /tauri\.localhost\/?(index\.html)?$/.test(p.url())) || null; if (!page) await sleep(500); }
   if (!page) throw new Error("main window not found: " + browser.contexts().flatMap((c) => c.pages()).map((p) => p.url()));
   const invoke = (cmd, args) => page.evaluate(([c, a]) => window.__TAURI_INTERNALS__.invoke(c, a).then((v) => ({ v }), (e) => ({ e: String(e) })), [cmd, args || {}]).then((r) => { if (r.e !== undefined) throw new Error(`${cmd}: ${r.e}`); return r.v; });
-  await page.evaluate(() => { window.__EV = []; for (const n of ["steam-guard-prompt", "steam-guard-resolved", "steam-session-changed", "pipeline-started", "pipeline-finished", "build-queue-dispatch-failed"]) { const id = window.__TAURI_INTERNALS__.transformCallback((e) => window.__EV.push({ n, p: e.payload })); window.__TAURI_INTERNALS__.invoke("plugin:event|listen", { event: n, target: { kind: "Any" }, handler: id }); } });
+  await page.evaluate(() => { window.__EV = []; for (const n of ["steam-guard-prompt", "steam-guard-resolved", "steam-session-changed", "pipeline-started", "pipeline-finished", "build-queue-dispatch-failed", "version-conflict"]) { const id = window.__TAURI_INTERNALS__.transformCallback((e) => window.__EV.push({ n, p: e.payload })); window.__TAURI_INTERNALS__.invoke("plugin:event|listen", { event: n, target: { kind: "Any" }, handler: id }); } });
   const events = (n) => page.evaluate((n) => window.__EV.filter((e) => e.n === n).map((e) => e.p), n);
   const waitEvent = async (n, count = 1, max = 60) => { for (let i = 0; i < max * 4; i++) { const e = await events(n); if (e.length >= count) return e[e.length - 1]; await sleep(250); } throw new Error("event not seen: " + n); };
   const shot = (n) => page.screenshot({ path: `${OUT}\\${n}.jpg`, type: "jpeg", quality: 60 }).then(() => printPicture(n)).catch((e) => console.log("screenshot failed", n, e.message));

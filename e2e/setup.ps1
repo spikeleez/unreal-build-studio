@@ -45,4 +45,10 @@ foreach ($hive in 'HKLM:', 'HKCU:') {
   New-Item $key -Force | Out-Null
   Set-ItemProperty $key 'unreal-build-studio.exe' '--remote-debugging-port=9222'
 }
+# Google Drive on this machine, for the app and nobody else.
+New-Item C:\fake\drive -ItemType Directory -Force | Out-Null
+$openssl = 'C:\Program Files\Git\usr\bin\openssl.exe'
+& $openssl req -x509 -newkey rsa:2048 -nodes -days 2 -keyout C:\fake\drive\key.pem -out C:\fake\drive\cert.pem -subj '/CN=www.googleapis.com' -addext 'subjectAltName=DNS:www.googleapis.com,DNS:oauth2.googleapis.com' 2>$null
+Import-Certificate -FilePath C:\fake\drive\cert.pem -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+Add-Content C:\Windows\System32\drivers\etc\hosts "`n127.0.0.1 www.googleapis.com`n127.0.0.1 oauth2.googleapis.com"
 exit 0
