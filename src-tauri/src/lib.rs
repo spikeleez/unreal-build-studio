@@ -50,7 +50,7 @@ use models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, CloudAccount,
     CloudAccountSecret, CloudAuthKind, CloudDriveRoot, CloudLinkInfo, CloudProviderKind,
     CloudRemoteFolder, DiscoveredUnrealProject, DiskVolumeInfo, EngineInstallation,
-    GitBranchPullResult, GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary,
+    GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary,
     GitRepoStatus, GitSubmoduleSyncResult, GlobalSecretsStatus, GlobalSettings,
     HubProjectQuickInfo, IdeInstallation,
     OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileImportPreview,
@@ -556,27 +556,6 @@ async fn git_sync_submodules(
 }
 
 #[tauri::command]
-async fn git_pull_branch(
-    state: State<'_, AppState>,
-    repo_dir: String,
-    branch: String,
-    checkout: Option<bool>,
-) -> Result<GitBranchPullResult, String> {
-    let data_dir = state.data_dir.clone();
-    let should_checkout = checkout.unwrap_or(false);
-    run_blocking(move || {
-        let pat = vault::get_github_pat(&data_dir).unwrap_or_default();
-        git_ops::pull_branch(
-            Path::new(&repo_dir),
-            &branch,
-            should_checkout,
-            optional_pat(&pat),
-        )
-    })
-    .await
-}
-
-#[tauri::command]
 async fn git_build_copy_status(
     state: State<'_, AppState>,
     profile_id: String,
@@ -600,21 +579,21 @@ async fn git_remove_build_copy(
 #[tauri::command]
 async fn get_version_outlook(
     state: State<'_, AppState>,
-    profile_id: String,
+    profile: BuildProfile,
     refresh: bool,
 ) -> Result<VersionOutlook, String> {
     let versions = state.versions();
-    run_blocking(move || versions.outlook(&profile_id, refresh)).await
+    run_blocking(move || versions.outlook(&profile, refresh)).await
 }
 
 #[tauri::command]
 async fn preview_version_choice(
     state: State<'_, AppState>,
-    profile_id: String,
+    profile: BuildProfile,
     choice: VersionChoice,
 ) -> Result<VersionPreview, String> {
     let versions = state.versions();
-    run_blocking(move || versions.preview(&profile_id, &choice)).await
+    run_blocking(move || versions.preview(&profile, &choice)).await
 }
 
 #[tauri::command]
@@ -1453,7 +1432,6 @@ pub fn run() {
             git_sync_remote_head,
             git_fetch,
             git_checkout_branch,
-            git_pull_branch,
             git_sync_submodules,
             git_build_copy_status,
             git_remove_build_copy,

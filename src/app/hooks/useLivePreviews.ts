@@ -10,7 +10,7 @@ import type {
   VdfPreview,
 } from "../../types/models";
 import { getSelectedConfigurations } from "../../utils/buildConfigurations";
-import { resolveTargetBranchDisplay, resolveTargetCommitDisplay } from "../../utils/format";
+import { resolveGitTarget, resolveTargetCommit } from "../../utils/gitTarget";
 import type { SurfaceId } from "../surfaces/surfaceTypes";
 
 const PREVIEW_DEBOUNCE_MS = 65;
@@ -63,8 +63,12 @@ export function useLivePreviews(
     if (!activeProfile) return;
     let cancelled = false;
     const projName = resolveProjectName(activeProfile, inspection);
-    const branch = resolveTargetBranchDisplay(activeProfile, gitStatus, ghSummary);
-    const shortSha = resolveTargetCommitDisplay(activeProfile, gitStatus, ghSummary);
+    const target = resolveGitTarget(activeProfile.gitConfig, {
+      openBranch: gitStatus?.currentBranch ?? null,
+      defaultBranch: ghSummary?.defaultBranch || gitStatus?.defaultBranch || null,
+    });
+    const branch = target.name;
+    const shortSha = resolveTargetCommit(target, gitStatus);
     const selectedConfigs = getSelectedConfigurations(activeProfile.unrealConfig);
 
     const timer = setTimeout(() => {

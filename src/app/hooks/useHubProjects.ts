@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api/tauri";
 import { toHubProject, type HubProject } from "../../components/hub/hubProject";
 import type {
@@ -28,6 +28,9 @@ export interface HubProjectsState {
   refreshHubProject: (profileId: string) => Promise<void>;
   refreshHubProjects: () => Promise<void>;
 }
+
+/** Coming back to the window reads the projects again, at most this often. */
+const FOCUS_REFRESH_INTERVAL_MS = 5000;
 
 type QuickInfoMap = Record<string, HubProjectQuickInfo>;
 
@@ -83,6 +86,18 @@ export function useHubProjects({
 
   useEffect(() => {
     void refreshHubProjects();
+  }, [refreshHubProjects]);
+
+  // Branches are often switched in another app, and the chips have to show what a build would use.
+  const lastFocusRefreshRef = useRef(0);
+  useEffect(() => {
+    const onFocus = () => {
+      if (Date.now() - lastFocusRefreshRef.current < FOCUS_REFRESH_INTERVAL_MS) return;
+      lastFocusRefreshRef.current = Date.now();
+      void refreshHubProjects();
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, [refreshHubProjects]);
 
   const hubProjects = useMemo(

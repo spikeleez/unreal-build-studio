@@ -15,6 +15,7 @@ export interface HubProject {
   /** Null when the project is not inside a Git repository. */
   gitRoot: string | null;
   checkedOutBranch: string | null;
+  defaultBranch: string | null;
   gitDirty: boolean;
   engine: EngineInstallation | null;
   thumbnailUrl: string | null;
@@ -41,6 +42,7 @@ export function toHubProject(
     projectDir: quick?.projectDir || getParentDir(profile.uprojectPath),
     gitRoot: quick?.gitRepoRoot || null,
     checkedOutBranch: quick?.gitBranch || null,
+    defaultBranch: quick?.gitDefaultBranch || null,
     gitDirty: Boolean(quick?.gitDirty),
     engine: resolveEngineForProfile(profile, engines, quick?.engineAssociation || ""),
     thumbnailUrl: quick?.thumbnailDataUrl || null,
