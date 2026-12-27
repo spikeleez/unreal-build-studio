@@ -21,6 +21,7 @@ import {
   type ScreenId,
 } from "../components/ForgeUI";
 import { ProjectPageBody } from "../components/projectPage/ProjectPageBody";
+import { SteamDefaultBranchNotice } from "../components/SteamDefaultBranchNotice";
 
 export const SteamView: React.FC<{
   profile: BuildProfile;
@@ -258,6 +259,7 @@ export const SteamView: React.FC<{
                 />
               </ForgeFieldLabel>
             )}
+            <SteamDefaultBranchNotice config={sc} />
 
             <div className="flex flex-col gap-[8px] pt-[2px]">
               <ForgeCheckbox

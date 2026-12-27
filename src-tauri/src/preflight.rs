@@ -7,6 +7,7 @@ use crate::models::{
 };
 use crate::output_mgr::get_volume_space;
 use crate::plan::PipelinePlan;
+use crate::steam::resolve_depot_content_root;
 use crate::unreal::{check_engine_version_warning, resolve_engine_for_project};
 use std::path::{Path, PathBuf};
 
@@ -384,10 +385,22 @@ fn check_steam(input: &PreflightInput, will_build: bool, report: &mut ReportBuil
         report.error("steam.depots", "steam", "Depots", format!("Sem Depot ID: {}", missing.join(", ")));
     }
 
+    if cfg.targets_default_branch() {
+        report.warn(
+            "steam.branch",
+            "steam",
+            "Branch Steam",
+            format!(
+                "A Steam não deixa ativar a default pelo upload. A build será enviada sem branch; ative-a em {}",
+                cfg.builds_page_url()
+            ),
+        );
+    }
+
     if !will_build {
         match input.existing_output_override.map(str::trim).filter(|p| !p.is_empty()) {
             Some(dir) if Path::new(dir).is_dir() => {
-                report.ok("steam.content", "steam", "Conteúdo para upload", dir)
+                check_upload_content(input.profile, Path::new(dir), report)
             }
             Some(dir) => report.error(
                 "steam.content",
@@ -403,6 +416,52 @@ fn check_steam(input: &PreflightInput, will_build: bool, report: &mut ReportBuil
             ),
             None => {}
         }
+    }
+}
+
+fn has_root_executable(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .any(|e| e.path().extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")))
+    })
+}
+
+fn check_upload_content(profile: &BuildProfile, build_dir: &Path, report: &mut ReportBuilder) {
+    let steam = &profile.steam_config;
+    let unreal = &profile.unreal_config;
+    let expects_exe = unreal.platform == "Win64" && !unreal.no_bootstrap_exe;
+    let mut roots: Vec<String> = Vec::new();
+    let mut without_exe: Vec<String> = Vec::new();
+    for depot in steam.depots.iter().filter(|d| d.enabled) {
+        let root = resolve_depot_content_root(
+            depot,
+            steam,
+            Some(build_dir),
+            &unreal.platform,
+            &unreal.server_platform,
+        );
+        if roots.contains(&root) {
+            continue;
+        }
+        if expects_exe && depot.source_target == "client" && !has_root_executable(Path::new(&root)) {
+            without_exe.push(root.clone());
+        }
+        roots.push(root);
+    }
+
+    if without_exe.is_empty() {
+        report.ok("steam.content", "steam", "Conteúdo para upload", roots.join(", "));
+    } else {
+        report.warn(
+            "steam.content",
+            "steam",
+            "Conteúdo para upload",
+            format!(
+                "Nenhum .exe na raiz de {}. O jogo pode não abrir pela Steam: escolha a pasta que contém o executável.",
+                without_exe.join(", ")
+            ),
+        );
     }
 }
 

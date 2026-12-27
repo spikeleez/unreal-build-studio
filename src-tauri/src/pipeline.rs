@@ -1131,6 +1131,17 @@ fn execute_inner(
         steam_uploaded = true;
         stages_executed.push("Steam Upload".to_string());
         sink.emit("steam", "success", "Pipeline SteamPipe finalizada com sucesso!");
+        if !profile.steam_config.preview_only && profile.steam_config.auto_live_branch().is_none() {
+            sink.emit(
+                "steam",
+                "info",
+                &format!(
+                    "A build {} foi enviada sem ativar nenhuma branch. Para colocá-la na default ou em outra branch, abra {}",
+                    steam_build_id.as_deref().unwrap_or("nova"),
+                    profile.steam_config.builds_page_url()
+                ),
+            );
+        }
         artifacts
             .hook_context
             .set("STEAM_BUILD_ID", steam_build_id.clone().unwrap_or_default());
@@ -1226,8 +1237,8 @@ fn execute_inner(
             None
         },
         steam_build_id,
-        steam_branch: if steam_uploaded && !profile.steam_config.set_live_branch.trim().is_empty() {
-            Some(profile.steam_config.set_live_branch.clone())
+        steam_branch: if steam_uploaded {
+            profile.steam_config.auto_live_branch().map(str::to_string)
         } else {
             None
         },

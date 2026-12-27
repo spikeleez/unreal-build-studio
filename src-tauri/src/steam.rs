@@ -108,7 +108,7 @@ fn vdf_escape(val: &str) -> String {
     val.replace('\\', "/").replace('"', "\\\"")
 }
 
-fn resolve_depot_content_root(
+pub fn resolve_depot_content_root(
     depot: &SteamDepotConfig,
     steam_cfg: &SteamConfig,
     archive_dir: Option<&Path>,
@@ -263,11 +263,8 @@ pub fn generate_vdf_preview(
         "\t\"ContentRoot\"\t\t\"{}\"\n",
         vdf_escape(&app_content_root)
     ));
-    if !steam_cfg.set_live_branch.trim().is_empty() {
-        app_body.push_str(&format!(
-            "\t\"SetLive\"\t\t\"{}\"\n",
-            vdf_escape(steam_cfg.set_live_branch.trim())
-        ));
+    if let Some(branch) = steam_cfg.auto_live_branch() {
+        app_body.push_str(&format!("\t\"SetLive\"\t\t\"{}\"\n", vdf_escape(branch)));
     }
     app_body.push_str(&format!(
         "\t\"Preview\"\t\t\"{}\"\n",
@@ -542,6 +539,7 @@ pub fn run_steampipe_upload(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage::create_blank_profile;
 
     #[test]
     fn steam_guard_mobile_confirm_does_not_prompt_twice_and_resolves_on_ok() {
@@ -572,6 +570,23 @@ mod tests {
             classify_steamcmd_line("Waiting for user info...OK", &mut active, &mut err_pending),
             SteamLineAction::None
         );
+    }
+
+    #[test]
+    fn set_live_is_only_written_for_beta_branches() {
+        let mut config = create_blank_profile("Game", "D:\\Builds").steam_config;
+        config.app_id = "480000".to_string();
+        let app_vdf = |config: &SteamConfig| {
+            generate_vdf_preview(config, None, "profile", "desc", None, "Win64", "Linux").app_vdf_content
+        };
+
+        config.set_live_branch = " beta ".to_string();
+        assert!(app_vdf(&config).contains("\"SetLive\"\t\t\"beta\""));
+
+        for branch in ["", "default", " Default "] {
+            config.set_live_branch = branch.to_string();
+            assert!(!app_vdf(&config).contains("SetLive"), "branch {branch:?}");
+        }
     }
 
     #[test]

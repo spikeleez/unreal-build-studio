@@ -45,6 +45,7 @@ import {
   getSelectedConfigVariant,
   withConfigVariant,
 } from "../components/ConfigVariants";
+import { getAutoLiveBranch } from "../utils/steamBranch";
 import { findLatestUploadableBuild, resolveUploadSourceDir } from "../utils/uploadSource";
 
 export type ReviewScope = "full" | "build" | "upload";
@@ -416,7 +417,7 @@ export const ReviewView: React.FC<{
                   value={
                     profile.steamConfig.previewOnly
                       ? t("Preview dry-run (não envia)", "Preview dry-run (no upload)")
-                      : profile.steamConfig.setLiveBranch ||
+                      : getAutoLiveBranch(profile.steamConfig) ||
                         t("Não ativar branch", "Do not set branch live")
                   }
                 />
@@ -454,14 +455,17 @@ export const ReviewView: React.FC<{
             <ForgeCheckbox
               checked={confirmUpload}
               onChange={setConfirmUpload}
-              label={t(
-                `Confirmo o envio e eventual ativação na branch "${
-                  profile.steamConfig.setLiveBranch || "sem branch"
-                }".`,
-                `I confirm uploading and promoting to branch "${
-                  profile.steamConfig.setLiveBranch || "no live branch"
-                }".`
-              )}
+              label={
+                getAutoLiveBranch(profile.steamConfig)
+                  ? t(
+                      `Confirmo o envio e a ativação na branch "${getAutoLiveBranch(profile.steamConfig)}".`,
+                      `I confirm uploading and setting it live on branch "${getAutoLiveBranch(profile.steamConfig)}".`
+                    )
+                  : t(
+                      "Confirmo o envio, sem ativar nenhuma branch.",
+                      "I confirm uploading without setting any branch live."
+                    )
+              }
             />
           )}
         </ForgeCard>
