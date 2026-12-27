@@ -6,7 +6,16 @@ import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry, BuildStatus } from "../../types/models";
 import { formatRelativePtBr } from "../../utils/format";
-import type { ProjectSlotProps } from "./hubProject";
+import {
+  describeResult,
+  findResultToShow,
+  isWaitingToGoLive,
+  onlyUploadIsMissing,
+  resultsOfSameClick,
+} from "../../utils/runResults";
+import { describeSteamResult } from "../../utils/steamBranch";
+import { useSteamRelease } from "../run/useSteamRelease";
+import type { HubProject, ProjectSlotProps } from "./hubProject";
 
 const STATUS_ICON: Record<BuildStatus, { icon: React.ReactNode; className: string }> = {
   success: { icon: <CircleCheck className="w-[14px] h-[14px]" />, className: "text-[var(--green)]" },
@@ -26,36 +35,37 @@ interface StatusAction {
 const LINK_CLASS =
   "shrink-0 rounded-[5px] text-[12px] leading-[16px] font-medium text-[var(--profile-ink)] hover:underline underline-offset-[3px] cursor-pointer";
 
-function useStatusActions(project: ProjectSlotProps["project"], entry: BuildHistoryEntry | null): StatusAction[] {
+function useStatusActions(project: HubProject, entry: BuildHistoryEntry): StatusAction[] {
   const { t } = useI18n();
-  const { openSurface, retryRun, isRunning, showToast } = useWorkspace();
-  if (!entry) return [];
+  const { openSurface, retryRun, showToast } = useWorkspace();
+  const releaseActions = useSteamRelease(project.profile, entry);
 
+  const retry: StatusAction = {
+    id: "retry",
+    label: onlyUploadIsMissing(entry)
+      ? t("Enviar de novo", "Upload again")
+      : t("Tentar de novo", "Try again"),
+    run: () => void retryRun(project.profile, entry),
+  };
   if (entry.status === "failed") {
     return [
+      retry,
       {
         id: "log",
         label: t("Ver log", "View log"),
         run: () => openSurface("console", { params: { historyEntryId: entry.id } }),
       },
-      ...(isRunning
-        ? []
-        : [
-            {
-              id: "retry",
-              label: t("Tentar de novo", "Try again"),
-              run: () => void retryRun(project.profile, entry),
-            },
-          ]),
     ];
   }
+  if (entry.status === "cancelled") return [retry];
+  if (isWaitingToGoLive(entry)) return releaseActions;
 
   const actions: StatusAction[] = [];
   const driveLink = entry.cloudUploads?.find((upload) => upload.webViewLink)?.webViewLink;
   if (driveLink) {
     actions.push({ id: "drive", label: "Drive", run: () => void openUrl(driveLink) });
   }
-  if (entry.status === "success" && entry.outputPath) {
+  if (entry.outputPath) {
     actions.push({
       id: "folder",
       label: t("Abrir pasta", "Open folder"),
@@ -66,20 +76,12 @@ function useStatusActions(project: ProjectSlotProps["project"], entry: BuildHist
   return actions;
 }
 
-/** Result of the last build and what is worth doing with it. */
-export const ProjectStatusLine: React.FC<ProjectSlotProps> = ({ project }) => {
+const LastResult: React.FC<ProjectSlotProps & { last: BuildHistoryEntry }> = ({ project, last }) => {
   const { t, lang } = useI18n();
-  const { openSurface } = useWorkspace();
-  const entry = project.lastBuild;
+  const { history, openSurface } = useWorkspace();
+  const results = resultsOfSameClick(history, last);
+  const entry = findResultToShow(results);
   const actions = useStatusActions(project, entry);
-
-  if (!entry) {
-    return (
-      <span className="text-[12px] leading-[16px] text-[var(--label-secondary)]">
-        {t("Nenhuma build ainda", "No builds yet")}
-      </span>
-    );
-  }
 
   const status = STATUS_ICON[entry.status];
   const statusLabel: Record<BuildStatus, string> = {
@@ -87,16 +89,22 @@ export const ProjectStatusLine: React.FC<ProjectSlotProps> = ({ project }) => {
     failed: t("Falhou", "Failed"),
     cancelled: t("Cancelada", "Cancelled"),
   };
+  const failures = results.filter((result) => result.status === "failed").length;
+  const outcome =
+    results.length > 1 && failures > 0
+      ? t(`${failures} de ${results.length} falhou`, `${failures} of ${results.length} failed`)
+      : entry.status !== "success" && statusLabel[entry.status];
+  const builds = entry.status === "success" ? results : [entry];
   const details = [
+    outcome,
     entry.version && `v${entry.version}`,
-    entry.configuration,
-    entry.steamUploaded &&
-      (entry.steamBranch ? t(`Steam em ${entry.steamBranch}`, `Steam on ${entry.steamBranch}`) : "Steam"),
+    ...builds.map(describeResult),
+    isWaitingToGoLive(entry) && describeSteamResult(entry, t),
     formatRelativePtBr(entry.finishedAt, lang),
   ].filter(Boolean);
 
   return (
-    <div className="min-w-0 flex items-center gap-[10px]">
+    <div className="min-w-0 flex flex-wrap items-center gap-x-[10px] gap-y-[4px]">
       <button
         type="button"
         onClick={() =>
@@ -114,10 +122,7 @@ export const ProjectStatusLine: React.FC<ProjectSlotProps> = ({ project }) => {
         <span className={`shrink-0 ${status.className}`} aria-label={statusLabel[entry.status]}>
           {status.icon}
         </span>
-        <span className="min-w-0 truncate">
-          {entry.status !== "success" && `${statusLabel[entry.status]} · `}
-          {details.join(" · ")}
-        </span>
+        <span className="min-w-0 truncate">{details.join(" · ")}</span>
       </button>
       {actions.map((action) => (
         <button key={action.id} type="button" onClick={action.run} className={LINK_CLASS}>
@@ -125,5 +130,16 @@ export const ProjectStatusLine: React.FC<ProjectSlotProps> = ({ project }) => {
         </button>
       ))}
     </div>
+  );
+};
+
+/** Result of the last build and what is worth doing with it. */
+export const ProjectStatusLine: React.FC<ProjectSlotProps> = ({ project }) => {
+  const { t } = useI18n();
+  if (project.lastBuild) return <LastResult project={project} last={project.lastBuild} />;
+  return (
+    <span className="text-[12px] leading-[16px] text-[var(--label-secondary)]">
+      {t("Nenhuma build ainda", "No builds yet")}
+    </span>
   );
 };

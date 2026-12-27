@@ -13,7 +13,7 @@ export type SteamReadiness =
 
 export function resolveSteamReadiness(
   config: Pick<SteamConfig, "appId" | "depots">,
-  session: SteamSessionStatus
+  session: Pick<SteamSessionStatus, "state" | "accountMasked">
 ): SteamReadiness {
   const hasAppId = config.appId.trim() !== "";
   // A game that never goes to Steam has nothing to fix.

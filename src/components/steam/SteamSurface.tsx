@@ -8,7 +8,7 @@ import { useI18n } from "../../i18n";
 import type { SteamConfig } from "../../types/models";
 import { STEAMWORKS_SDK_URL } from "../../utils/steamLinks";
 import { ForgeButton, ForgeSwitch, ForgeTextField } from "../ForgeUI";
-import { SteamDefaultBranchNotice } from "../SteamDefaultBranchNotice";
+import { SteamDefaultPublishField } from "../run/SteamDefaultPublishField";
 import {
   SurfaceAdvanced,
   SurfaceBody,
@@ -159,7 +159,7 @@ export const SteamSurface: React.FC<SurfaceProps<"steam">> = () => {
             </div>
           </SurfaceRow>
         </SurfaceRows>
-        <SteamDefaultBranchNotice config={config} />
+        <SteamDefaultPublishField appId={config.appId} />
       </SurfaceSection>
 
       <SurfaceSection title="Depots">

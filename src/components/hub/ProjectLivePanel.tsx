@@ -5,6 +5,7 @@ import {
   Copy,
   GitBranch,
   Loader2,
+  SkipForward,
   SquareTerminal,
   X,
 } from "lucide-react";
@@ -14,6 +15,7 @@ import { useElapsedSecs } from "../../hooks/useElapsedSecs";
 import { useRunLog } from "../../hooks/useRunLog";
 import { useI18n } from "../../i18n";
 import { formatDurationSecs } from "../../utils/format";
+import { describeQueuedBuild, findRunningBuild } from "../../utils/queuedBuild";
 import { describePipelineStage, type PipelineStageKind } from "../../utils/pipelineStages";
 import { BrandIconSteamMono, BrandIconUnreal } from "../BrandIcons";
 import { ForgeIconButton } from "../ForgeIconButton";
@@ -63,15 +65,24 @@ const LastLogLine: React.FC = () => {
 /** Takes the place of the run bar and of the status line while the project builds. */
 export const ProjectLivePanel: React.FC<ProjectSlotProps> = ({ project }) => {
   const { t } = useI18n();
-  const { progress, runStartedAt, openSurface, buildQueue, showToast } = useWorkspace();
+  const { history, progress, runStartedAt, openSurface, buildQueue, showToast } = useWorkspace();
   const elapsed = useElapsedSecs(runStartedAt);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [cancelling, setCancelling] = useState(false);
 
   const stage = describePipelineStage(progress?.stage, t);
+  const running = findRunningBuild(buildQueue.queue, project.profile.id);
+  const batch = running?.batch ?? null;
+  const hasNextInClick = Boolean(batch && batch.index < batch.total);
   const queued = buildQueue.queue.items.filter(
-    (item) => item.status === "pending" && item.profileId === project.profile.id
+    (item) =>
+      item.status === "pending" &&
+      item.profileId === project.profile.id &&
+      (!batch || item.batch?.id !== batch.id)
   ).length;
+
+  const skipToNext = () =>
+    void api.cancelPipeline(true).catch((e: unknown) => showToast(String(e)));
 
   const cancel = async () => {
     setCancelling(true);
@@ -91,6 +102,16 @@ export const ProjectLivePanel: React.FC<ProjectSlotProps> = ({ project }) => {
         <span className="min-w-0 truncate text-[13px] leading-[17px] font-semibold text-[var(--label-primary)]">
           {cancelling ? t("Cancelando", "Cancelling") : stage.label}
         </span>
+        {running && (
+          <span className="min-w-0 truncate text-[12px] leading-[16px] text-[var(--label-secondary)]">
+            {[
+              batch && batch.total > 1 && t(`${batch.index} de ${batch.total}`, `${batch.index} of ${batch.total}`),
+              describeQueuedBuild(running, history),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        )}
         <span className="shrink-0 text-[12px] leading-[16px] tabular-nums text-[var(--label-secondary)]">
           {formatDurationSecs(elapsed)}
         </span>
@@ -106,8 +127,21 @@ export const ProjectLivePanel: React.FC<ProjectSlotProps> = ({ project }) => {
         >
           <SquareTerminal className="w-[16px] h-[16px]" />
         </ForgeIconButton>
+        {hasNextInClick && (
+          <ForgeIconButton
+            label={t("Pular para a próxima build", "Skip to the next build")}
+            disabled={cancelling}
+            onClick={skipToNext}
+          >
+            <SkipForward className="w-[16px] h-[16px]" />
+          </ForgeIconButton>
+        )}
         <ForgeIconButton
-          label={t("Cancelar a build", "Cancel the build")}
+          label={
+            hasNextInClick
+              ? t("Cancelar todas", "Cancel all")
+              : t("Cancelar a build", "Cancel the build")
+          }
           disabled={cancelling}
           onClick={() => setConfirmingCancel(true)}
         >
@@ -121,7 +155,11 @@ export const ProjectLivePanel: React.FC<ProjectSlotProps> = ({ project }) => {
       <SteamGuardInline project={project} />
       <ForgeConfirmDialog
         open={confirmingCancel}
-        title={t("Cancelar esta build?", "Cancel this build?")}
+        title={
+          hasNextInClick
+            ? t("Cancelar esta build e as próximas?", "Cancel this build and the next ones?")
+            : t("Cancelar esta build?", "Cancel this build?")
+        }
         message={t(
           "O que já foi gerado continua no disco e a versão não avança.",
           "Files already generated stay on disk and the version does not advance."

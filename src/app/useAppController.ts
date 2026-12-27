@@ -193,10 +193,8 @@ export function useAppController() {
   );
   useTrayBridge({
     profilesState,
-    history,
-    previewOutDir: previews.previewOutDir,
     selectProfile: activeProject.selectProfile,
-    startPipeline: runs.startPipeline,
+    runVerb: runs.runVerb,
     openSurface,
   });
 
@@ -214,17 +212,20 @@ export function useAppController() {
     t,
   });
   useAutomationRunEvents({
-    onAutomatedRunStarted: (event) => {
+    onRunStarted: (event) => {
       runs.setRunningProfileId(event.profileId);
-      pipeline.beginAutomatedRun(event.mode);
+      pipeline.beginRun(event.mode, t);
     },
-    onDispatchFailed: (event) =>
+    onDispatchFailed: (event) => {
+      pipeline.markStopped();
+      runs.setRunningProfileId(null);
       showToast(
         t(
           `Não foi possível iniciar ${event.profileName} pela fila: ${event.error}`,
           `Could not start ${event.profileName} from the queue: ${event.error}`
         )
-      ),
+      );
+    },
   });
 
   useTauriEvent<McpProfilesChangedEvent>("mcp-profiles-changed", async (event) => {

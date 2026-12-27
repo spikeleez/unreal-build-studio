@@ -51,6 +51,11 @@ impl SteamReleaseService {
         self.record(&entry.id, status)
     }
 
+    /// Records that the build was published by hand on the Steamworks site.
+    pub(crate) fn confirm(&self, entry_id: &str) -> Result<Vec<BuildHistoryEntry>, String> {
+        self.record(entry_id, SteamLiveStatus::Live)
+    }
+
     fn record(&self, entry_id: &str, status: SteamLiveStatus) -> Result<Vec<BuildHistoryEntry>, String> {
         storage::modify_history(&self.data_dir, |history| {
             if let Some(saved) = history.iter_mut().find(|saved| saved.id == entry_id) {
