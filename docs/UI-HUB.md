@@ -116,7 +116,7 @@ Actions behind the slots live in one hook per domain, composed by `useAppControl
 | Hook | Holds | Owner |
 | --- | --- | --- |
 | `src/app/hooks/useProjectRuns.ts` | start, queue, upload, sequences | Build runs |
-| `src/app/hooks/useGitActions.ts` | fetch, pull, checkout, submodules | Git and versions |
+| `src/app/hooks/useGitActions.ts` | open a branch in the project folder, submodules | Git and versions |
 | `src/app/hooks/usePipelineRun.ts` | progress, logs, outcome, Steam Guard state | Shell, Steam for the prompt |
 
 Rules for a slot:
