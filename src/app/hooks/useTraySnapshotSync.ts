@@ -1,10 +1,10 @@
-import { useEffect, useMemo, type MutableRefObject } from "react";
+import { useEffect, useMemo } from "react";
 import { api } from "../../api/tauri";
 import type { TraySnapshot } from "../../types/models";
 import { buildTraySnapshot, type TraySnapshotInput } from "../services/traySnapshot";
 
 export type TraySnapshotSource = Omit<TraySnapshotInput, "elapsedSecs"> & {
-  elapsedSecsRef: MutableRefObject<number>;
+  runStartedAt: number | null;
 };
 
 export function useTraySnapshotSync(source: TraySnapshotSource, enabled: boolean): TraySnapshot {
@@ -17,11 +17,10 @@ export function useTraySnapshotSync(source: TraySnapshotSource, enabled: boolean
     engines,
     engineAssociation,
     history,
-    existingUploadDir,
     previewOutDir,
     isRunning,
     progress,
-    elapsedSecsRef,
+    runStartedAt,
     lastRunError,
     lastRunErrorStage,
     stageTrack,
@@ -39,11 +38,10 @@ export function useTraySnapshotSync(source: TraySnapshotSource, enabled: boolean
         engines,
         engineAssociation,
         history,
-        existingUploadDir,
-        previewOutDir,
+            previewOutDir,
         isRunning,
         progress,
-        elapsedSecs: elapsedSecsRef.current,
+        elapsedSecs: runStartedAt ? Math.floor((Date.now() - runStartedAt) / 1000) : 0,
         lastRunError,
         lastRunErrorStage,
         stageTrack,
@@ -58,11 +56,10 @@ export function useTraySnapshotSync(source: TraySnapshotSource, enabled: boolean
       engines,
       engineAssociation,
       history,
-      existingUploadDir,
-      previewOutDir,
+        previewOutDir,
       isRunning,
       progress,
-      elapsedSecsRef,
+      runStartedAt,
       lastRunError,
       lastRunErrorStage,
       stageTrack,

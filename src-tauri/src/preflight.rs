@@ -1,14 +1,17 @@
+use crate::build_packages::UploadContent;
 use crate::build_source::{builds_open_branch, builds_without_repository, resolve_target_ref};
 use crate::config_variants::{find_config_variant, OverlayRegistry};
 use crate::discovery::{discover_unreal_engines, inspect_steam_sdk, inspect_uproject};
 use crate::git_ops::inspect_git_repo;
 use crate::models::{
-    BuildProfile, GlobalSettings, PipelineActionMode,
-    PreflightCheck, PreflightReport, PreflightStatus, ProfileSecrets,
+    BuildProfile, GlobalSettings, PipelineActionMode, PreflightCheck, PreflightReport,
+    PackageStorage, PreflightStatus, ProfileSecrets, SteamSessionState,
 };
 use crate::output_mgr::get_volume_space;
 use crate::plan::PipelinePlan;
 use crate::steam::resolve_depot_content_root;
+use crate::steam_session;
+use crate::vault;
 use crate::unreal::{check_engine_version_warning, resolve_engine_for_project};
 use std::path::{Path, PathBuf};
 
@@ -16,11 +19,13 @@ const LOW_DISK_WARN_BYTES: u64 = 30 * 1024 * 1024 * 1024;
 const LOW_DISK_ERROR_BYTES: u64 = 5 * 1024 * 1024 * 1024;
 
 pub struct PreflightInput<'a> {
+    pub data_dir: &'a Path,
     pub profile: &'a BuildProfile,
     pub settings: &'a GlobalSettings,
     pub mode: &'a PipelineActionMode,
     pub secrets: &'a ProfileSecrets,
-    pub existing_output_override: Option<&'a str>,
+    /// What a run without a build uploads. `None` when the package is made by an earlier build of the same click.
+    pub upload_content: Option<&'a Result<UploadContent, String>>,
 }
 
 #[derive(Default)]
@@ -313,17 +318,10 @@ fn check_git(profile: &BuildProfile, project_dir: &Path, report: &mut ReportBuil
     }
 }
 
-fn steam_sdk_path(input: &PreflightInput) -> String {
-    let override_path = input.profile.steam_config.steam_sdk_path_override.trim();
-    if override_path.is_empty() {
-        input.settings.default_steam_sdk_path.clone()
-    } else {
-        override_path.to_string()
-    }
-}
-
 fn check_steam_credentials(input: &PreflightInput, report: &mut ReportBuilder) -> bool {
-    let sdk = inspect_steam_sdk(&steam_sdk_path(input));
+    let sdk = inspect_steam_sdk(
+        input.profile.steam_config.sdk_path(&input.settings.default_steam_sdk_path),
+    );
     if !sdk.valid {
         report.error(
             "steam.sdk",
@@ -335,22 +333,36 @@ fn check_steam_credentials(input: &PreflightInput, report: &mut ReportBuilder) -
     }
     report.ok("steam.sdk", "steam", "Steamworks SDK", sdk.sdk_root.clone());
 
-    let username = input.secrets.steam_username.trim();
-    if username.is_empty() {
-        report.error("steam.credentials", "steam", "Credenciais Steam", "Steam Username não configurado no cofre deste perfil.");
-        return false;
+    let session = steam_session::status(input.data_dir, &sdk, input.secrets);
+    match session.state {
+        SteamSessionState::Connected => {
+            report.ok(
+                "steam.credentials",
+                "steam",
+                "Conta Steam",
+                format!("{} conectada", session.account_masked),
+            );
+            true
+        }
+        SteamSessionState::Disconnected | SteamSessionState::Expired if session.has_password => {
+            report.warn(
+                "steam.credentials",
+                "steam",
+                "Conta Steam",
+                "Sem sessão válida neste PC: o envio vai pedir uma aprovação do Steam Guard. Conecte a conta antes para não precisar esperar.",
+            );
+            true
+        }
+        _ => {
+            report.error(
+                "steam.credentials",
+                "steam",
+                "Conta Steam",
+                "Conecte a conta Steam deste projeto antes de enviar.",
+            );
+            false
+        }
     }
-    if input.secrets.steam_password.is_empty() && !sdk.has_cached_session {
-        report.warn(
-            "steam.credentials",
-            "steam",
-            "Credenciais Steam",
-            "Sem senha salva e sem sessão em cache: o steamcmd vai pedir a senha durante o upload.",
-        );
-    } else {
-        report.ok("steam.credentials", "steam", "Credenciais Steam", format!("Conta {username}"));
-    }
-    true
 }
 
 fn check_steam(input: &PreflightInput, will_build: bool, report: &mut ReportBuilder) {
@@ -380,36 +392,52 @@ fn check_steam(input: &PreflightInput, will_build: bool, report: &mut ReportBuil
     }
 
     if cfg.targets_default_branch() {
-        report.warn(
-            "steam.branch",
-            "steam",
-            "Branch Steam",
-            format!(
-                "A Steam não deixa ativar a default pelo upload. A build será enviada sem branch; ative-a em {}",
-                cfg.builds_page_url()
-            ),
-        );
+        let can_release = !cfg.preview_only
+            && matches!(vault::get_steam_publisher_key(input.data_dir), Ok(Some(_)));
+        if can_release {
+            report.ok(
+                "steam.branch",
+                "steam",
+                "Branch Steam",
+                "A build vai para a default depois do envio. Se o jogo já foi lançado, a Steam pede uma confirmação no celular.",
+            );
+        } else {
+            report.warn(
+                "steam.branch",
+                "steam",
+                "Branch Steam",
+                format!(
+                    "A Steam não deixa ativar a default pelo upload. A build será enviada; publique-a em {}",
+                    cfg.builds_page_url()
+                ),
+            );
+        }
     }
 
     if !will_build {
-        match input.existing_output_override.map(str::trim).filter(|p| !p.is_empty()) {
-            Some(dir) if Path::new(dir).is_dir() => {
-                check_upload_content(input.profile, Path::new(dir), report)
+        check_package(input, report);
+    }
+}
+
+fn check_package(input: &PreflightInput, report: &mut ReportBuilder) {
+    const ID: &str = "steam.content";
+    const TITLE: &str = "Conteúdo para upload";
+    match input.upload_content {
+        Some(Ok(UploadContent::Package(build))) => match build.storage {
+            PackageStorage::Folder => {
+                check_upload_content(input.profile, Path::new(&build.location), report)
             }
-            Some(dir) => report.error(
-                "steam.content",
-                "steam",
-                "Conteúdo para upload",
-                format!("A pasta da build não existe: {dir}"),
-            ),
-            None if cfg.content_root.trim().is_empty() => report.warn(
-                "steam.content",
-                "steam",
-                "Conteúdo para upload",
-                "Nenhuma pasta de build selecionada; será usada a saída calculada do perfil.",
-            ),
-            None => {}
+            PackageStorage::Zip => report.ok(ID, "steam", TITLE, build.location.clone()),
+            PackageStorage::Drive => {
+                check_cloud_account(input, report);
+                report.ok(ID, "steam", TITLE, format!("Google Drive: {}", build.location));
+            }
+        },
+        Some(Ok(UploadContent::FixedFolders)) => {
+            report.ok(ID, "steam", TITLE, "Pastas fixas dos depots deste projeto.")
         }
+        Some(Err(error)) => report.error(ID, "steam", TITLE, error.clone()),
+        None => {}
     }
 }
 

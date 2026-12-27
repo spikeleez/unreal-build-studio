@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/tauri";
-import type { ScreenId } from "../../components/ForgeUI";
 import type {
   BuildConfiguration,
   BuildProfile,
@@ -12,10 +11,11 @@ import type {
 } from "../../types/models";
 import { getSelectedConfigurations } from "../../utils/buildConfigurations";
 import { resolveTargetBranchDisplay, resolveTargetCommitDisplay } from "../../utils/format";
+import type { SurfaceId } from "../surfaces/surfaceTypes";
 
 const PREVIEW_DEBOUNCE_MS = 65;
-const UNREAL_PREVIEW_SCREENS: ReadonlySet<ScreenId> = new Set(["unreal", "advanced", "review"]);
-const STEAM_PREVIEW_SCREENS: ReadonlySet<ScreenId> = new Set(["steam", "depots", "project_steam"]);
+const UNREAL_PREVIEW_SURFACE: SurfaceId = "unreal";
+const STEAM_PREVIEW_SURFACE: SurfaceId = "steam";
 
 export interface ConfigLayoutPreview {
   configuration: BuildConfiguration;
@@ -49,7 +49,7 @@ export function useLivePreviews(
   inspection: ProjectInspection | null,
   gitStatus: GitRepoStatus | null,
   ghSummary: GitHubRepoSummary | null,
-  screen: ScreenId
+  openSurfaceId: SurfaceId | null
 ): LivePreviews {
   const [previewRootDir, setPreviewRootDir] = useState("");
   const [previewGroupDir, setPreviewGroupDir] = useState<string | null>(null);
@@ -93,7 +93,7 @@ export function useLivePreviews(
         })
         .catch(() => {});
 
-      if (UNREAL_PREVIEW_SCREENS.has(screen)) {
+      if (openSurfaceId === UNREAL_PREVIEW_SURFACE) {
         api
           .previewUnrealCommand(
             activeProfile,
@@ -108,7 +108,7 @@ export function useLivePreviews(
           .catch(() => {});
       }
 
-      if (STEAM_PREVIEW_SCREENS.has(screen)) {
+      if (openSurfaceId === STEAM_PREVIEW_SURFACE) {
         api
           .previewSteamVdf(activeProfile, projName, branch, shortSha)
           .then((vdf) => {
@@ -122,7 +122,7 @@ export function useLivePreviews(
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [activeProfile, inspection, gitStatus, ghSummary, screen]);
+  }, [activeProfile, inspection, gitStatus, ghSummary, openSurfaceId]);
 
   return {
     previewRootDir,

@@ -1,10 +1,10 @@
 use super::format::{VersionFormat, VersionPart};
 use super::sequence::{advance, known_from_ledger, number_of_config, number_of_label};
-use super::{consumes_version, known_from_history, version_label, VersionNumber, VersionSequence};
+use super::{
+    consumes_version, known_from_history, short_sha, version_label, VersionNumber, VersionSequence,
+};
 use crate::models::{BuildHistoryEntry, BuildProfile, KnownBuild, VersionConfig, VersionLedger};
 use std::cmp::Ordering;
-
-const SHORT_SHA_LEN: usize = 7;
 
 fn first_filled(preferred: &str, fallback: &str) -> String {
     if preferred.trim().is_empty() { fallback } else { preferred }.trim().to_string()
@@ -23,7 +23,7 @@ fn ledger_from_history_entry(
         last_minor: number.minor,
         last_patch: number.patch,
         last_build_status: Some(entry.status.clone()),
-        last_commit_sha: entry.git_commit.trim().chars().take(SHORT_SHA_LEN).collect(),
+        last_commit_sha: short_sha(&entry.git_commit),
         last_author: first_filled(author, &entry.author),
         last_build_at_iso: first_filled(&entry.finished_at, &entry.started_at),
         last_platform: entry.platform.clone(),
@@ -71,7 +71,7 @@ pub fn build_ledger_from_history(
     let format = VersionFormat::from_template(&cfg.version_template);
     let from_history = history
         .iter()
-        .filter(|entry| entry.profile_id == profile.id && consumes_version(entry, cfg))
+        .filter(|entry| entry.profile_id == profile.id && consumes_version(entry))
         .filter_map(|entry| number_of_label(&format, &entry.version, entry.build_number).map(|number| (entry, number)))
         .max_by(|(a, a_number), (b, b_number)| {
             format.compare(a_number, b_number).then_with(|| a.started_at.cmp(&b.started_at))
@@ -86,7 +86,7 @@ pub fn build_ledger_from_history(
 
 /// Records a finished build in the profile and leaves its numbers ready for the next one.
 pub fn record_build_in_ledger(cfg: &mut VersionConfig, entry: &BuildHistoryEntry, author: &str) {
-    if !consumes_version(entry, cfg) {
+    if !consumes_version(entry) {
         return;
     }
     let format = VersionFormat::from_template(&cfg.version_template);

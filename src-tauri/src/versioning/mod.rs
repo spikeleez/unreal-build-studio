@@ -182,6 +182,10 @@ pub fn advance_semver(major: u32, minor: u32, patch: u32, mode: SmartIncrementMo
     }
 }
 
+pub fn short_sha(commit: &str) -> String {
+    commit.trim().chars().take(7).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,6 +246,10 @@ mod tests {
             config_variant: None,
             copies: Vec::new(),
             cloud_uploads: Vec::new(),
+            batch: None,
+            steam_target_branch: None,
+            steam_live: None,
+            source_entry_id: None,
         }
     }
 

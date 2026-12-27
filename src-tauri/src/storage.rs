@@ -4,7 +4,7 @@ use crate::models::{
     ExportedProfileEnvelope, GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode,
     GlobalSettings, MapSelectionMode, NotificationConfig, NotificationMode,
     NotificationSoundPreset, OutputConfig, OutputDateFormat, OutputPlatformFormat,
-    OutputRetentionPolicy, ProfileAccentColor, SidebarMode,
+    OutputRetentionPolicy, ProfileAccentColor, ProjectRunConfig, SidebarMode,
     SteamConfig, SteamDepotConfig, SteamFileMapping, ThemeMode, UnrealBuildConfig, UpdateChannel,
     VersionConfig,
 };
@@ -187,7 +187,7 @@ pub fn save_settings(data_dir: &Path, settings: &GlobalSettings) -> Result<(), S
     write_atomic(&path, json.as_bytes()).map_err(|e| format!("Erro salvando configurações: {e}"))
 }
 
-pub const CURRENT_PROFILE_REVISION: u32 = 2;
+pub const CURRENT_PROFILE_REVISION: u32 = 3;
 
 pub(crate) fn migrate_profile(profile: &mut BuildProfile) -> bool {
     if profile.profile_revision >= CURRENT_PROFILE_REVISION {
@@ -206,6 +206,9 @@ pub(crate) fn migrate_profile(profile: &mut BuildProfile) -> bool {
     }
     if profile.profile_revision < 2 {
         crate::output_mgr::split_stage_from_version_tokens(&mut profile.output_config);
+    }
+    if profile.profile_revision < 3 {
+        crate::build_sequences::seed_run_config(profile);
     }
     profile.profile_revision = CURRENT_PROFILE_REVISION;
     true
@@ -357,6 +360,7 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
         },
         automation: AutomationConfig::default(),
         notification_config: NotificationConfig::default(),
+        run_config: ProjectRunConfig::default(),
     }
 }
 
@@ -777,6 +781,10 @@ mod history_tests {
             config_variant: None,
             copies: Vec::new(),
             cloud_uploads: Vec::new(),
+            batch: None,
+            steam_target_branch: None,
+            steam_live: None,
+            source_entry_id: None,
         }
     }
 

@@ -2,6 +2,8 @@ mod app_updater;
 mod build_compare;
 mod build_queue;
 mod build_scheduler;
+mod build_packages;
+mod build_sequences;
 mod build_source;
 mod changelog;
 mod cloud_links;
@@ -30,6 +32,8 @@ mod services;
 mod runner;
 mod single_instance;
 mod steam;
+mod steam_live;
+mod steam_session;
 mod storage;
 mod storage_targets;
 #[cfg(test)]
@@ -49,17 +53,18 @@ use models::{
     HubProjectQuickInfo, IdeInstallation,
     OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileImportPreview,
     ProfileSecretsInput, ProfileSecretsStatus, ProjectInspection, ProjectRepoConfigStatus,
-    SteamSdkInfo, VdfPreview,
+    SteamSdkInfo, SteamSessionStatus, VdfPreview,
     WebhookMessagePreview, WebhookSecretStatus, WebhookTarget, WebhookTestResult,
 };
 use runner::ActiveRunControl;
 use build_source::BuildCopyStatus;
 use services::{
     run_blocking, BuildCopyService, EnvironmentCatalog, EnvironmentSnapshot, HistoryService,
-    ProfileService, SettingsService, SourceContext,
+    ProfileService, SettingsService, SourceContext, SteamReleaseService,
+    SteamSessionService,
 };
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -84,6 +89,14 @@ impl AppState {
 
     pub(crate) fn settings(&self) -> SettingsService {
         SettingsService::new(self.data_dir.clone())
+    }
+
+    pub(crate) fn steam_sessions(&self) -> SteamSessionService {
+        SteamSessionService::new(self.data_dir.clone())
+    }
+
+    pub(crate) fn steam_releases(&self) -> SteamReleaseService {
+        SteamReleaseService::new(self.data_dir.clone())
     }
 
     pub(crate) fn history(&self) -> HistoryService {
@@ -371,6 +384,14 @@ async fn reset_project_to_repo_config(
 #[tauri::command]
 async fn inspect_steam_sdk(sdk_path: String) -> Result<SteamSdkInfo, String> {
     run_blocking(move || Ok(discovery::inspect_steam_sdk(&sdk_path))).await
+}
+
+#[tauri::command]
+async fn list_steam_sessions(
+    state: State<'_, AppState>,
+) -> Result<HashMap<String, SteamSessionStatus>, String> {
+    let sessions = state.steam_sessions();
+    run_blocking(move || sessions.statuses()).await
 }
 
 #[tauri::command]
@@ -1102,7 +1123,7 @@ async fn start_pipeline(
     app: AppHandle,
     profile: BuildProfile,
     mode: PipelineActionMode,
-    existing_output_override: Option<String>,
+    source: Option<models::BuildSource>,
     overrides: Option<models::ScheduleBuildOverrides>,
 ) -> Result<String, String> {
     services::runs::start(
@@ -1110,7 +1131,7 @@ async fn start_pipeline(
         services::runs::RunRequest {
             profile,
             mode,
-            existing_output_override,
+            source,
             trigger: models::BuildTrigger::manual(),
             persist_profile: true,
             overrides: overrides.unwrap_or_default(),
@@ -1120,8 +1141,43 @@ async fn start_pipeline(
 }
 
 #[tauri::command]
-fn cancel_pipeline(state: State<AppState>) -> Result<(), String> {
-    services::runs::cancel(&state)
+async fn run_build_steps(
+    app: AppHandle,
+    profile_id: String,
+    steps: Vec<models::BuildStep>,
+    name: Option<String>,
+    overrides: Option<models::ScheduleBuildOverrides>,
+) -> Result<models::RunReceipt, String> {
+    services::runs::start_click(
+        app,
+        profile_id,
+        services::runs::ClickTarget::Steps { steps, name: name.unwrap_or_default() },
+        overrides.unwrap_or_default(),
+        models::BuildTrigger::manual(),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn run_build_sequence(
+    app: AppHandle,
+    profile_id: String,
+    sequence_id: String,
+    overrides: Option<models::ScheduleBuildOverrides>,
+) -> Result<models::RunReceipt, String> {
+    services::runs::start_click(
+        app,
+        profile_id,
+        services::runs::ClickTarget::Sequence { id: sequence_id },
+        overrides.unwrap_or_default(),
+        models::BuildTrigger::manual(),
+    )
+    .await
+}
+
+#[tauri::command]
+fn cancel_pipeline(app: AppHandle, only_current: Option<bool>) -> Result<(), String> {
+    services::runs::cancel(&app, only_current.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -1132,6 +1188,34 @@ fn send_steam_guard_input(state: State<AppState>, code: String) -> Result<(), St
 #[tauri::command]
 fn is_pipeline_running(state: State<AppState>) -> bool {
     state.has_active_run()
+}
+
+#[tauri::command]
+async fn list_packaged_builds(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<Vec<models::PackagedBuild>, String> {
+    let history = state.history();
+    run_blocking(move || history.packages(&profile_id)).await
+}
+
+#[tauri::command]
+async fn set_steam_publisher_key(
+    state: State<'_, AppState>,
+    key: String,
+    app_id: String,
+) -> Result<GlobalSecretsStatus, String> {
+    let releases = state.steam_releases();
+    run_blocking(move || releases.save_key(&key, &app_id)).await
+}
+
+#[tauri::command]
+async fn release_build_to_default(
+    state: State<'_, AppState>,
+    entry_id: String,
+) -> Result<Vec<BuildHistoryEntry>, String> {
+    let releases = state.steam_releases();
+    run_blocking(move || releases.release(&entry_id)).await
 }
 
 #[tauri::command]
@@ -1193,9 +1277,9 @@ async fn run_preflight_check(
     state: State<'_, AppState>,
     profile: BuildProfile,
     mode: PipelineActionMode,
-    existing_output_override: Option<String>,
+    source: Option<models::BuildSource>,
 ) -> Result<PreflightReport, String> {
-    services::runs::preflight(state.data_dir.clone(), profile, mode, existing_output_override).await
+    services::runs::preflight(state.data_dir.clone(), profile, mode, source).await
 }
 
 #[tauri::command]
@@ -1293,6 +1377,7 @@ pub fn run() {
             save_project_repo_config,
             reset_project_to_repo_config,
             inspect_steam_sdk,
+            list_steam_sessions,
             list_profiles,
             create_profile,
             save_profile,
@@ -1325,6 +1410,11 @@ pub fn run() {
             open_git_bash,
             sync_version_ini_now,
             start_pipeline,
+            run_build_steps,
+            run_build_sequence,
+            list_packaged_builds,
+            set_steam_publisher_key,
+            release_build_to_default,
             cancel_pipeline,
             send_steam_guard_input,
             is_pipeline_running,
@@ -1872,6 +1962,10 @@ mod tests {
             config_variant: None,
             copies: Vec::new(),
             cloud_uploads: Vec::new(),
+            batch: None,
+            steam_target_branch: None,
+            steam_live: None,
+            source_entry_id: None,
         }
     }
 
@@ -1925,6 +2019,19 @@ mod tests {
         assert_eq!(generic["build"]["steamBuildId"], "17654321");
         assert_eq!(generic["build"]["buildNumber"], 57);
         assert!(generic["mention"].is_null());
+    }
+
+    #[test]
+    fn webhook_tells_when_the_default_branch_is_still_missing_the_build() {
+        let mut entry = sample_history_entry(models::BuildStatus::Success);
+        entry.steam_branch = None;
+        entry.steam_target_branch = Some("default".to_string());
+        entry.steam_live = Some(models::SteamLiveStatus::Manual);
+        let branch = |language| {
+            notifications::BuildNotification::finished(&entry, language).steam_branch.unwrap()
+        };
+        assert_eq!(branch(models::AppLanguage::PtBr), "default (falta publicar na Steam)");
+        assert_eq!(branch(models::AppLanguage::En), "default (not published on Steam yet)");
     }
 
     #[test]

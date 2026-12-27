@@ -2,9 +2,9 @@ use super::super::args::ToolArgs;
 use super::super::registry::{
     empty_schema, object_schema, ApprovalDraft, ToolContext, ToolRegistry, ToolRisk, ToolSpec,
 };
-use super::run_requests::{mode_schema, overrides_schema, plan_from_args};
+use super::run_requests::{plan_from_args, run_schema};
 use super::to_value;
-use crate::models::{BuildQueueSnapshot, BuildTrigger, EnqueueBuildRequest, QueueMoveDirection};
+use crate::models::{BuildQueueSnapshot, BuildTrigger, QueueMoveDirection};
 use crate::queue_dispatcher;
 use crate::services::run_blocking;
 use serde_json::{json, Value};
@@ -24,15 +24,8 @@ pub(super) fn register(registry: &mut ToolRegistry) {
         ToolSpec {
             name: "queue_enqueue",
             title: "Colocar build na fila",
-            description: "Adds a build to the queue; it starts when nothing else is running. Same approval rules as pipeline_start: local builds can be 'always allowed' per profile, Steam uploads always ask.",
-            input_schema: object_schema(
-                json!({
-                    "profileId": { "type": "string" },
-                    "mode": mode_schema(),
-                    "overrides": overrides_schema()
-                }),
-                &["profileId"],
-            ),
+            description: "Adds a build, or a saved sequence of builds, to the queue; it starts when nothing else is running. Same approval rules as pipeline_start: local builds can be 'always allowed' per profile, Steam uploads always ask.",
+            input_schema: run_schema(),
             risk: ToolRisk::Sensitive,
         },
         |ctx, args| async move { describe_enqueue(&ctx, args).await },
@@ -101,17 +94,13 @@ fn snapshot(result: Result<BuildQueueSnapshot, String>) -> Result<Value, String>
 
 async fn describe_enqueue(ctx: &ToolContext, args: ToolArgs) -> Result<ApprovalDraft, String> {
     let planned = plan_from_args(ctx, &args).await?;
-    Ok(planned.approval(format!("Colocar \"{}\" na fila", planned.profile.name)))
+    Ok(planned.approval(format!("Colocar {} na fila", planned.label())))
 }
 
 async fn enqueue(ctx: &ToolContext, args: ToolArgs) -> Result<Value, String> {
     let planned = plan_from_args(ctx, &args).await?;
     let summary = planned.summary();
-    let request = EnqueueBuildRequest {
-        profile_id: planned.profile.id.clone(),
-        mode: planned.mode,
-        overrides: planned.overrides,
-    };
+    let request = planned.request;
     let trigger = BuildTrigger::mcp(ctx.client());
     let app = ctx.app().clone();
     run_blocking(move || queue_dispatcher::enqueue_builds(&app, &[request], &trigger, false))

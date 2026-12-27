@@ -399,7 +399,24 @@ fn strip_ansi_sequences(input: &str) -> String {
     out
 }
 
-pub fn run_steamcmd_pty<F>(
+/// Follows an interactive process through its output.
+pub trait PtyObserver {
+    fn on_line(&mut self, line: &str);
+
+    /// Polled while the process runs; `true` ends it early.
+    fn should_stop(&self) -> bool {
+        false
+    }
+}
+
+impl<F: FnMut(&str)> PtyObserver for F {
+    fn on_line(&mut self, line: &str) {
+        self(line);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_steamcmd_pty<O: PtyObserver>(
     steamcmd_exe: &Path,
     working_dir: &Path,
     args: &[String],
@@ -407,29 +424,24 @@ pub fn run_steamcmd_pty<F>(
     stage: &str,
     sink: &LogSink,
     control: &ActiveRunControl,
-    on_line: F,
-) -> Result<i32, String>
-where
-    F: FnMut(&str),
-{
+    observer: &mut O,
+) -> Result<i32, String> {
     if control.cancelled.load(Ordering::SeqCst) {
         return Err("Execução cancelada pelo usuário.".to_string());
     }
 
     sink.emit(stage, "cmd", redacted_cmd_preview);
-    run_pty_command(steamcmd_exe, working_dir, args, control, on_line)
+    run_pty_command(steamcmd_exe, working_dir, args, control, observer)
 }
 
-pub fn run_pty_command<F>(
+/// Returns `-1` when the observer ended the process.
+pub fn run_pty_command<O: PtyObserver>(
     exe_path: &Path,
     working_dir: &Path,
     args: &[String],
     control: &ActiveRunControl,
-    mut on_line: F,
-) -> Result<i32, String>
-where
-    F: FnMut(&str),
-{
+    observer: &mut O,
+) -> Result<i32, String> {
     if control.cancelled.load(Ordering::SeqCst) {
         return Err("Execução cancelada pelo usuário.".to_string());
     }
@@ -501,7 +513,7 @@ where
     let mut pending = String::new();
     let mut last_prompt_sent = String::new();
 
-    let mut process_bytes = |bytes: &[u8]| {
+    let mut process_bytes = |bytes: &[u8], observer: &mut O| {
         raw_utf8_tail.extend_from_slice(bytes);
         let valid_len = match std::str::from_utf8(&raw_utf8_tail) {
             Ok(_) => raw_utf8_tail.len(),
@@ -526,7 +538,7 @@ where
             let line = pending[..pos].trim().to_string();
             pending.drain(..=pos);
             if !line.is_empty() && line != last_prompt_sent {
-                on_line(&line);
+                observer.on_line(&line);
             }
             if !line.is_empty() && last_prompt_sent == line {
                 last_prompt_sent.clear();
@@ -550,20 +562,21 @@ where
                     || lower.ends_with("password:"))
             {
                 last_prompt_sent = tail.to_string();
-                on_line(tail);
+                observer.on_line(tail);
             }
         }
     };
 
     let mut exited_at: Option<std::time::Instant> = None;
     let mut exit_code: i32 = -1;
+    let mut interrupted = false;
 
     loop {
         match rx.recv_timeout(std::time::Duration::from_millis(60)) {
             Ok(bytes) => {
-                process_bytes(&bytes);
+                process_bytes(&bytes, observer);
                 while let Ok(more) = rx.try_recv() {
-                    process_bytes(&more);
+                    process_bytes(&more, observer);
                 }
             }
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
@@ -577,7 +590,10 @@ where
             }
         }
 
-        if control.cancelled.load(Ordering::SeqCst) {
+        if control.cancelled.load(Ordering::SeqCst)
+            || (exited_at.is_none() && observer.should_stop())
+        {
+            interrupted = true;
             let _ = child.kill();
             if let Ok(mut guard) = control.pty_writer.lock() {
                 *guard = None;
@@ -587,7 +603,7 @@ where
                 std::time::Instant::now() + std::time::Duration::from_millis(800);
             while std::time::Instant::now() < cancel_deadline {
                 match rx.recv_timeout(std::time::Duration::from_millis(40)) {
-                    Ok(bytes) => process_bytes(&bytes),
+                    Ok(bytes) => process_bytes(&bytes, observer),
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
                     Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
                 }
@@ -621,14 +637,14 @@ where
 
     let rem = pending.trim().to_string();
     if !rem.is_empty() && rem != last_prompt_sent {
-        on_line(&rem);
+        observer.on_line(&rem);
     }
 
     drop(master_opt.take());
     if let Ok(mut guard) = control.pty_writer.lock() {
         *guard = None;
     }
-    if exited_at.is_none() && !control.cancelled.load(Ordering::SeqCst) {
+    if exited_at.is_none() && !interrupted {
         let _ = reader_handle.join();
     } else {
         drop(rx);
@@ -666,7 +682,7 @@ mod tests {
             Path::new("."),
             &args,
             &control,
-            |line| collected.push(line.to_string()),
+            &mut |line: &str| collected.push(line.to_string()),
         )
         .expect("ConPTY command should finish without hanging");
 

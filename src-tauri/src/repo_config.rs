@@ -141,6 +141,7 @@ fn repo_config_from_profile(
         steam_config: sanitize_steam_for_repo(profile.steam_config.clone()),
         automation: profile.automation.clone(),
         notification_config: profile.notification_config.clone(),
+        sequences: Some(profile.run_config.sequences.clone()),
     }
 }
 
@@ -171,6 +172,7 @@ fn expected_profile_snapshot_for_compare(
         "steamConfig": steam,
         "automation": &repo_cfg.automation,
         "notificationConfig": &repo_cfg.notification_config,
+        "sequences": repo_cfg.sequences.as_ref().unwrap_or(&profile.run_config.sequences),
     })
 }
 
@@ -183,6 +185,7 @@ fn local_profile_snapshot_for_compare(profile: &BuildProfile) -> serde_json::Val
         "steamConfig": sanitize_steam_for_repo(profile.steam_config.clone()),
         "automation": &profile.automation,
         "notificationConfig": &profile.notification_config,
+        "sequences": &profile.run_config.sequences,
     })
 }
 
@@ -267,6 +270,9 @@ pub fn apply_repo_config_to_profile(
     profile.steam_config = next_steam;
     profile.automation = repo_cfg.automation.clone();
     profile.notification_config = repo_cfg.notification_config.clone();
+    if let Some(sequences) = &repo_cfg.sequences {
+        profile.run_config.sequences = sequences.clone();
+    }
     crate::versioning::reconcile_imported_versioning(Some(&existing_snapshot), profile, &[]);
 }
 

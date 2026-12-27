@@ -1,5 +1,4 @@
 import { api, type AppUpdateStatus } from "../../api/tauri";
-import type { ScreenId } from "../../components/ForgeUI";
 import type {
   AppUpdaterSnapshot,
   BuildHistoryEntry,
@@ -19,10 +18,10 @@ export interface WorkspaceSnapshot {
   running: boolean;
 }
 
-export interface InitialWorkspaceRoute {
+export interface WorkspaceStart {
   profile: BuildProfile | null;
-  screen: ScreenId | null;
-  openPatchNotes: boolean;
+  /** The app was updated since the last launch, so its notes are shown once. */
+  showPatchNotes: boolean;
 }
 
 export async function loadWorkspaceSnapshot(): Promise<WorkspaceSnapshot> {
@@ -39,27 +38,30 @@ export async function loadWorkspaceSnapshot(): Promise<WorkspaceSnapshot> {
   return { settings, profiles, history, globalSecrets, updateStatus, updaterSnapshot, running };
 }
 
-export function resolveInitialRoute(snapshot: WorkspaceSnapshot): InitialWorkspaceRoute {
-  const { settings, profiles, running } = snapshot;
-  const profile =
-    profiles.find((p) => p.id === settings.activeProfileId) ?? profiles[0] ?? null;
-
-  if (!profile) {
-    return { profile: null, screen: null, openPatchNotes: false };
-  }
-
-  if (!settings.hasCompletedWelcome) {
-    return { profile, screen: running ? "run" : "welcome", openPatchNotes: false };
-  }
-
-  const detectedVersion =
+function detectAppVersion(snapshot: WorkspaceSnapshot): string {
+  return (
     snapshot.updateStatus?.currentVersion ||
     snapshot.updaterSnapshot?.currentVersion ||
-    FALLBACK_APP_VERSION;
-  const screen: ScreenId = running ? "run" : "overview";
+    FALLBACK_APP_VERSION
+  );
+}
+
+export function resolveWorkspaceStart(snapshot: WorkspaceSnapshot): WorkspaceStart {
+  const { settings, profiles } = snapshot;
   return {
-    profile,
-    screen,
-    openPatchNotes: (settings.lastSeenAppVersion || "") !== detectedVersion,
+    profile: profiles.find((p) => p.id === settings.activeProfileId) ?? profiles[0] ?? null,
+    showPatchNotes:
+      Boolean(settings.hasCompletedWelcome) &&
+      (settings.lastSeenAppVersion || "") !== detectAppVersion(snapshot),
+  };
+}
+
+/** A first launch has nothing to compare against, so its version is recorded without showing notes. */
+export function withFirstLaunchRecorded(snapshot: WorkspaceSnapshot): GlobalSettings {
+  if (snapshot.settings.hasCompletedWelcome) return snapshot.settings;
+  return {
+    ...snapshot.settings,
+    hasCompletedWelcome: true,
+    lastSeenAppVersion: detectAppVersion(snapshot),
   };
 }

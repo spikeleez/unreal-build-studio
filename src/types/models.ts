@@ -1023,6 +1023,22 @@ export interface PipelineProgressEvent {
   status?: "running" | "success" | "failed" | "cancelled";
 }
 
+export type SteamSessionState =
+  | "sdk_missing"
+  | "no_account"
+  | "disconnected"
+  | "expired"
+  | "connected";
+
+export interface SteamSessionStatus {
+  state: SteamSessionState;
+  accountMasked: string;
+  hasPassword: boolean;
+  sharedWithClient: boolean;
+  verifiedAt: string | null;
+  expiresAt: string | null;
+}
+
 export interface SteamGuardPromptEvent {
   runId: string;
   promptType: "code" | "mobile_confirm" | "password";

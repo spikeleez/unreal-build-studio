@@ -6,13 +6,12 @@ use crate::models::{
 };
 use std::cmp::Ordering;
 
-const UNREAL_STAGE: &str = "Unreal Build";
 const STAGE_SEPARATORS: &[char] = &['-', '_', '.', '+', ' '];
 
-/// Whether the entry's version is taken. Uploads and other runs that only reuse a build never take one.
-pub fn consumes_version(entry: &BuildHistoryEntry, cfg: &VersionConfig) -> bool {
-    let compiled = entry.stages_executed.is_empty() || entry.stages_executed.iter().any(|stage| stage == UNREAL_STAGE);
-    compiled && (entry.status == BuildStatus::Success || !cfg.skip_failed_builds)
+/// Whether the entry's version is taken. A build whose upload failed still exists, while runs that
+/// only send an existing build never take a version of their own.
+pub fn consumes_version(entry: &BuildHistoryEntry) -> bool {
+    entry.has_packaged_build() || (entry.stages_executed.is_empty() && entry.status == BuildStatus::Success)
 }
 
 pub fn number_of_config(cfg: &VersionConfig) -> VersionNumber {
@@ -55,7 +54,7 @@ pub(super) fn advance(cfg: &VersionConfig, format: &VersionFormat, last: &Versio
 }
 
 pub fn known_from_history(cfg: &VersionConfig, entry: &BuildHistoryEntry) -> Option<KnownBuild> {
-    if !consumes_version(entry, cfg) {
+    if !consumes_version(entry) {
         return None;
     }
     let format = VersionFormat::from_template(&cfg.version_template);
@@ -199,6 +198,7 @@ impl<'a> VersionSequence<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::UNREAL_STAGE;
     use crate::versioning::tests::{history_entry, version_config};
 
     const FOUR: &str = "{major}.{minor}.{patch}.{build}";
@@ -238,7 +238,7 @@ mod tests {
         let mine = built(&cfg, "0.1.0.21-dev", "Shipping");
         let theirs = built(&cfg, "0.1.0.22-dev", "Shipping");
         assert_eq!(label(&cfg, &[], VersionChoice::Next), "0.1.0.21-dev");
-        assert_eq!(label(&cfg, &[mine.clone()], VersionChoice::Next), "0.1.0.22-dev");
+        assert_eq!(label(&cfg, std::slice::from_ref(&mine), VersionChoice::Next), "0.1.0.22-dev");
         assert_eq!(label(&cfg, &[theirs, mine], VersionChoice::Next), "0.1.0.23-dev");
     }
 
@@ -316,14 +316,14 @@ mod tests {
     }
 
     #[test]
-    fn uploading_an_old_build_does_not_take_a_version() {
-        let cfg = stuck_config();
+    fn only_builds_that_exist_take_a_version() {
         let mut upload = history_entry("p1", 22, "0.1.0.22-dev", BuildStatus::Success);
         upload.stages_executed = vec!["Steam Upload".to_string()];
-        assert!(!consumes_version(&upload, &cfg));
+        assert!(!consumes_version(&upload));
         upload.stages_executed.push(UNREAL_STAGE.to_string());
-        assert!(consumes_version(&upload, &cfg));
         upload.status = BuildStatus::Failed;
-        assert!(!consumes_version(&upload, &cfg));
+        assert!(consumes_version(&upload));
+        upload.stages_executed.clear();
+        assert!(!consumes_version(&upload));
     }
 }

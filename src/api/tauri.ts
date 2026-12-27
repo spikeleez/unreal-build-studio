@@ -41,6 +41,7 @@ import type {
   TrayNotificationPayload,
   TraySnapshot,
   SteamSdkInfo,
+  SteamSessionStatus,
   VdfPreview,
   WebhookMessagePreview,
   WebhookPreviewEvent,
@@ -177,6 +178,7 @@ export const api = {
       presetName,
     }),
   inspectSteamSdk: (sdkPath: string) => invoke<SteamSdkInfo>("inspect_steam_sdk", { sdkPath }),
+  listSteamSessions: () => invoke<Record<string, SteamSessionStatus>>("list_steam_sessions"),
 
   listProfiles: () => invoke<BuildProfile[]>("list_profiles"),
   createProfile: (name: string) => invoke<BuildProfile>("create_profile", { name }),

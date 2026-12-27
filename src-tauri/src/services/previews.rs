@@ -86,17 +86,9 @@ pub(crate) fn steam_vdf(
     profile: &BuildProfile,
     source: SourceContext<'_>,
 ) -> VdfPreview {
-    let sdk_path = if !profile
-        .steam_config
-        .steam_sdk_path_override
-        .trim()
-        .is_empty()
-    {
-        &profile.steam_config.steam_sdk_path_override
-    } else {
-        &settings.default_steam_sdk_path
-    };
-    let sdk = discovery::inspect_steam_sdk(sdk_path);
+    let sdk = discovery::inspect_steam_sdk(
+        profile.steam_config.sdk_path(&settings.default_steam_sdk_path),
+    );
     let out_dir = output_layout(profile, source).output_dir;
     let desc = versioning::format_steam_description(
         &profile.version_config,
