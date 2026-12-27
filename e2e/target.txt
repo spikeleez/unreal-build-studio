@@ -1,2 +1,2 @@
-5ea71da49f0e7e85467abb7aff49a3f697a62c5b retry versions
-5ea71da49f0e7e85467abb7aff49a3f697a62c5b rust
+440deb667e9e95ce032b73e3cee256015e750d42 tour clicks
+440deb667e9e95ce032b73e3cee256015e750d42 retry versions upgrade

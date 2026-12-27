@@ -1,0 +1,19 @@
+// A PC that never had the app, then every surface against the real backend.
+const { launch, seed, sleep } = require("../lib");
+module.exports = async (check) => {
+  let a = await launch("pc-new");
+  try {
+    await sleep(8000); await a.shot("tour-1-first-run"); const p = a.page; const text = (await p.locator("body").innerText()).replace(/\n+/g, " | "); console.log("first run", text.slice(0, 500));
+    check("first run opens on the Hub, no window over it", (await p.locator('[role="dialog"]').count()) === 0, await p.locator('[role="dialog"]').allInnerTexts()); check("first run without JavaScript error", (await p.evaluate(() => window.__E2E_ERRORS)).length === 0, await p.evaluate(() => window.__E2E_ERRORS)); await seed(a);
+  } finally { await a.close(); }
+  a = await launch("pc-new");
+  try {
+    await sleep(6000); const p = a.page; p.setDefaultTimeout(8000); const card = p.locator("[aria-label='Egg Smash']").first(); const errors = () => p.evaluate(() => window.__E2E_ERRORS.splice(0)); await errors();
+    const see = async (name, label) => { await sleep(1800); await a.shot("tour-" + name); const e = await errors(); const toast = await p.locator('[role="status"],[role="alert"]').allInnerTexts(); check(label, e.length === 0, { errors: e, toast: toast.filter(Boolean).slice(0, 3) }); };
+    for (const [name, item] of [["config", "Configurar projeto"], ["git", "Git"], ["dest", "Destino das builds"], ["notif", "Notificações"], ["sched", "Agendar build"]]) { await card.getByRole("button", { name: "Mais opções" }).click(); await sleep(400); await p.getByRole("menuitem", { name: item, exact: true }).click(); await see(name, item + " opens"); check(item + " is the only window", (await p.locator('[role="dialog"]').count()) === 1, await p.locator('[role="dialog"]').count()); if (name === "sched") { await p.getByRole("button", { name: "Agendar", exact: true }).last().click(); await sleep(1000); const s = await a.invoke("list_build_schedules"); check("a schedule is saved", s.length === 1, s.map((x) => [x.name, x.mode, x.trigger])); } else await p.keyboard.press("Escape"); await sleep(600); check(item + " closes", (await p.locator('[role="dialog"]').count()) === 0); }
+    await card.getByRole("button", { name: /^Build(?! \+)/ }).first().click(); await sleep(1500); await a.waitIdle(60); await p.getByRole("button", { name: /^Atividade/ }).first().click(); await see("activity", "Atividade opens"); await p.getByRole("button", { name: /Egg Smash/ }).last().click(); await see("entry", "a build expands"); await p.getByRole("button", { name: "Ver log" }).last().click(); await see("log", "its log opens"); check("the log is the real one", /BuildCookRun|LogCook/.test(await p.locator("body").innerText())); await p.keyboard.press("Escape"); await sleep(500); await p.keyboard.press("Escape"); await sleep(500);
+    await p.getByRole("button", { name: /^Ajustes/ }).first().click(); await see("settings", "Ajustes opens"); for (const s of ["Geral", "Som e avisos", "Google Drive e GitHub", "Unreal, pastas", "Assistentes de IA", "Atualizações"]) { const b = p.locator('[role="dialog"]').getByRole("button", { name: new RegExp("^" + s) }).first(); await b.click(); await sleep(900); const e = await errors(); check("Ajustes: " + s, e.length === 0, e); if (s === "Atualizações" || s === "Assistentes de IA") await a.shot("tour-settings-" + s.slice(0, 5)); await b.click(); await sleep(300); }
+    await p.locator('[role="dialog"]').getByText("Claro", { exact: true }).click(); await see("light", "light theme"); await p.keyboard.press("Escape"); await sleep(500); await a.shot("tour-light-hub");
+    await a.invoke("trigger_tray_command", { action: "build", profileId: null }); await sleep(1500); await a.waitIdle(60); check("the tray builds too", (await a.invoke("list_build_history")).length === 2, (await a.invoke("list_build_history")).length);
+  } catch (e) { await a.shot("tour-x"); throw e; } finally { await a.close(); }
+};
