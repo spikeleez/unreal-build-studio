@@ -1215,6 +1215,15 @@ async fn list_packaged_builds(
 }
 
 #[tauri::command]
+async fn list_cloud_packages(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<Vec<models::PackagedBuild>, String> {
+    let history = state.history();
+    run_blocking(move || history.cloud_packages(&profile_id)).await
+}
+
+#[tauri::command]
 async fn set_steam_publisher_key(
     state: State<'_, AppState>,
     key: String,
@@ -1430,6 +1439,7 @@ pub fn run() {
             run_build_sequence,
             retry_build,
             list_packaged_builds,
+            list_cloud_packages,
             set_steam_publisher_key,
             release_build_to_default,
             cancel_pipeline,

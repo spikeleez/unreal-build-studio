@@ -20,6 +20,9 @@ export const runsApi = {
 
   listPackages: (profileId: string) =>
     invoke<PackagedBuild[]>("list_packaged_builds", { profileId }),
+  /** Builds that teammates left in the cloud folder of the project. Reads the cloud, so it can be slow. */
+  listCloudPackages: (profileId: string) =>
+    invoke<PackagedBuild[]>("list_cloud_packages", { profileId }),
   /** Puts an uploaded build on the default branch, or finds out that it is already there. */
   releaseToDefault: (entryId: string) =>
     invoke<BuildHistoryEntry[]>("release_build_to_default", { entryId }),
