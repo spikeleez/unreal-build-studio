@@ -63,7 +63,7 @@ fn default_builds_root() -> String {
         .unwrap_or_else(|_| "C:\\UnrealSteamBuilds".to_string())
 }
 
-fn default_worktree_root() -> String {
+pub(crate) fn default_worktree_root() -> String {
     std::env::var("USERPROFILE")
         .map(|p| {
             PathBuf::from(p)
