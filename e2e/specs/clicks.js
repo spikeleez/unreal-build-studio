@@ -1,5 +1,7 @@
 // The whole path with the mouse only: real window, real backend.
+const { spawnSync } = require("child_process");
 const { launch, seed, sleep, steam, uat } = require("../lib");
+const git = (...args) => spawnSync("git", args, { cwd: "C:\\fake\\EggSmash", encoding: "utf8" }).stdout.trim(); const gitState = () => [git("branch", "--show-current"), git("rev-parse", "HEAD"), git("status", "--porcelain")].join(" | ");
 module.exports = async (check) => {
   let a = await launch(); await sleep(4000); const id = (await seed(a)).id; await a.close(); steam.set("approve"); uat.set("fail", null);
   a = await launch();
@@ -14,6 +16,11 @@ module.exports = async (check) => {
     r = await click("one click on Só Steam", () => verb(/^Só Steam/).click(), 1); check("it only sent the newest build", r.uat.length === 0 && r.up.length === 1, [r.uat.length, r.up]);
     await verb("Várias builds").click(); await sleep(900); await a.shot("clicks-5-several"); r = await click("Várias builds runs both", () => p.getByRole("button", { name: /Rodar 2 builds/ }).click(), 2); check("Shipping and Development, each to its branch", r.uat.map((c) => c.config).join() === "Shipping,Development" && r.up.length === 2, [r.uat.map((c) => c.config), r.up.map((u) => u.setLive)]); await a.shot("clicks-6-several-done");
     check("no other Steam Guard prompt", steam.prompts() === asked, [asked, steam.prompts()]);
+    const branchChip = () => card.getByRole("button", { name: /^Branch da build/ }).first(); const before = gitState();
+    await branchChip().click(); await sleep(900); await p.getByRole("button", { name: /feature\/new-arena/ }).first().click(); await p.getByText("Fazer pull antes da build?").waitFor(); await sleep(700); await a.shot("clicks-9-branch"); await p.getByRole("radio", { name: "Sim" }).click(); await sleep(700);
+    r = await click("one click builds the branch picked on the card", () => verb(/^Build(?! \+)/).click(), 1); check("it is the newest commit of that branch", /^feature-/.test(r.uat[0]?.sources) && r.h[0].gitBranch === "feature/new-arena", [r.uat[0], r.h[0].gitBranch]); check("the project folder was not touched", gitState() === before, [before, gitState()]); await a.shot("clicks-10-branch-built");
+    const versionChip = () => card.getByRole("button", { name: /^(Versão da build|Gerar a versão)/ }).first(); await versionChip().click(); await sleep(900); await a.shot("clicks-11-version"); await p.getByRole("radio", { name: /A mesma de novo/ }).click(); await sleep(400); const repeated = r.h[0].version; await card.getByRole("button", { name: "Opções de Build", exact: true }).click(); await sleep(500); await p.getByRole("radio", { name: "Development" }).or(p.getByRole("button", { name: "Development", exact: true })).first().click();
+    r = await click("the same version again in Development", () => p.getByRole("button", { name: /^Gerar Development/ }).click(), 1); check("same number, other configuration", r.h[0].version === repeated && r.h[0].configuration === "Development", [repeated, r.h[0].version, r.h[0].configuration]); check("the next one goes on", !((await versionChip().getAttribute("aria-label")) || "").includes(repeated), await versionChip().getAttribute("aria-label"));
     uat.set("slow-ms", "900"); await verb(/^Build(?! \+)/).click(); await sleep(4000); await a.shot("clicks-7-running"); await card.getByRole("button", { name: /Cancelar/ }).first().click(); await sleep(700); await p.locator('[role="dialog"]').getByRole("button").last().click(); await a.waitIdle(30); uat.set("slow-ms", null); await sleep(800); check("cancel from the card", (await history())[0].status === "cancelled", (await history())[0].status); await a.shot("clicks-8-cancelled");
     const errors = await p.evaluate(() => window.__E2E_ERRORS || []); check("no JavaScript error", errors.length === 0, errors);
   } catch (e) { await a.shot("clicks-x"); throw e; } finally { await a.close(); }
