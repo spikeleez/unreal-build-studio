@@ -1,14 +1,17 @@
+use crate::build_packages::UploadContent;
+use crate::build_source::{builds_open_branch, builds_without_repository, resolve_target_ref};
 use crate::config_variants::{find_config_variant, OverlayRegistry};
 use crate::discovery::{discover_unreal_engines, inspect_steam_sdk, inspect_uproject};
 use crate::git_ops::inspect_git_repo;
 use crate::models::{
-    BuildProfile, GitDirtyPolicy, GitSyncMode, GlobalSettings, PipelineActionMode,
-    PreflightCheck, PreflightReport, PreflightStatus, ProfileSecrets, SteamSessionState,
+    BuildProfile, GlobalSettings, PipelineActionMode, PreflightCheck, PreflightReport,
+    PackageStorage, PreflightStatus, ProfileSecrets, SteamSessionState,
 };
 use crate::output_mgr::get_volume_space;
 use crate::plan::PipelinePlan;
 use crate::steam::resolve_depot_content_root;
 use crate::steam_session;
+use crate::vault;
 use crate::unreal::{check_engine_version_warning, resolve_engine_for_project};
 use std::path::{Path, PathBuf};
 
@@ -21,7 +24,8 @@ pub struct PreflightInput<'a> {
     pub settings: &'a GlobalSettings,
     pub mode: &'a PipelineActionMode,
     pub secrets: &'a ProfileSecrets,
-    pub existing_output_override: Option<&'a str>,
+    /// What a run without a build uploads. `None` when the package is made by an earlier build of the same click.
+    pub upload_content: Option<&'a Result<UploadContent, String>>,
 }
 
 #[derive(Default)]
@@ -69,7 +73,7 @@ impl ReportBuilder {
 
 pub fn run_preflight(input: &PreflightInput) -> PreflightReport {
     let mut report = ReportBuilder::default();
-    let plan = PipelinePlan::for_mode(input.mode, input.profile);
+    let mut plan = PipelinePlan::for_mode(input.mode, input.profile);
 
     match input.mode {
         PipelineActionMode::SteamLoginTest => {
@@ -91,8 +95,11 @@ pub fn run_preflight(input: &PreflightInput) -> PreflightReport {
         None
     };
 
-    if plan.run_git {
-        if let Some(dir) = project_dir.as_deref() {
+    if let Some(dir) = project_dir.as_deref().filter(|_| plan.run_git) {
+        if *input.mode != PipelineActionMode::GitOnly && builds_without_repository(&input.profile.git_config, dir) {
+            plan.run_git = false;
+            report.ok("git.repo", "git", "Repositório Git", "Projeto fora do Git; a pasta é usada como está.");
+        } else {
             check_git(input.profile, dir, &mut report);
         }
     }
@@ -289,31 +296,21 @@ fn check_git(profile: &BuildProfile, project_dir: &Path, report: &mut ReportBuil
     };
 
     let cfg = &profile.git_config;
-    let blocks_on_dirty = cfg.sync_mode == GitSyncMode::DirectSafe && cfg.dirty_policy == GitDirtyPolicy::Abort;
-    if status.is_dirty && blocks_on_dirty {
-        report.error(
-            "git.dirty",
-            "git",
-            "Working tree",
-            format!(
-                "{} arquivo(s) modificado(s). Faça commit/stash, ative 'Auto-Stash' ou use 'Git Worktree Isolada'.",
-                status.dirty_files_count
-            ),
-        );
-    } else if status.is_dirty {
+    let in_working_copy = builds_open_branch(cfg, &status);
+    if status.is_dirty && in_working_copy {
         report.warn(
             "git.dirty",
             "git",
-            "Working tree",
-            format!("{} arquivo(s) modificado(s); serão preservados.", status.dirty_files_count),
+            "Alterações locais",
+            format!("{} arquivo(s) ainda não commitado(s) entram nesta build.", status.dirty_files_count),
         );
     } else {
-        report.ok(
-            "git.repo",
-            "git",
-            "Repositório Git",
-            status.current_branch.unwrap_or_else(|| status.default_branch.clone()),
-        );
+        let source = if in_working_copy {
+            status.current_branch.unwrap_or(status.default_branch)
+        } else {
+            format!("{} (em uma pasta separada)", resolve_target_ref(cfg, &status.default_branch))
+        };
+        report.ok("git.repo", "git", "Repositório Git", source);
     }
 
     if cfg.tag_on_success && cfg.tag_pattern.trim().is_empty() {
@@ -395,36 +392,52 @@ fn check_steam(input: &PreflightInput, will_build: bool, report: &mut ReportBuil
     }
 
     if cfg.targets_default_branch() {
-        report.warn(
-            "steam.branch",
-            "steam",
-            "Branch Steam",
-            format!(
-                "A Steam não deixa ativar a default pelo upload. A build será enviada sem branch; ative-a em {}",
-                cfg.builds_page_url()
-            ),
-        );
+        let can_release = !cfg.preview_only
+            && matches!(vault::get_steam_publisher_key(input.data_dir), Ok(Some(_)));
+        if can_release {
+            report.ok(
+                "steam.branch",
+                "steam",
+                "Branch Steam",
+                "A build vai para a default depois do envio. Se o jogo já foi lançado, a Steam pede uma confirmação no celular.",
+            );
+        } else {
+            report.warn(
+                "steam.branch",
+                "steam",
+                "Branch Steam",
+                format!(
+                    "A Steam não deixa ativar a default pelo upload. A build será enviada; publique-a em {}",
+                    cfg.builds_page_url()
+                ),
+            );
+        }
     }
 
     if !will_build {
-        match input.existing_output_override.map(str::trim).filter(|p| !p.is_empty()) {
-            Some(dir) if Path::new(dir).is_dir() => {
-                check_upload_content(input.profile, Path::new(dir), report)
+        check_package(input, report);
+    }
+}
+
+fn check_package(input: &PreflightInput, report: &mut ReportBuilder) {
+    const ID: &str = "steam.content";
+    const TITLE: &str = "Conteúdo para upload";
+    match input.upload_content {
+        Some(Ok(UploadContent::Package(build))) => match build.storage {
+            PackageStorage::Folder => {
+                check_upload_content(input.profile, Path::new(&build.location), report)
             }
-            Some(dir) => report.error(
-                "steam.content",
-                "steam",
-                "Conteúdo para upload",
-                format!("A pasta da build não existe: {dir}"),
-            ),
-            None if cfg.content_root.trim().is_empty() => report.warn(
-                "steam.content",
-                "steam",
-                "Conteúdo para upload",
-                "Nenhuma pasta de build selecionada; será usada a saída calculada do perfil.",
-            ),
-            None => {}
+            PackageStorage::Zip => report.ok(ID, "steam", TITLE, build.location.clone()),
+            PackageStorage::Drive => {
+                check_cloud_account(input, report);
+                report.ok(ID, "steam", TITLE, format!("Google Drive: {}", build.location));
+            }
+        },
+        Some(Ok(UploadContent::FixedFolders)) => {
+            report.ok(ID, "steam", TITLE, "Pastas fixas dos depots deste projeto.")
         }
+        Some(Err(error)) => report.error(ID, "steam", TITLE, error.clone()),
+        None => {}
     }
 }
 

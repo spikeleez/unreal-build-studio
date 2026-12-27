@@ -179,7 +179,7 @@ fn format_suggested_version(
     format_version(&next_cfg)
 }
 
-fn short_sha(commit: &str) -> String {
+pub fn short_sha(commit: &str) -> String {
     commit.trim().chars().take(7).collect()
 }
 
@@ -461,6 +461,10 @@ mod tests {
             config_variant: None,
             copies: Vec::new(),
             cloud_uploads: Vec::new(),
+            batch: None,
+            steam_target_branch: None,
+            steam_live: None,
+            source_entry_id: None,
         }
     }
 

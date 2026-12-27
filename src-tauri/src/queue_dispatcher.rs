@@ -1,10 +1,12 @@
-use crate::build_queue::BuildQueue;
+use crate::build_queue::{BuildQueue, NewQueuedBuild};
+use crate::build_sequences::{find_sequence, package_kinds, requests_for_steps};
 use crate::models::{
     BuildBatch, BuildConfiguration, BuildProfile, BuildQueueSnapshot, BuildTrigger, BuildVersionPin,
-    EnqueueBuildRequest, GitTargetMode, PipelineActionMode, QueueMoveDirection, ScheduleBuildOverrides,
+    EnqueueBuildRequest, GitTargetMode, PipelineActionMode, QueueMoveDirection, QueuedBuild,
+    RunReceipt, ScheduleBuildOverrides,
 };
 use crate::run_launcher::{launch_pipeline, LaunchError, PipelineLaunchRequest, RunOutcome};
-use crate::{storage, AppState};
+use crate::storage;
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -69,11 +71,13 @@ pub fn expand_requests_for_configurations(
     profile: &BuildProfile,
     request: &EnqueueBuildRequest,
 ) -> Vec<EnqueueBuildRequest> {
-    let compiles_unreal = matches!(
+    let uses_configuration = matches!(
         request.mode,
-        PipelineActionMode::FullPipeline | PipelineActionMode::UnrealOnly
+        PipelineActionMode::FullPipeline
+            | PipelineActionMode::UnrealOnly
+            | PipelineActionMode::SteamOnly
     );
-    if !compiles_unreal || request.overrides.configuration.is_some() {
+    if !uses_configuration || request.overrides.configuration.is_some() {
         return vec![request.clone()];
     }
     let configs = profile.unreal_config.effective_configurations();
@@ -85,6 +89,11 @@ pub fn expand_requests_for_configurations(
         .find(|c| **c == BuildConfiguration::Shipping)
         .unwrap_or(&configs[0])
         .clone();
+    let configs = if request.mode == PipelineActionMode::SteamOnly {
+        vec![steam_config.clone()]
+    } else {
+        configs
+    };
     configs
         .into_iter()
         .map(|cfg| {
@@ -96,15 +105,61 @@ pub fn expand_requests_for_configurations(
             let mut overrides = request.overrides.clone();
             overrides.configuration = Some(cfg);
             EnqueueBuildRequest {
-                profile_id: request.profile_id.clone(),
                 mode,
                 overrides,
+                ..request.clone()
             }
         })
         .collect()
 }
 
-/// Appends builds to the queue. With `skip_duplicates`, a profile/mode pair already waiting is not added twice.
+/// Turns a request into the builds it stands for, with the name of the saved sequence when it is one.
+pub fn expand_request(
+    profile: &BuildProfile,
+    request: &EnqueueBuildRequest,
+) -> Result<(String, Vec<EnqueueBuildRequest>), String> {
+    match request.sequence_id.as_deref().filter(|id| !id.trim().is_empty()) {
+        Some(sequence_id) => {
+            let sequence = find_sequence(profile, sequence_id)?;
+            let builds = requests_for_steps(profile, &sequence.steps, &request.overrides)?;
+            Ok((sequence.name.clone(), builds))
+        }
+        None => Ok((String::new(), expand_requests_for_configurations(profile, request))),
+    }
+}
+
+/// Prepares the builds of one click for the queue, linked together when there is more than one.
+fn queue_entries(
+    profile: &BuildProfile,
+    requests: Vec<EnqueueBuildRequest>,
+    name: &str,
+    trigger: &BuildTrigger,
+    immediate: bool,
+) -> Vec<NewQueuedBuild> {
+    let total = requests.len();
+    let (configurations, platforms) = package_kinds(profile, &requests);
+    let batch = (total > 1).then(|| BuildBatch {
+        id: Uuid::new_v4().to_string(),
+        name: name.to_string(),
+        total,
+        configurations,
+        platforms,
+        ..Default::default()
+    });
+    requests
+        .into_iter()
+        .enumerate()
+        .map(|(position, request)| NewQueuedBuild {
+            request,
+            profile_name: profile.name.clone(),
+            trigger: trigger.clone(),
+            batch: batch.clone().map(|batch| BuildBatch { index: position + 1, ..batch }),
+            immediate,
+        })
+        .collect()
+}
+
+/// Appends builds to the queue. With `skip_duplicates`, a request whose builds are all waiting already is not added twice.
 pub fn enqueue_builds(
     app: &AppHandle,
     requests: &[EnqueueBuildRequest],
@@ -112,36 +167,23 @@ pub fn enqueue_builds(
     skip_duplicates: bool,
 ) -> Result<usize, String> {
     let data_dir = app.state::<BuildQueueState>().data_dir.clone();
-    let mut resolved = Vec::with_capacity(requests.len());
+    let mut clicks = Vec::with_capacity(requests.len());
     for request in requests {
         let profile = storage::get_profile(&data_dir, &request.profile_id)?;
-        let expanded = expand_requests_for_configurations(&profile, request);
-        let batch = (expanded.len() > 1).then(|| BuildBatch {
-            id: Uuid::new_v4().to_string(),
-            version: None,
-        });
-        for item in expanded {
-            resolved.push((item, profile.name.clone(), batch.clone()));
-        }
+        let (name, builds) = expand_request(&profile, request)?;
+        clicks.push(queue_entries(&profile, builds, &name, trigger, false));
     }
 
     let added = with_queue(app, |queue| {
         let mut added = 0usize;
-        for (request, profile_name, batch) in &resolved {
-            if skip_duplicates
-                && queue.has_pending_matching(&request.profile_id, &request.mode, &request.overrides)
-            {
+        for click in clicks {
+            if skip_duplicates && click.iter().all(|new| queue.has_pending(&new.request)) {
                 continue;
             }
-            queue.enqueue_with_overrides(
-                &request.profile_id,
-                profile_name,
-                request.mode.clone(),
-                trigger.clone(),
-                request.overrides.clone(),
-                batch.clone(),
-            );
-            added += 1;
+            added += click.len();
+            for new in click {
+                queue.enqueue(new);
+            }
         }
         added
     })?;
@@ -152,77 +194,54 @@ pub fn enqueue_builds(
     Ok(added)
 }
 
-/// Enqueues a multi-configuration batch at the front of the queue and starts its first item
-/// synchronously, returning the first item's `run_id`. Remaining configs follow automatically.
-pub fn enqueue_and_start_batch(
+/// Runs the builds of a click right away, or after the ones already running. The profile must be saved:
+/// every build reads it again when its turn comes. Blocking: call from a worker thread.
+pub fn start_or_enqueue(
     app: &AppHandle,
-    profile: BuildProfile,
-    requests: &[EnqueueBuildRequest],
-    first_trigger: BuildTrigger,
-) -> Result<String, String> {
-    if requests.is_empty() {
-        return Err("Nenhuma configuração selecionada para build.".to_string());
-    }
-    {
-        let app_state = app.state::<AppState>();
-        let guard = app_state
-            .active_run
-            .lock()
-            .map_err(|_| "Erro de sincronização de estado".to_string())?;
-        if guard.is_some() {
-            return Err(LaunchError::Busy.into_message());
-        }
-    }
-
-    let first_run_id = Uuid::new_v4().to_string();
-    let version = BuildVersionPin::from_config(&profile.version_config);
-    let batch = BuildBatch {
-        id: Uuid::new_v4().to_string(),
-        version: Some(version.clone()),
-    };
-    let entries: Vec<_> = requests
-        .iter()
-        .enumerate()
-        .map(|(idx, req)| {
-            let trig = if idx == 0 {
-                first_trigger.clone()
-            } else {
-                BuildTrigger::queue()
-            };
-            (
-                req.profile_id.clone(),
-                profile.name.clone(),
-                req.mode.clone(),
-                trig,
-                req.overrides.clone(),
-            )
-        })
-        .collect();
-
-    let Some((first_item, created_ids)) =
-        with_queue(app, |queue| queue.enqueue_batch_and_take_first(entries, &batch, &first_run_id))?
-    else {
-        return Err(LaunchError::Busy.into_message());
+    profile: &BuildProfile,
+    requests: Vec<EnqueueBuildRequest>,
+    name: &str,
+    trigger: &BuildTrigger,
+) -> Result<RunReceipt, String> {
+    let builds = queue_entries(profile, requests, name, trigger, true);
+    let total = builds.len();
+    let batch_id = builds
+        .first()
+        .and_then(|new| new.batch.as_ref())
+        .map(|batch| batch.id.clone());
+    let receipt = |run_id: Option<String>| RunReceipt {
+        queued: run_id.is_none(),
+        run_id,
+        batch_id,
+        total,
     };
 
-    match launch_pipeline(
-        app,
-        PipelineLaunchRequest {
-            profile,
-            mode: first_item.mode,
-            existing_output_override: None,
-            trigger: first_item.trigger,
-            persist_profile: false,
-            overrides: first_item.overrides,
-            version: Some(version),
-            run_id: Some(first_run_id),
-        },
-    ) {
-        Ok(run_id) => Ok(run_id),
-        Err(err) => {
-            let _ = with_queue(app, |queue| queue.drop_items(&created_ids));
-            Err(err.into_message())
+    let run_id = Uuid::new_v4().to_string();
+    let Some(first) = with_queue(app, |queue| queue.start_now(builds, &run_id))? else {
+        return Ok(receipt(None));
+    };
+    match launch_item(app, &first, &run_id) {
+        Ok(()) => Ok(receipt(Some(run_id))),
+        Err(LaunchError::Busy) => {
+            with_queue(app, |queue| queue.return_to_pending(&first.id))?;
+            Ok(receipt(None))
         }
+        Err(LaunchError::Failed(error)) => {
+            with_queue(app, |queue| queue.drop_click(&first))?;
+            Err(error)
+        }
+    }
+}
+
+/// Removes what is left of the click that is running, so cancelling stops all of it.
+pub fn drop_rest_of_running_click(app: &AppHandle) -> Result<(), String> {
+    with_queue(app, |queue| queue.drop_rest_of_running_click())
+}
+
+/// Makes the builds left in a click use the commit its first build synced.
+pub fn pin_batch_commit(app: &AppHandle, batch: &BuildBatch, commit: &str) {
+    if batch.commit.is_none() && !commit.is_empty() {
+        let _ = with_queue(app, |queue| queue.pin_batch_commit(&batch.id, commit));
     }
 }
 
@@ -234,9 +253,18 @@ pub fn apply_schedule_overrides(profile: &mut BuildProfile, overrides: &Schedule
         .filter(|b| !b.is_empty())
     {
         profile.git_config.enabled_in_pipeline = true;
+        profile.git_config.follow_checkout = false;
         profile.git_config.target_mode = GitTargetMode::Branch;
         profile.git_config.target_branch = branch.to_string();
         profile.git_config.target_commit = None;
+    }
+    if let Some(platform) = overrides
+        .platform
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        profile.unreal_config.platform = platform.to_string();
     }
     if let Some(config) = &overrides.configuration {
         profile.unreal_config.configuration = config.clone();
@@ -254,9 +282,51 @@ pub fn apply_schedule_overrides(profile: &mut BuildProfile, overrides: &Schedule
     if let Some(preview_only) = overrides.steam_preview_only {
         profile.steam_config.preview_only = preview_only;
     }
+    if let Some(depot_ids) = &overrides.steam_depot_ids {
+        for depot in profile.steam_config.depots.iter_mut() {
+            depot.enabled = depot_ids.contains(&depot.id);
+        }
+    }
+    if let Some(upload) = overrides.steam_upload {
+        profile.steam_config.enabled_in_pipeline = upload;
+        profile.unreal_config.enabled_in_pipeline |= upload;
+    }
     if let Some(git_pull) = overrides.git_pull {
         profile.git_config.auto_pull = git_pull;
     }
+}
+
+/// Launches a build the queue already marked as running.
+fn launch_item(app: &AppHandle, item: &QueuedBuild, run_id: &str) -> Result<(), LaunchError> {
+    let data_dir = app.state::<BuildQueueState>().data_dir.clone();
+    let profile = storage::get_profile(&data_dir, &item.profile_id).map_err(LaunchError::Failed)?;
+    let version = item.batch.as_ref().map(|batch| {
+        batch
+            .version
+            .clone()
+            .unwrap_or_else(|| BuildVersionPin::from_config(&profile.version_config))
+    });
+    let keep_local_files =
+        with_queue(app, |queue| queue.is_package_needed_later(item)).map_err(LaunchError::Failed)?;
+    launch_pipeline(
+        app,
+        PipelineLaunchRequest {
+            profile,
+            mode: item.mode.clone(),
+            source: item.source.clone(),
+            batch: item.batch.clone(),
+            keep_local_files,
+            trigger: item.trigger.clone(),
+            persist_profile: false,
+            overrides: item.overrides.clone(),
+            version: version.clone(),
+            run_id: Some(run_id.to_string()),
+        },
+    )?;
+    if let (Some(batch), Some(version)) = (&item.batch, version) {
+        let _ = with_queue(app, |queue| queue.pin_batch_version(&batch.id, &version));
+    }
+    Ok(())
 }
 
 /// Starts the next queued build when no pipeline is running. Blocking: call from a worker thread.
@@ -271,39 +341,8 @@ pub fn dispatch_next(app: &AppHandle) {
             return;
         };
 
-        let data_dir = app.state::<BuildQueueState>().data_dir.clone();
-        let launch = storage::get_profile(&data_dir, &item.profile_id)
-            .map_err(LaunchError::Failed)
-            .and_then(|profile| {
-                let version = item.batch.as_ref().map(|batch| {
-                    batch
-                        .version
-                        .clone()
-                        .unwrap_or_else(|| BuildVersionPin::from_config(&profile.version_config))
-                });
-                launch_pipeline(
-                    app,
-                    PipelineLaunchRequest {
-                        profile,
-                        mode: item.mode.clone(),
-                        existing_output_override: None,
-                        trigger: item.trigger.clone(),
-                        persist_profile: false,
-                        overrides: item.overrides.clone(),
-                        version: version.clone(),
-                        run_id: Some(run_id),
-                    },
-                )
-                .map(|_| version)
-            });
-
-        match launch {
-            Ok(version) => {
-                if let (Some(batch), Some(version)) = (&item.batch, version) {
-                    let _ = with_queue(app, |queue| queue.pin_batch_version(&batch.id, &version));
-                }
-                return;
-            }
+        match launch_item(app, &item, &run_id) {
+            Ok(()) => return,
             Err(LaunchError::Busy) => {
                 let _ = with_queue(app, |queue| queue.return_to_pending(&item.id));
                 return;
@@ -400,7 +439,7 @@ pub fn set_build_queue_stop_on_failure(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{BuildConfiguration, PipelineActionMode};
+    use crate::models::{BuildAction, BuildSequence, BuildStep};
 
     #[test]
     fn schedule_overrides_apply_without_losing_branch_and_deduplicate_per_override() {
@@ -414,6 +453,13 @@ mod tests {
         profile.output_config.create_zip = false;
         profile.steam_config.set_live_branch = "beta".to_string();
         profile.steam_config.preview_only = false;
+        profile.steam_config.enabled_in_pipeline = false;
+        profile.unreal_config.enabled_in_pipeline = false;
+        let mut demo_depot = profile.steam_config.depots[0].clone();
+        demo_depot.id = "demo".to_string();
+        demo_depot.enabled = false;
+        profile.steam_config.depots[0].enabled = true;
+        profile.steam_config.depots.push(demo_depot);
 
         let ov_release = ScheduleBuildOverrides {
             branch: Some("release".to_string()),
@@ -424,6 +470,9 @@ mod tests {
             steam_preview_only: Some(true),
             git_pull: Some(false),
             only_if_new_commits: true,
+            platform: Some("Linux".to_string()),
+            steam_depot_ids: Some(vec!["demo".to_string()]),
+            steam_upload: Some(true),
         };
 
         apply_schedule_overrides(&mut profile, &ov_release);
@@ -438,31 +487,98 @@ mod tests {
         assert_eq!(profile.steam_config.set_live_branch, "nightly");
         assert!(profile.steam_config.preview_only);
         assert!(!profile.git_config.auto_pull);
+        assert_eq!(profile.unreal_config.platform, "Linux");
+        assert!(profile.steam_config.enabled_in_pipeline);
+        assert!(profile.unreal_config.enabled_in_pipeline);
+        let enabled: Vec<bool> = profile.steam_config.depots.iter().map(|d| d.enabled).collect();
+        assert_eq!(enabled, vec![false, true]);
 
-        let mut queue = BuildQueue::default();
-        queue.enqueue_with_overrides(
-            &profile.id,
-            &profile.name,
-            PipelineActionMode::FullPipeline,
-            BuildTrigger::manual(),
-            ov_release.clone(),
-            None,
-        );
-        assert!(queue.has_pending_matching(
-            &profile.id,
-            &PipelineActionMode::FullPipeline,
-            &ov_release
-        ));
-
-        let ov_dev = ScheduleBuildOverrides {
-            branch: Some("develop".to_string()),
+        let build_only = ScheduleBuildOverrides {
+            steam_upload: Some(false),
             ..Default::default()
         };
-        assert!(!queue.has_pending_matching(
+        apply_schedule_overrides(&mut profile, &build_only);
+        assert!(!profile.steam_config.enabled_in_pipeline);
+        assert!(profile.unreal_config.enabled_in_pipeline);
+    }
+
+    #[test]
+    fn a_saved_sequence_expands_into_its_steps_and_never_falls_back() {
+        let mut profile = storage::create_blank_profile("Egg Smash", "D:\\Builds");
+        profile.steam_config.app_id = "480".to_string();
+        profile.run_config.sequences.push(BuildSequence {
+            id: "release".to_string(),
+            name: "Lançamento".to_string(),
+            steps: vec![
+                BuildStep {
+                    action: BuildAction::BuildAndSteam,
+                    configuration: Some(BuildConfiguration::Shipping),
+                    steam_branch: Some("default".to_string()),
+                    ..Default::default()
+                },
+                BuildStep {
+                    action: BuildAction::BuildAndSteam,
+                    configuration: Some(BuildConfiguration::Development),
+                    steam_branch: Some("rebirth".to_string()),
+                    ..Default::default()
+                },
+            ],
+        });
+        let mut request = EnqueueBuildRequest {
+            sequence_id: Some("release".to_string()),
+            ..EnqueueBuildRequest::new(
+                &profile.id,
+                PipelineActionMode::UnrealOnly,
+                ScheduleBuildOverrides {
+                    branch: Some("main".to_string()),
+                    ..Default::default()
+                },
+            )
+        };
+
+        let (name, builds) = expand_request(&profile, &request).unwrap();
+        let entries = queue_entries(&profile, builds, &name, &BuildTrigger::manual(), true);
+        let summary: Vec<_> = entries
+            .iter()
+            .map(|new| {
+                let batch = new.batch.clone().unwrap();
+                (
+                    batch.name,
+                    (batch.index, batch.total),
+                    new.request.overrides.steam_live_branch.clone().unwrap(),
+                    new.request.overrides.branch.clone().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("Lançamento".to_string(), (1, 2), "default".to_string(), "main".to_string()),
+                ("Lançamento".to_string(), (2, 2), "rebirth".to_string(), "main".to_string()),
+            ]
+        );
+        let batches: Vec<_> = entries.iter().map(|new| new.batch.clone().unwrap()).collect();
+        assert_eq!(batches[0].id, batches[1].id);
+        assert_eq!(
+            batches[0].configurations,
+            vec![BuildConfiguration::Shipping, BuildConfiguration::Development]
+        );
+
+        request.sequence_id = Some("deleted".to_string());
+        assert!(expand_request(&profile, &request).is_err());
+    }
+
+    #[test]
+    fn a_single_build_is_not_a_batch() {
+        let profile = storage::create_blank_profile("Egg Smash", "D:\\Builds");
+        let request = EnqueueBuildRequest::new(
             &profile.id,
-            &PipelineActionMode::FullPipeline,
-            &ov_dev
-        ));
+            PipelineActionMode::UnrealOnly,
+            ScheduleBuildOverrides::default(),
+        );
+        let entries = queue_entries(&profile, vec![request], "", &BuildTrigger::manual(), true);
+        assert!(entries[0].batch.is_none());
+        assert!(entries[0].immediate);
     }
 
     #[test]
@@ -475,11 +591,10 @@ mod tests {
             BuildConfiguration::Test,
         ];
 
-        let req = EnqueueBuildRequest {
-            profile_id: profile.id.clone(),
-            mode: PipelineActionMode::UnrealOnly,
-            overrides: ScheduleBuildOverrides::default(),
+        let request = |mode: PipelineActionMode, overrides: ScheduleBuildOverrides| {
+            EnqueueBuildRequest::new(&profile.id, mode, overrides)
         };
+        let req = request(PipelineActionMode::UnrealOnly, ScheduleBuildOverrides::default());
         let expanded = expand_requests_for_configurations(&profile, &req);
         let cfgs: Vec<Option<BuildConfiguration>> = expanded
             .iter()
@@ -495,22 +610,17 @@ mod tests {
         );
 
         // Explicit single-config override stays single
-        let pinned = EnqueueBuildRequest {
-            profile_id: profile.id.clone(),
-            mode: PipelineActionMode::FullPipeline,
-            overrides: ScheduleBuildOverrides {
+        let pinned = request(
+            PipelineActionMode::FullPipeline,
+            ScheduleBuildOverrides {
                 configuration: Some(BuildConfiguration::Shipping),
                 ..Default::default()
             },
-        };
+        );
         assert_eq!(expand_requests_for_configurations(&profile, &pinned).len(), 1);
 
         // Full pipeline uploads to Steam only once, preferring Shipping
-        let full = EnqueueBuildRequest {
-            profile_id: profile.id.clone(),
-            mode: PipelineActionMode::FullPipeline,
-            overrides: ScheduleBuildOverrides::default(),
-        };
+        let full = request(PipelineActionMode::FullPipeline, ScheduleBuildOverrides::default());
         let modes: Vec<PipelineActionMode> = expand_requests_for_configurations(&profile, &full)
             .into_iter()
             .map(|r| r.mode)
@@ -525,11 +635,13 @@ mod tests {
         );
 
         // Non-compile mode (e.g. GitOnly) stays single
-        let git_only = EnqueueBuildRequest {
-            profile_id: profile.id.clone(),
-            mode: PipelineActionMode::GitOnly,
-            overrides: ScheduleBuildOverrides::default(),
-        };
+        let git_only = request(PipelineActionMode::GitOnly, ScheduleBuildOverrides::default());
         assert_eq!(expand_requests_for_configurations(&profile, &git_only).len(), 1);
+
+        // An upload alone sends the same configuration the full pipeline would
+        let upload = request(PipelineActionMode::SteamOnly, ScheduleBuildOverrides::default());
+        let uploads = expand_requests_for_configurations(&profile, &upload);
+        assert_eq!(uploads.len(), 1);
+        assert_eq!(uploads[0].overrides.configuration, Some(BuildConfiguration::Shipping));
     }
 }

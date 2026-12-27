@@ -123,6 +123,15 @@ pub trait CloudStorageProvider: Send + Sync {
         remote_name: &str,
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<CloudUploadRecord, String>;
+    fn download_file(
+        &self,
+        account: &CloudAccount,
+        secret: &CloudAccountSecret,
+        file_id: &str,
+        local_path: &Path,
+        on_progress: &mut dyn FnMut(u64, u64),
+        is_cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), String>;
 }
 
 pub fn provider_for(kind: CloudProviderKind) -> Result<Box<dyn CloudStorageProvider>, String> {
@@ -389,6 +398,30 @@ pub fn run_cloud_upload_stage(
     }
 
     Ok(record)
+}
+
+/// Downloads a build archive with the account the project uses on this machine.
+pub fn download_build_archive(
+    data_dir: &Path,
+    profile: &BuildProfile,
+    settings: &GlobalSettings,
+    file_id: &str,
+    local_path: &Path,
+    on_progress: &mut dyn FnMut(u64, u64),
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    let (account, _) = resolve_cloud_account(settings, &profile.output_config.cloud_target)?;
+    let secret = vault::get_cloud_account_secret(data_dir, &account.id)?.ok_or_else(|| {
+        "Credenciais da conta de nuvem não encontradas neste PC. Conecte a conta de novo.".to_string()
+    })?;
+    provider_for(account.provider)?.download_file(
+        account,
+        &secret,
+        file_id,
+        local_path,
+        on_progress,
+        is_cancelled,
+    )
 }
 
 /// Removes local build artifacts (output folder, optional zip, and empty parent folders)

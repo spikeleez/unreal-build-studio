@@ -454,11 +454,7 @@ fn build_import_preview(
     });
 
     // 5. Git configuration
-    let branch_label = if resolved.git_config.target_branch.trim().is_empty() {
-        "Branch padrão".to_string()
-    } else {
-        resolved.git_config.target_branch.clone()
-    };
+    let branch_label = resolved.git_config.chosen_branch().unwrap_or("Branch padrão").to_string();
     items.push(ProfileImportReviewItem {
         id: "git.config".to_string(),
         category: "git".to_string(),

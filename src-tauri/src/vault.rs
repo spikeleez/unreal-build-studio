@@ -16,6 +16,8 @@ const ENTROPY_BYTES: &[u8] = b"UnrealSteamStudio-DPAPI-Vault-v1";
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct VaultPayload {
     github_pat: String,
+    #[serde(default)]
+    steam_publisher_key: String,
     profiles: HashMap<String, ProfileSecrets>,
     #[serde(default)]
     cloud_accounts: HashMap<String, CloudAccountSecret>,
@@ -313,20 +315,35 @@ pub fn get_github_pat(data_dir: &Path) -> Result<String, String> {
     Ok(payload.github_pat)
 }
 
-pub fn get_global_secrets_status(data_dir: &Path) -> Result<GlobalSecretsStatus, String> {
-    let payload = load_vault(data_dir)?;
-    Ok(GlobalSecretsStatus {
+fn global_secrets_status(payload: &VaultPayload) -> GlobalSecretsStatus {
+    GlobalSecretsStatus {
         has_github_pat: !payload.github_pat.trim().is_empty(),
-    })
+        has_steam_publisher_key: !payload.steam_publisher_key.trim().is_empty(),
+    }
+}
+
+pub fn get_global_secrets_status(data_dir: &Path) -> Result<GlobalSecretsStatus, String> {
+    Ok(global_secrets_status(&load_vault(data_dir)?))
+}
+
+/// Steamworks Web API key of the publisher, used to put builds on the default branch.
+pub fn get_steam_publisher_key(data_dir: &Path) -> Result<Option<String>, String> {
+    let key = load_vault(data_dir)?.steam_publisher_key;
+    Ok(Some(key).filter(|key| !key.trim().is_empty()))
+}
+
+pub fn set_steam_publisher_key(data_dir: &Path, key: &str) -> Result<GlobalSecretsStatus, String> {
+    let mut payload = load_vault(data_dir)?;
+    payload.steam_publisher_key = key.trim().to_string();
+    save_vault(data_dir, &payload)?;
+    Ok(global_secrets_status(&payload))
 }
 
 pub fn set_github_pat(data_dir: &Path, pat: String) -> Result<GlobalSecretsStatus, String> {
     let mut payload = load_vault(data_dir)?;
     payload.github_pat = pat.trim().to_string();
     save_vault(data_dir, &payload)?;
-    Ok(GlobalSecretsStatus {
-        has_github_pat: !payload.github_pat.is_empty(),
-    })
+    Ok(global_secrets_status(&payload))
 }
 
 pub fn get_cloud_account_secret(
