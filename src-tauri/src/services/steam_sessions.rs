@@ -28,4 +28,12 @@ impl SteamSessionService {
             })
             .collect()
     }
+
+    pub(crate) fn reuse_account(
+        &self,
+        profile_id: &str,
+        source_profile_id: &str,
+    ) -> Result<(), String> {
+        vault::copy_steam_account(&self.data_dir, source_profile_id, profile_id)
+    }
 }
