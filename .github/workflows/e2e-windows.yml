@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: e2e-windows
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -16,23 +16,25 @@ jobs:
   target:
     runs-on: ubuntu-latest
     outputs:
-      ref: ${{ steps.read.outputs.ref }}
-      specs: ${{ steps.read.outputs.specs }}
+      matrix: ${{ steps.read.outputs.matrix }}
     steps:
       - uses: actions/checkout@v4
       - id: read
         run: |
-          echo "ref=$(sed -n 1p e2e/target.txt)" >> "$GITHUB_OUTPUT"
-          echo "specs=$(sed -n 2p e2e/target.txt)" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(jq -Rnc '[inputs|select(length>0)|split(" ")|{ref:.[0],specs:(.[1:]|join(" ")),slug:(.[0]|gsub("/";"-"))}]' e2e/target.txt)" >> "$GITHUB_OUTPUT"
 
   rust-tests:
     needs: target
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.target.outputs.matrix) }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.target.outputs.ref }}
+          ref: ${{ matrix.ref }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -54,6 +56,10 @@ jobs:
 
   app:
     needs: target
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.target.outputs.matrix) }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -62,7 +68,7 @@ jobs:
           path: harness
       - uses: actions/checkout@v4
         with:
-          ref: ${{ needs.target.outputs.ref }}
+          ref: ${{ matrix.ref }}
           path: app
       - uses: actions/setup-node@v4
         with:
@@ -86,13 +92,13 @@ jobs:
         working-directory: harness/e2e
         env:
           UBS_EXE: ${{ github.workspace }}\app\src-tauri\target\debug\unreal-build-studio.exe
-          SPECS: ${{ needs.target.outputs.specs }}
+          SPECS: ${{ matrix.specs }}
         run: |
           npm install --no-save --no-package-lock playwright-core@1
           node run.js
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-output
+          name: e2e-${{ matrix.slug }}
           path: C:\fake\out
           retention-days: 5
