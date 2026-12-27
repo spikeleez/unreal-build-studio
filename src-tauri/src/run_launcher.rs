@@ -139,6 +139,7 @@ pub fn launch_pipeline(
         batch,
         keep_local_files,
         trigger,
+        overrides,
         ..
     } = request;
 
@@ -171,6 +172,7 @@ pub fn launch_pipeline(
                     batch,
                     keep_local_files,
                     trigger,
+                    overrides,
                 },
                 thread_control,
             )
@@ -180,22 +182,23 @@ pub fn launch_pipeline(
         };
         release_run_slot(&app_clone);
 
-        let _ = app_clone.emit(
-            "pipeline-finished",
-            serde_json::json!({
-                "runId": thread_run_id,
-                "ok": res.is_ok(),
-                "error": res.as_ref().err(),
-                "historyEntry": res.as_ref().ok().and_then(|o| o.as_ref())
-            }),
-        );
-
         let outcome = RunOutcome {
             run_id: thread_run_id,
             ok: res.is_ok(),
             cancelled: control.cancelled.load(Ordering::SeqCst),
         };
-        queue_dispatcher::on_run_finished(&app_clone, &outcome);
+        let continues = queue_dispatcher::complete_run(&app_clone, &outcome);
+        let _ = app_clone.emit(
+            "pipeline-finished",
+            serde_json::json!({
+                "runId": outcome.run_id,
+                "ok": outcome.ok,
+                "error": res.as_ref().err(),
+                "historyEntry": res.as_ref().ok().and_then(|o| o.as_ref()),
+                "continues": continues
+            }),
+        );
+        queue_dispatcher::dispatch_next(&app_clone);
         app_updater::trigger_post_pipeline_download(app_clone);
     });
 

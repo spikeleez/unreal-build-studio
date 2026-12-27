@@ -362,11 +362,14 @@ pub fn dispatch_next(app: &AppHandle) {
     }
 }
 
-pub fn on_run_finished(app: &AppHandle, outcome: &RunOutcome) {
-    let _ = with_queue(app, |queue| {
-        queue.complete(&outcome.run_id, outcome.ok, outcome.cancelled)
-    });
-    dispatch_next(app);
+/// Takes a finished run out of the queue. Returns whether another build of the same click comes next.
+pub fn complete_run(app: &AppHandle, outcome: &RunOutcome) -> bool {
+    with_queue(app, |queue| {
+        let finished = queue.running().cloned();
+        queue.complete(&outcome.run_id, outcome.ok, outcome.cancelled);
+        finished.is_some_and(|item| queue.continues_click_of(&item))
+    })
+    .unwrap_or(false)
 }
 
 fn spawn_dispatch(app: &AppHandle) {

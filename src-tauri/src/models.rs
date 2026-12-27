@@ -1569,6 +1569,9 @@ pub struct BuildHistoryEntry {
     /// History entry of the package a Steam-only run uploaded.
     #[serde(default)]
     pub source_entry_id: Option<String>,
+    /// What started the run, to start it again.
+    #[serde(default)]
+    pub request: Option<EnqueueBuildRequest>,
 }
 
 impl BuildHistoryEntry {
@@ -1577,15 +1580,21 @@ impl BuildHistoryEntry {
         self.stages_executed.iter().any(|stage| stage == UNREAL_STAGE)
     }
 
+    /// Whether the run only sent to Steam a build made earlier.
+    pub fn is_steam_only(&self) -> bool {
+        !self.has_packaged_build()
+            && self
+                .stages_executed
+                .iter()
+                .any(|stage| stage == STEAM_ONLY_RUN || stage == STEAM_STAGE)
+    }
+
     /// Whether Unreal stopped halfway and may have left an unusable build in `output_path`.
     pub fn has_partial_build(&self) -> bool {
         self.status != BuildStatus::Success
             && !self.output_path.trim().is_empty()
             && !self.has_packaged_build()
-            && !self
-                .stages_executed
-                .iter()
-                .any(|stage| stage == STEAM_ONLY_RUN || stage == STEAM_STAGE)
+            && !self.is_steam_only()
     }
 }
 
@@ -2187,7 +2196,7 @@ pub struct QueuedBuild {
     pub immediate: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct EnqueueBuildRequest {
     pub profile_id: String,

@@ -23,10 +23,10 @@ use crate::plan::PipelinePlan;
 use crate::preflight::{format_blocking_errors, run_preflight, PreflightInput};
 use crate::models::{
     BuildBatch, BuildConfiguration, BuildHistoryEntry, BuildProfile, BuildSource, BuildStatus,
-    BuildTrigger, BuildVersionPin, CloudUploadRecord, GlobalSettings, HookStage, PackageStorage,
-    PackagedBuild, PipelineActionMode, PipelineProgressEvent, PipelineStageCompletedEvent,
-    PreflightStatus, ProfileSecrets, SteamLiveStatus, SteamSdkInfo, StoredBuildCopy,
-    WebhookTestResult, STEAM_STAGE, UNREAL_STAGE,
+    BuildTrigger, BuildVersionPin, CloudUploadRecord, EnqueueBuildRequest, GlobalSettings, HookStage,
+    PackageStorage, PackagedBuild, PipelineActionMode, PipelineProgressEvent,
+    PipelineStageCompletedEvent, PreflightStatus, ProfileSecrets, ScheduleBuildOverrides,
+    SteamLiveStatus, SteamSdkInfo, StoredBuildCopy, WebhookTestResult, STEAM_STAGE, UNREAL_STAGE,
 };
 use crate::output_mgr::{
     cleanup_folder_after_zip, compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, resolve_output_layout,
@@ -91,9 +91,18 @@ pub struct PipelineRun {
     pub batch: Option<BuildBatch>,
     pub keep_local_files: bool,
     pub trigger: BuildTrigger,
+    /// Already applied to `profile`. Kept so the run can be started again.
+    pub overrides: ScheduleBuildOverrides,
 }
 
 impl PipelineRun {
+    fn request(&self) -> EnqueueBuildRequest {
+        EnqueueBuildRequest {
+            source: self.source.clone(),
+            ..EnqueueBuildRequest::new(&self.profile.id, self.mode.clone(), self.overrides.clone())
+        }
+    }
+
     fn batch_id(&self) -> Option<&str> {
         self.batch.as_ref().map(|batch| batch.id.as_str())
     }
@@ -496,6 +505,7 @@ impl RunArtifacts {
             steam_target_branch: self.steam.target_branch.clone(),
             steam_live: self.steam.live,
             source_entry_id: self.source_entry_id.clone(),
+            request: Some(run.request()),
         }
     }
 }
@@ -851,6 +861,10 @@ fn execute_inner(
     }
     let (run_git, run_unreal, run_zip, run_steam) =
         (plan.run_git, plan.run_unreal, plan.run_zip, plan.run_steam);
+    if run_steam {
+        let target_branch = profile.steam_config.set_live_branch.trim();
+        artifacts.steam.target_branch = (!target_branch.is_empty()).then(|| target_branch.to_string());
+    }
     let hook_definitions = profile.automation.hooks.clone();
     let hooks = HookRunner::new(&hook_definitions, sink, control);
 
@@ -1360,8 +1374,6 @@ fn execute_inner(
     // 4. STEAMPIPE UPLOAD
     if run_steam {
         let steam_config = &profile.steam_config;
-        let target_branch = steam_config.set_live_branch.trim();
-        artifacts.steam.target_branch = (!target_branch.is_empty()).then(|| target_branch.to_string());
         hooks.run(HookStage::BeforeSteam, &artifacts.hook_context)?;
         stage_idx += 1;
         emit_progress(

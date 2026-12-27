@@ -1,6 +1,6 @@
 use super::run_blocking;
-use crate::build_packages::resolve_upload_content;
-use crate::build_sequences::{find_sequence, requests_for_steps, ResolvedStep};
+use crate::build_packages::{entry_id_of, list_packages, resolve_upload_content};
+use crate::build_sequences::{find_sequence, requests_for_steps, retry_request, ResolvedStep};
 use crate::models::{
     BuildProfile, BuildSource, BuildStep, BuildTrigger, EnqueueBuildRequest, GlobalSettings,
     PipelineActionMode, PreflightReport, RunReceipt, ScheduleBuildOverrides,
@@ -101,6 +101,29 @@ pub(crate) async fn start_click(
             check_requests(&state.data_dir, &profile, &requests)?;
         }
         queue_dispatcher::start_or_enqueue(&app, &profile, requests, &name, &trigger)
+    })
+    .await
+}
+
+/// Runs a build of the history again with the same choices.
+pub(crate) async fn retry(
+    app: AppHandle,
+    entry_id: String,
+    trigger: BuildTrigger,
+) -> Result<RunReceipt, String> {
+    run_blocking(move || {
+        let state = app.state::<AppState>();
+        let history = storage::load_history(&state.data_dir)?;
+        let entry = history
+            .iter()
+            .find(|entry| entry.id == entry_id)
+            .ok_or_else(|| "Esta build não está mais no histórico.".to_string())?;
+        let profile = storage::get_profile(&state.data_dir, &entry.profile_id)?;
+        let is_package_available = list_packages(&profile.id, &history, &|path| path.exists())
+            .iter()
+            .any(|build| entry_id_of(build) == Some(entry.id.as_str()));
+        let request = retry_request(&profile, entry, is_package_available);
+        queue_dispatcher::start_or_enqueue(&app, &profile, vec![request], "", &trigger)
     })
     .await
 }

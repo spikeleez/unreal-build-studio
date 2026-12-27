@@ -1186,6 +1186,11 @@ async fn run_build_sequence(
 }
 
 #[tauri::command]
+async fn retry_build(app: AppHandle, entry_id: String) -> Result<models::RunReceipt, String> {
+    services::runs::retry(app, entry_id, models::BuildTrigger::manual()).await
+}
+
+#[tauri::command]
 fn cancel_pipeline(app: AppHandle, only_current: Option<bool>) -> Result<(), String> {
     services::runs::cancel(&app, only_current.unwrap_or(false))
 }
@@ -1423,6 +1428,7 @@ pub fn run() {
             start_pipeline,
             run_build_steps,
             run_build_sequence,
+            retry_build,
             list_packaged_builds,
             set_steam_publisher_key,
             release_build_to_default,
@@ -1977,6 +1983,7 @@ mod tests {
             steam_target_branch: None,
             steam_live: None,
             source_entry_id: None,
+            request: None,
         }
     }
 
