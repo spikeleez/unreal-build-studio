@@ -6,7 +6,7 @@ on:
       - test/windows-e2e
 
 concurrency:
-  group: e2e-windows
+  group: e2e-windows-${{ github.sha }}
   cancel-in-progress: false
 
 permissions:

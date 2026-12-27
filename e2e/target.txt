@@ -1,2 +1,1 @@
-integration/hub-only baseline
-claude/project-thread-rpq5s3 steam
+claude/project-thread-1bq912 baseline git
