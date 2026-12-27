@@ -48,6 +48,17 @@ Tudo passa por `SteamSession` (`src-tauri/src/steam_session/`).
   steamcmd nos segundos do login.
 - `steam-session-changed` avisa a interface; `list_steam_sessions` devolve o estado de cada projeto.
 
+## Na interface
+
+- O estado vem do hook `useSteamSessions` (`steamSessions` em `useWorkspace()`): `statusOf`, `connect`,
+  `reuseAccount` e `refresh`. Nenhuma tela lê a sessão de outro lugar.
+- `resolveSteamReadiness` (`src/utils/steamReadiness.ts`) diz a primeira coisa que falta para o projeto enviar.
+  O chip do card usa essa resposta.
+- A tela Steam (`src/components/steam/SteamSurface.tsx`) pede usuário e senha só enquanto a conta não está
+  conectada. Se outro projeto já tem uma conta conectada, um botão usa a mesma, sem senha nem Steam Guard.
+- O pedido do Steam Guard aparece no card do projeto e na tela Steam (`SteamGuardPrompt`). No celular não há
+  campo de código: o steamcmd só espera a aprovação. Quando ele quer um código, o campo aparece.
+
 ## Textos do steamcmd que o app reconhece
 
 Extraídos das bibliotecas do steamcmd de 2026-12-15 (imagem `steamcmd/steamcmd`, versão Linux). O tratamento

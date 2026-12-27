@@ -179,6 +179,8 @@ export const api = {
     }),
   inspectSteamSdk: (sdkPath: string) => invoke<SteamSdkInfo>("inspect_steam_sdk", { sdkPath }),
   listSteamSessions: () => invoke<Record<string, SteamSessionStatus>>("list_steam_sessions"),
+  reuseSteamAccount: (profileId: string, sourceProfileId: string) =>
+    invoke<void>("reuse_steam_account", { profileId, sourceProfileId }),
 
   listProfiles: () => invoke<BuildProfile[]>("list_profiles"),
   createProfile: (name: string) => invoke<BuildProfile>("create_profile", { name }),
