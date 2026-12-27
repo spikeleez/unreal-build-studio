@@ -1,2 +1,2 @@
 integration/hub-only baseline
-claude/project-thread-rpq5s3 baseline
+claude/project-thread-rpq5s3 steam

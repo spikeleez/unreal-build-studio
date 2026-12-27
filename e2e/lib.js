@@ -6,6 +6,23 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const lines = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 const steam = { root: "C:\\fake\\steam\\", calls: () => lines("C:\\fake\\steam\\calls.jsonl"), uploads: () => lines("C:\\fake\\steam\\uploads.jsonl"), prompts: () => lines("C:\\fake\\steam\\guard-prompts.jsonl").length, set: (f, on = true, v = "1") => (on ? fs.writeFileSync("C:\\fake\\steam\\" + f, v) : fs.rmSync("C:\\fake\\steam\\" + f, { force: true })) };
 const uat = { calls: () => lines("C:\\fake\\uat\\calls.jsonl"), set: (f, v) => (v === null ? fs.rmSync("C:\\fake\\uat\\" + f, { force: true }) : fs.writeFileSync("C:\\fake\\uat\\" + f, v)) };
+const PASSWORD = "s3nha-falsa!";
+/** First-run state: SDK, one project with Steam, credentials in the vault. */
+async function seed(a, patch = {}) {
+  const s = await a.invoke("get_global_settings");
+  await a.invoke("save_global_settings", { settings: { ...s, defaultSteamSdkPath: "C:\\fake\\sdk", hasCompletedWelcome: true, hasCompletedAutoDiscovery: true, defaultBuildsRoot: "C:\\fake\\builds", lastSeenAppVersion: (await a.invoke("get_app_update_status")).currentVersion } });
+  const known = (await a.invoke("list_profiles")).find((x) => x.uprojectPath);
+  const p = known || (await a.invoke("create_profile", { name: "Egg Smash" }));
+  p.uprojectPath = "C:\\fake\\EggSmash\\EggSmash.uproject"; p.outputConfig.outputRootDir = "C:\\fake\\builds"; p.unrealConfig.targetName = "EggSmashGame";
+  Object.assign(p.steamConfig, { appId: "4601710", setLiveBranch: "rebirth" }); p.steamConfig.depots[0].depotId = "4601711";
+  Object.assign(p.gitConfig, { targetMode: "branch", targetBranch: "develop", dirtyPolicy: "auto_stash" });
+  for (const k in patch) Object.assign(p[k], patch[k]);
+  const saved = await a.invoke("save_profile", { profile: p });
+  await a.invoke("update_profile_secrets", { profileId: saved.id, input: { steamUsername: "layoffstudio", steamPassword: PASSWORD } });
+  return saved;
+}
+const profile = async (a, id) => (await a.invoke("list_profiles")).find((x) => x.id === id);
+const filesUnder = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => (f.parentPath || f.path) + "\\" + f.name) : []);
 async function launch() {
   const app = spawn(process.env.UBS_EXE, [], { env: { ...process.env, APPDATA: "C:\\fake\\appdata", WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" }, stdio: ["ignore", fs.openSync(OUT + "\\app.log", "a"), fs.openSync(OUT + "\\app.log", "a")] });
   let browser = null;
@@ -15,8 +32,11 @@ async function launch() {
   for (let i = 0; i < 60 && !page; i++) { page = browser.contexts().flatMap((c) => c.pages()).find((p) => /tauri\.localhost\/?(index\.html)?$/.test(p.url())) || null; if (!page) await sleep(500); }
   if (!page) throw new Error("main window not found: " + browser.contexts().flatMap((c) => c.pages()).map((p) => p.url()));
   const invoke = (cmd, args) => page.evaluate(([c, a]) => window.__TAURI_INTERNALS__.invoke(c, a).then((v) => ({ v }), (e) => ({ e: String(e) })), [cmd, args || {}]).then((r) => { if (r.e !== undefined) throw new Error(`${cmd}: ${r.e}`); return r.v; });
+  await page.evaluate(() => { window.__EV = []; for (const n of ["steam-guard-prompt", "steam-guard-resolved", "steam-session-changed", "pipeline-started", "pipeline-finished", "build-queue-dispatch-failed"]) { const id = window.__TAURI_INTERNALS__.transformCallback((e) => window.__EV.push({ n, p: e.payload })); window.__TAURI_INTERNALS__.invoke("plugin:event|listen", { event: n, target: { kind: "Any" }, handler: id }); } });
+  const events = (n) => page.evaluate((n) => window.__EV.filter((e) => e.n === n).map((e) => e.p), n);
+  const waitEvent = async (n, count = 1, max = 60) => { for (let i = 0; i < max * 4; i++) { const e = await events(n); if (e.length >= count) return e[e.length - 1]; await sleep(250); } throw new Error("event not seen: " + n); };
   const shot = (n) => page.screenshot({ path: `${OUT}\\${n}.png` }).catch((e) => console.log("screenshot failed", n, e.message));
   const waitIdle = async (max = 120) => { await sleep(700); for (let i = 0; i < max * 2; i++) { const q = await invoke("get_build_queue"); if (!(await invoke("is_pipeline_running")) && !(q.items.length && !q.paused)) return; await sleep(500); } throw new Error("run did not finish"); };
-  return { app, browser, page, invoke, shot, waitIdle, close: async () => { await browser.close().catch(() => {}); app.kill(); await sleep(1500); } };
+  return { app, browser, page, invoke, events, waitEvent, shot, waitIdle, close: async () => { await browser.close().catch(() => {}); app.kill(); await sleep(1500); } };
 }
-module.exports = { launch, sleep, steam, uat, OUT };
+module.exports = { launch, seed, profile, filesUnder, PASSWORD, sleep, steam, uat, OUT };
