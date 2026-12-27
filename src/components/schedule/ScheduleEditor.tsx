@@ -4,6 +4,7 @@ import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { BuildSchedule } from "../../types/automation";
 import { formatNextScheduleRun, scheduleTriggerSummary } from "../../utils/automationLabels";
+import { configuredProjects } from "../../utils/configuredProjects";
 import { ForgeButton, ForgeCallout, ForgeConfirmDialog, ForgeTextField } from "../ForgeUI";
 import { SurfaceBody, SurfaceFooter, SurfaceSection } from "../surface/ForgeSurface";
 import { duplicateSchedule, toSavedSchedule } from "./scheduleDraft";
@@ -19,6 +20,7 @@ export const ScheduleEditor: React.FC<{
 }> = ({ initial, onDone }) => {
   const { t } = useI18n();
   const { buildSchedules, profiles } = useWorkspace();
+  const projects = configuredProjects(profiles);
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +29,7 @@ export const ScheduleEditor: React.FC<{
   const isNew = draft.id === "";
   const onlyProject =
     draft.profileIds.length === 1
-      ? profiles.find((profile) => profile.id === draft.profileIds[0])
+      ? projects.find((profile) => profile.id === draft.profileIds[0])
       : undefined;
   const sequences = onlyProject?.runConfig?.sequences ?? [];
   const patch = (partial: Partial<BuildSchedule>) => setDraft((prev) => ({ ...prev, ...partial }));
@@ -56,10 +58,10 @@ export const ScheduleEditor: React.FC<{
         <SurfaceSection title={t("O que rodar", "What to run")}>
           <ScheduleActionField schedule={draft} sequences={sequences} onChange={patch} />
         </SurfaceSection>
-        {profiles.length > 1 && (
+        {projects.length > 1 && (
           <SurfaceSection title={t("Projetos", "Projects")}>
             <ScheduleProjectsField
-              profiles={profiles}
+              profiles={projects}
               selectedIds={draft.profileIds}
               onChange={(profileIds) =>
                 patch({

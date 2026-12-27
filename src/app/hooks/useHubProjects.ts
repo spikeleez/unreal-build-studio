@@ -7,6 +7,7 @@ import type {
   EngineInstallation,
   HubProjectQuickInfo,
 } from "../../types/models";
+import { configuredProjects } from "../../utils/configuredProjects";
 import { normalizePathKey } from "../../utils/paths";
 import {
   getCachedHubQuick,
@@ -58,7 +59,7 @@ export function useHubProjects({
   const [quickMap, setQuickMap] = useState<QuickInfoMap>({});
 
   const configured = useMemo(
-    () => profiles.filter((p) => p.uprojectPath.trim().length > 0).sort(compareByCreation),
+    () => configuredProjects(profiles).sort(compareByCreation),
     [profiles]
   );
   const pathSignature = useMemo(
