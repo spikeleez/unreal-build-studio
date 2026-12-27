@@ -75,11 +75,11 @@ export function useProjectLibrary({
     activeProfileId,
     replaceProfile,
     upsertProfile,
-    removeProfile,
+    removeProfiles,
     setDirtyDraft,
   } = profilesState;
   const { refreshProjectAndGit } = project;
-  const { activateProfile, saveSpecificProfile, selectProfile } = activeProject;
+  const { activateProfile, selectProfile } = activeProject;
 
   const createHubGameProfile = useCallback<ProjectLibrary["createHubGameProfile"]>(
     async (request, { activate = true, announce = true } = {}) => {
@@ -162,52 +162,19 @@ export function useProjectLibrary({
   const deleteProfiles = useCallback<ProjectLibrary["deleteProfiles"]>(
     async (targets) => {
       if (targets.length === 0) return 0;
-      const targetIds = new Set(targets.map((p) => p.id));
-      const removedActive = targetIds.has(activeProfileId);
-      // The app always needs one profile, so the last one is cleared instead of deleted.
-      const cleared = profilesRef.current.every((p) => targetIds.has(p.id)) ? targets[0] : null;
-
-      let removed = 0;
-      for (const profile of targets) {
-        if (profile.id === cleared?.id) {
-          await saveSpecificProfile({
-            ...profile,
-            uprojectPath: "",
-            engineIdOverride: null,
-            name: t("Novo Projeto", "New Project"),
-          });
-          removed += 1;
-          continue;
-        }
-        removeProfile(profile.id);
-        try {
-          await api.deleteProfile(profile.id);
-          removed += 1;
-        } catch (e) {
-          upsertProfile(profile);
-          showToast(
-            t(
-              `Erro removendo "${profile.name}": ${String(e)}`,
-              `Error removing "${profile.name}": ${String(e)}`
-            )
-          );
-        }
+      const targetIds = targets.map((p) => p.id);
+      const errors = await removeProfiles(targetIds);
+      if (errors.length > 0) {
+        showToast(
+          t(`Erro removendo projetos: ${errors[0]}`, `Error removing projects: ${errors[0]}`)
+        );
       }
 
-      const fallback = profilesRef.current[0];
-      if (removedActive && !cleared && fallback) selectProfile(fallback.id);
-      return removed;
+      const left = profilesRef.current;
+      if (left[0] && !left.some((p) => p.id === activeProfileId)) selectProfile(left[0].id);
+      return targetIds.filter((id) => !left.some((p) => p.id === id)).length;
     },
-    [
-      activeProfileId,
-      profilesRef,
-      removeProfile,
-      saveSpecificProfile,
-      selectProfile,
-      showToast,
-      t,
-      upsertProfile,
-    ]
+    [activeProfileId, profilesRef, removeProfiles, selectProfile, showToast, t]
   );
 
   const resetProjectToRepo = useCallback<ProjectLibrary["resetProjectToRepo"]>(

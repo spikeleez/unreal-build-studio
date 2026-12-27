@@ -1,8 +1,7 @@
 import React, { useState } from "react";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
-import type { BuildProfile } from "../../types/models";
-import { getEngineFolderLabel } from "../../utils/format";
+import { engineTitle } from "../../utils/format";
 import { countOf } from "../../utils/plural";
 import { ForgeConfirmDialog } from "../ForgeUI";
 import { AddEngineModal } from "./AddEngineModal";
@@ -14,10 +13,10 @@ type RemovalRequest = Extract<HubDialog, { kind: "remove" }>;
 
 const MAX_LISTED_NAMES = 4;
 
-function listNames(profiles: readonly BuildProfile[]): string {
-  const names = profiles.slice(0, MAX_LISTED_NAMES).map((p) => p.name);
-  const rest = profiles.length - names.length;
-  return rest > 0 ? `${names.join(", ")} +${rest}` : names.join(", ");
+function listNames(names: readonly string[]): string {
+  const listed = names.slice(0, MAX_LISTED_NAMES).join(", ");
+  const rest = names.length - MAX_LISTED_NAMES;
+  return rest > 0 ? `${listed} +${rest}` : listed;
 }
 
 const RemovalDialog: React.FC<{
@@ -27,7 +26,7 @@ const RemovalDialog: React.FC<{
 }> = ({ request, onClose, onRemoved }) => {
   const { t } = useI18n();
   const { deleteProfiles, showToast } = useWorkspace();
-  const { hideEngine } = useHubEngines();
+  const { hideEngines } = useHubEngines();
   const [removing, setRemoving] = useState(false);
   const [shown, setShown] = useState<RemovalRequest | null>(request);
   // The text stays while the dialog fades out.
@@ -38,19 +37,17 @@ const RemovalDialog: React.FC<{
     setRemoving(true);
     try {
       // Settings go first: deleting the active profile saves them again with another project.
-      if (request.engine) await hideEngine(request.engine);
+      if (request.engines.length > 0) await hideEngines(request.engines);
       const removed = await deleteProfiles(request.profiles);
-      showToast(
-        request.engine
-          ? t(
-              `${getEngineFolderLabel(request.engine)} saiu do Hub.`,
-              `${getEngineFolderLabel(request.engine)} left the Hub.`
-            )
-          : t(
-              `${countOf(removed, "projeto removido", "projetos removidos")} do Hub.`,
-              `${countOf(removed, "project", "projects")} removed from the Hub.`
-            )
-      );
+      if (removed === request.profiles.length) {
+        const count = removed + request.engines.length;
+        showToast(
+          t(
+            `${countOf(count, "item removido", "itens removidos")} do Hub.`,
+            `${countOf(count, "item", "items")} removed from the Hub.`
+          )
+        );
+      }
       onRemoved();
     } catch (e) {
       showToast(String(e));
@@ -60,41 +57,52 @@ const RemovalDialog: React.FC<{
     }
   };
 
-  const names = shown ? listNames(shown.profiles) : "";
-  const engineLabel = shown?.engine ? getEngineFolderLabel(shown.engine) : null;
-  const removesOne = shown?.profiles.length === 1;
-  const settingsNote = removesOne
-    ? t("As configurações dele neste app são apagadas.", "Its settings in this app are deleted.")
-    : t("As configurações deles neste app são apagadas.", "Their settings in this app are deleted.");
-  const keepNote = removesOne
-    ? t(
-        "Os arquivos do projeto, o histórico e as builds no disco continuam.",
-        "The project files, history and builds on disk stay."
-      )
-    : t(
-        "Os arquivos dos projetos, o histórico e as builds no disco continuam.",
-        "The project files, history and builds on disk stay."
-      );
+  const profiles = shown?.profiles ?? [];
+  const engines = shown?.engines ?? [];
+  const projectNames = listNames(profiles.map((p) => p.name));
+  const engineNames = listNames(engines.map(engineTitle));
+  const projectCount = countOf(profiles.length, "projeto", "projetos");
+  const projectCountEn = countOf(profiles.length, "project", "projects");
+
+  const describeSubject = (): string => {
+    if (engines.length === 0) {
+      return profiles.length === 1 ? projectNames : t(projectCount, projectCountEn);
+    }
+    const engineText =
+      engines.length === 1 ? engineNames : countOf(engines.length, "engine", "engines");
+    if (profiles.length === 0) return engineText;
+    return t(`${engineText} e ${projectCount}`, `${engineText} and ${projectCountEn}`);
+  };
+
+  const subject = describeSubject();
+  const details = [
+    engines.length > 1 && `Engines: ${engineNames}.`,
+    profiles.length > 0 &&
+      (profiles.length > 1 || engines.length > 0) &&
+      t(`Projetos: ${projectNames}.`, `Projects: ${projectNames}.`),
+    profiles.length > 0 &&
+      (profiles.length === 1
+        ? t("As configurações dele neste app são apagadas.", "Its settings in this app are deleted.")
+        : t(
+            "As configurações deles neste app são apagadas.",
+            "Their settings in this app are deleted."
+          )),
+    profiles.length > 0
+      ? t(
+          "Os arquivos, o histórico e as builds no disco continuam.",
+          "The files, history and builds on disk stay."
+        )
+      : t("Nada é apagado do disco.", "Nothing is deleted from disk."),
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <ForgeConfirmDialog
       open={request !== null}
       busy={removing}
-      title={
-        engineLabel
-          ? t(`Remover ${engineLabel} do Hub?`, `Remove ${engineLabel} from the Hub?`)
-          : shown && shown.profiles.length > 1
-            ? t(
-                `Remover ${shown.profiles.length} projetos do Hub?`,
-                `Remove ${shown.profiles.length} projects from the Hub?`
-              )
-            : t(`Remover ${names} do Hub?`, `Remove ${names} from the Hub?`)
-      }
-      message={
-        engineLabel && names
-          ? `${t(`Sai junto: ${names}.`, `Also leaves: ${names}.`)} ${settingsNote} ${keepNote}`
-          : `${settingsNote} ${keepNote}`
-      }
+      title={t(`Remover ${subject} do Hub?`, `Remove ${subject} from the Hub?`)}
+      message={details}
       confirmLabel={t("Remover", "Remove")}
       cancelLabel={t("Cancelar", "Cancel")}
       onCancel={onClose}

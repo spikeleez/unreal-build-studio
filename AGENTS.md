@@ -94,7 +94,7 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
   destructive actions go through `ForgeConfirmDialog`, lists keep a stable order, and
   async flows read `profilesRef.current` / `settingsRef.current` instead of closure state.
 - Compare paths with `src/utils/paths.ts`; profile list changes go through `useProfilesState`
-  (`upsertProfile`, `removeProfile`), never `setProfiles([...profiles, x])` after an `await`.
+  (`upsertProfile`, `removeProfiles`), never `setProfiles([...profiles, x])` after an `await`.
 
 ## C++ (if Unreal plugins or engine-side code are added)
 

@@ -35,6 +35,7 @@ import type {
   ProfileImportPreview,
   ProfileSecretsInput,
   ProfileSecretsStatus,
+  ProfilesRemoval,
   ProjectInspection,
   ProjectRepoConfigStatus,
   ReleasePatchNotes,
@@ -190,7 +191,10 @@ export const api = {
   saveProfile: (profile: BuildProfile) => invoke<BuildProfile>("save_profile", { profile }),
   duplicateProfile: (profileId: string, newName: string) =>
     invoke<BuildProfile>("duplicate_profile", { profileId, newName }),
-  deleteProfile: (profileId: string) => invoke<void>("delete_profile", { profileId }),
+  deleteProfiles: (profileIds: string[]) =>
+    invoke<ProfilesRemoval>("delete_profiles", { profileIds }),
+  /** Erases everything the app saved and opens it again as if it had just been installed. */
+  resetAppData: () => invoke<void>("reset_app_data"),
 
   exportProfileJson: (profileId: string) =>
     invoke<string>("export_profile_json", { profileId }),

@@ -8,9 +8,9 @@ other screen. Everything else is a **surface**: a single floating layer opened f
 
 ```
 ┌ Title bar ──────────────────────────────────────────────────────────────┐
-│ logo  Unreal Build Studio        [+ Adicionar ▾] [Atividade] [Ajustes] –□×│
+│ logo  Unreal…  [+ Adicionar] [⋯ Organizar] [Atividade] [Ajustes]   – □ × │
 ├──────────────────────────── Hub (one centered column) ──────────────────┤
-│  UE 5.9                                                              ⋯  │
+│  ⌄ UE 5.9                                                6 projetos  ⋯  │
 │ ┌ Project card ───────────────────────────────────────────────────────┐ │
 │ │ cover  Egg Smash                              tools (folder, UE…) ⋯ │ │
 │ │        [⎇ develop] [0.1.0.22] [Steam ●] [Drive ●]     ← chips      │ │
@@ -51,6 +51,9 @@ the status line shows the result and the next useful action. Starting a build ne
 | Schedules, queue and history | Title bar › Atividade, status line | Surface `activity` (one timeline) |
 | Create or edit a schedule | Activity, `⋯` › Agendar build | Surface `schedule` |
 | Live log | Live panel, activity entry | Surface `console` |
+| Remove several projects and engines, check projects, collapse all, reload | Title bar › Organizar | Menu; the removal replaces the cards with a compact list |
+| Collapse one engine | Its header | Inline, remembered between launches |
+| Erase everything the app saved | Ajustes › Dados do app | `ForgeConfirmDialog`, then the app restarts |
 | Theme, language, updates, accounts, engines, MCP | Title bar › Ajustes | Surface `settings` |
 | What changed in this version | Ajustes › Atualizações, once after an update | Surface `release_notes` |
 

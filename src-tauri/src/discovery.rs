@@ -813,6 +813,19 @@ fn match_engine_for_association(
         .map(|e| e.id.clone())
 }
 
+/// A project kept inside the folder of an engine has no association, because it always uses that
+/// engine.
+fn find_enclosing_engine<'a>(
+    engines: &'a [EngineInstallation],
+    uproject_path: &Path,
+) -> Option<&'a EngineInstallation> {
+    let project_key = normalize_path_key(uproject_path);
+    engines.iter().find(|engine| {
+        let engine_key = crate::path_keys::normalize_path_key(&engine.install_dir);
+        !engine_key.is_empty() && project_key.starts_with(&format!("{engine_key}\\"))
+    })
+}
+
 /// Launcher installs are associated by version ("5.4"); anything else (empty for projects
 /// inside an engine tree, a `{GUID}` for registered source builds) is a source engine.
 pub fn classify_engine_association(association: &str) -> ProjectEngineKind {
@@ -906,7 +919,11 @@ fn inspect_discovered_uproject(
         .unwrap_or_else(|| project_name.clone());
 
     let has_cpp_source = project_dir.join("Source").exists();
-    let matched_engine_id = match_engine_for_association(engines, &engine_association);
+    let matched_engine_id = if engine_association.trim().is_empty() {
+        find_enclosing_engine(engines, upath).map(|e| e.id.clone())
+    } else {
+        match_engine_for_association(engines, &engine_association)
+    };
     let has_repo_config = repo_config::locate_repo_config_path(&upath.to_string_lossy()).is_some();
     let engine_kind = classify_engine_association(&engine_association);
 
@@ -972,7 +989,10 @@ pub fn discover_unreal_projects(
         scan_roots.push(PathBuf::from(base));
     }
 
-    // 3. Extra search roots (e.g. parent directories of already known projects)
+    // 3. Engine folders, where source builds often keep their own projects
+    scan_roots.extend(engines.iter().map(|engine| PathBuf::from(&engine.install_dir)));
+
+    // 4. Extra search roots (e.g. parent directories of already known projects)
     for root in extra_search_roots {
         let trimmed = root.trim();
         if !trimmed.is_empty() {
@@ -1233,6 +1253,52 @@ CreatedProjectPaths=F:/Unreal Projects
         assert!(!beta.unwrap().has_cpp_source);
         assert_eq!(beta.unwrap().matched_engine_id, None);
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn projects_inside_an_engine_folder_use_that_engine() {
+        let root = std::env::temp_dir().join(format!("ubs_native_{}", uuid::Uuid::new_v4()));
+        let engine_dir = root.join("UnrealEngine");
+        let inside = engine_dir.join("NativeGame");
+        let outside = root.join("UnrealEngineGames").join("LooseGame");
+        for (dir, name) in [(&inside, "NativeGame"), (&outside, "LooseGame")] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(
+                dir.join(format!("{name}.uproject")),
+                r#"{"FileVersion": 3, "EngineAssociation": ""}"#,
+            )
+            .unwrap();
+        }
+        let engines = vec![EngineInstallation {
+            id: "{E6A7C4A1-4B1C-4D5E-9F11-2C3B4A5D6E7F}".to_string(),
+            name: "Unreal Engine 5.9.0".to_string(),
+            version: "5.9.0".to_string(),
+            major_version: 5,
+            minor_version: 9,
+            patch_version: 0,
+            changelist: 0,
+            branch_name: String::new(),
+            // Discovery resolves links and short names, so the engine folder has to match that.
+            install_dir: fs::canonicalize(&engine_dir)
+                .unwrap()
+                .to_string_lossy()
+                .trim_start_matches("\\\\?\\")
+                .to_string(),
+            source: "registry".to_string(),
+            is_valid: true,
+        }];
+
+        let extra_root = outside.parent().unwrap().to_string_lossy().to_string();
+        let found = discover_unreal_projects(&engines, &[extra_root]);
+        let engine_of = |name: &str| {
+            found
+                .iter()
+                .find(|p| p.project_name == name)
+                .map(|p| p.matched_engine_id.clone())
+        };
+        assert_eq!(engine_of("NativeGame"), Some(Some(engines[0].id.clone())));
+        assert_eq!(engine_of("LooseGame"), Some(None));
         let _ = fs::remove_dir_all(&root);
     }
 

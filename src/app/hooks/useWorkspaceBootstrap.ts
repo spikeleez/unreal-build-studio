@@ -79,6 +79,8 @@ export function useWorkspaceBootstrap(deps: WorkspaceBootstrapDeps): {
         const snapshot = await loadWorkspaceSnapshot();
         if (!alive) return;
 
+        // The web view keeps its own storage, which outlives the data erased by a reset.
+        if (!snapshot.settings.hasCompletedWelcome) window.localStorage.clear();
         settings = withLaunchRecorded(snapshot);
         const language = settings.language;
         const start = resolveWorkspaceStart(snapshot);

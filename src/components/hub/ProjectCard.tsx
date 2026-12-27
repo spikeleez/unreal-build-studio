@@ -1,10 +1,8 @@
 import React from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { useWorkspace } from "../../app/AppControllerContext";
-import { useI18n } from "../../i18n";
 import type { GeneratedCoverPalette } from "../../utils/projectCover";
 import { ProjectDestinationChip } from "../destination/ProjectDestinationChip";
-import { ForgeCheckbox } from "../ForgeUI";
 import { ProjectBranchChip } from "../git/ProjectBranchChip";
 import { useMotionTokens } from "../motion/MotionPreference";
 import { ProjectAccentProvider, useCoverAccent, useProjectAccentProps } from "../ProjectAccent";
@@ -24,19 +22,13 @@ import { useProjectLaunchers } from "./useProjectLaunchers";
 export interface ProjectCardProps extends ProjectSlotProps {
   palette: GeneratedCoverPalette;
   onRemove: () => void;
-  /** Set while the user is selecting several projects. */
-  selected?: boolean;
-  onSelectedChange?: (selected: boolean) => void;
 }
 
 const CardContent: React.FC<ProjectCardProps> = ({
   project,
   palette,
   onRemove,
-  selected = false,
-  onSelectedChange,
 }) => {
-  const { t } = useI18n();
   const { cppCompileByProfile, dismissCppCompile } = useWorkspace();
   const accent = useProjectAccentProps();
   const motionTokens = useMotionTokens();
@@ -51,7 +43,7 @@ const CardContent: React.FC<ProjectCardProps> = ({
       className={`@container relative rounded-[18px] border overflow-hidden transition-colors duration-200 ${
         accent.className
       } ${
-        project.isRunning || selected
+        project.isRunning
           ? "border-[var(--profile-border)] bg-[var(--profile-soft)]"
           : "border-[var(--divider)] bg-[var(--fill-tertiary)] hover:border-[var(--divider-strong)]"
       }`}
@@ -64,13 +56,6 @@ const CardContent: React.FC<ProjectCardProps> = ({
       />
       <div className="relative pl-[196px] @max-[760px]:pl-[116px] @max-[560px]:pl-[84px] pr-[14px] pt-[12px] pb-[14px] flex flex-col gap-[11px]">
         <div className="flex items-center gap-[10px] min-w-0">
-          {onSelectedChange && (
-            <ForgeCheckbox
-              checked={selected}
-              onChange={onSelectedChange}
-              ariaLabel={t(`Selecionar ${project.displayName}`, `Select ${project.displayName}`)}
-            />
-          )}
           <h3
             title={profile.uprojectPath}
             className="m-0 min-w-0 flex-1 truncate text-[17px] leading-[24px] font-semibold tracking-[-0.01em] text-[var(--label-primary)]"

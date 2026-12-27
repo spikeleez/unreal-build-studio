@@ -61,8 +61,8 @@ use models::{
 use runner::ActiveRunControl;
 use build_source::BuildCopyStatus;
 use services::{
-    run_blocking, BuildCopyService, EnvironmentCatalog, EnvironmentSnapshot, HistoryService,
-    ProfileService, SettingsService, SourceContext, SteamReleaseService,
+    run_blocking, AppDataService, BuildCopyService, EnvironmentCatalog, EnvironmentSnapshot, HistoryService,
+    ProfileService, ProfilesRemoval, SettingsService, SourceContext, SteamReleaseService,
     SteamSessionService, VersionService,
 };
 use serde::Serialize;
@@ -82,6 +82,8 @@ pub(crate) struct AppState {
     pub(crate) active_prompt: Mutex<Option<tray_manager::TrayPromptPayload>>,
     pub(crate) active_notification: Mutex<Option<serde_json::Value>>,
     pub(crate) instance_guard: Mutex<Option<single_instance::SingleInstanceGuard>>,
+    /// This launch started by erasing everything the app had saved.
+    pub(crate) started_from_reset: bool,
 }
 
 impl AppState {
@@ -107,6 +109,10 @@ impl AppState {
 
     pub(crate) fn build_copies(&self) -> BuildCopyService {
         BuildCopyService::new(self.data_dir.clone())
+    }
+
+    pub(crate) fn app_data(&self) -> AppDataService {
+        AppDataService::new(self.data_dir.clone())
     }
 
     pub(crate) fn versions(&self) -> VersionService {
@@ -445,9 +451,28 @@ async fn duplicate_profile(
 }
 
 #[tauri::command]
-async fn delete_profile(state: State<'_, AppState>, profile_id: String) -> Result<(), String> {
+async fn delete_profiles(
+    state: State<'_, AppState>,
+    profile_ids: Vec<String>,
+) -> Result<ProfilesRemoval, String> {
     let profiles = state.profiles();
-    run_blocking(move || profiles.delete(&profile_id)).await
+    run_blocking(move || profiles.delete_many(&profile_ids)).await
+}
+
+#[tauri::command]
+async fn reset_app_data(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    if state.has_active_run() {
+        return Err(
+            "Há uma build ou envio em andamento. Espere terminar para apagar os dados.".to_string(),
+        );
+    }
+    let app_data = state.app_data();
+    run_blocking(move || app_data.request_reset()).await?;
+    state
+        .allow_exit
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    app.request_restart();
+    Ok(())
 }
 
 #[tauri::command]
@@ -1346,6 +1371,10 @@ pub fn run() {
     };
 
     let data_dir = storage::get_data_dir();
+    let started_from_reset = AppDataService::new(data_dir.clone()).finish_pending_reset();
+    if started_from_reset {
+        let _ = tray_manager::apply_windows_autostart(false);
+    }
     let state = AppState {
         environment: EnvironmentCatalog::new(data_dir.clone()),
         data_dir,
@@ -1356,6 +1385,7 @@ pub fn run() {
         active_prompt: Mutex::new(None),
         active_notification: Mutex::new(None),
         instance_guard: Mutex::new(Some(instance_guard)),
+        started_from_reset,
     };
 
     let app = tauri::Builder::default()
@@ -1421,7 +1451,8 @@ pub fn run() {
             create_profile,
             save_profile,
             duplicate_profile,
-            delete_profile,
+            delete_profiles,
+            reset_app_data,
             export_profile_json,
             import_profile_json,
             preview_profile_import,
