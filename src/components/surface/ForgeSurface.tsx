@@ -168,12 +168,14 @@ export const SurfaceDisclosure: React.FC<SurfaceDisclosureProps> = ({
         aria-expanded={open}
         aria-controls={contentId}
         onClick={toggle}
-        className="w-full min-h-[44px] px-[14px] py-[8px] rounded-[inherit] flex items-center gap-[10px] text-left cursor-pointer hover:bg-[var(--fill-primary)] transition-colors"
+        className={`w-full min-h-[44px] px-[14px] py-[8px] flex items-center gap-[10px] text-left cursor-pointer hover:bg-[var(--fill-primary)] transition-colors ${
+          open ? "rounded-t-[12px]" : "rounded-[12px]"
+        }`}
       >
         {icon && (
           <span className="shrink-0 flex items-center text-[var(--label-secondary)]">{icon}</span>
         )}
-        <span className="shrink-0 text-[13px] leading-[17px] font-semibold text-[var(--label-primary)]">
+        <span className="min-w-0 max-w-[60%] truncate text-[13px] leading-[17px] font-semibold text-[var(--label-primary)]">
           {title}
         </span>
         <span className="min-w-0 flex-1 truncate text-right text-[11.5px] leading-[15px] text-[var(--label-secondary)]">

@@ -1,4 +1,5 @@
-import React, { useRef, useState } from "react";
+import React from "react";
+import { useTokenInsertion } from "../../hooks/useTokenInsertion";
 import { useI18n } from "../../i18n";
 import {
   DEFAULT_OUTPUT_CHANNELS,
@@ -12,6 +13,7 @@ import {
   ZIP_OUTPUT_TOKENS,
   type PatternValidationIssue,
 } from "../../utils/outputPattern";
+import { ForgeTokenButton } from "../ForgeTokenButton";
 import { ForgeFieldLabel, ForgeSelect, ForgeTextField } from "../ForgeUI";
 
 type PatternKey = "organizationPattern" | "folderNamePattern" | "zipNamePattern";
@@ -59,9 +61,6 @@ export const OutputNamingEditor: React.FC<OutputNamingEditorProps> = ({
   onPatch,
 }) => {
   const { t } = useI18n();
-  const [lastField, setLastField] = useState<PatternKey>("folderNamePattern");
-  const inputsRef = useRef<Partial<Record<PatternKey, HTMLInputElement>>>({});
-
   const fields: readonly { key: PatternKey; label: string; kind: "folder" | "zip"; shown: boolean }[] = [
     {
       key: "organizationPattern",
@@ -85,20 +84,14 @@ export const OutputNamingEditor: React.FC<OutputNamingEditorProps> = ({
     },
   ];
   const shownFields = fields.filter((field) => field.shown);
-  const activeField = shownFields.find((field) => field.key === lastField) ?? shownFields[0];
-  const tokens = activeField.kind === "zip" ? ZIP_OUTPUT_TOKENS : FOLDER_OUTPUT_TOKENS;
-
-  const insertToken = (token: string) => {
-    const input = inputsRef.current[activeField.key];
-    const current = config[activeField.key] ?? "";
-    const start = input?.selectionStart ?? current.length;
-    const end = input?.selectionEnd ?? current.length;
-    onPatch({ [activeField.key]: current.slice(0, start) + token + current.slice(end) });
-    window.requestAnimationFrame(() => {
-      input?.focus();
-      input?.setSelectionRange(start + token.length, start + token.length);
-    });
-  };
+  const insertion = useTokenInsertion<PatternKey>(
+    shownFields.map((field) => field.key),
+    "folderNamePattern",
+    (key) => config[key] ?? "",
+    (key, value) => onPatch({ [key]: value })
+  );
+  const tokens =
+    insertion.activeField === "zipNamePattern" ? ZIP_OUTPUT_TOKENS : FOLDER_OUTPUT_TOKENS;
 
   const channelOptions = [
     ...new Set([
@@ -115,10 +108,7 @@ export const OutputNamingEditor: React.FC<OutputNamingEditorProps> = ({
             <ForgeTextField
               aria-label={label}
               value={config[key] ?? ""}
-              onFocus={(e) => {
-                inputsRef.current[key] = e.currentTarget;
-                setLastField(key);
-              }}
+              {...insertion.bind(key)}
               onChange={(e) => onPatch({ [key]: e.target.value })}
             />
           </ForgeFieldLabel>
@@ -129,15 +119,12 @@ export const OutputNamingEditor: React.FC<OutputNamingEditorProps> = ({
       ))}
       <div className="flex flex-wrap gap-[6px]">
         {tokens.map((item) => (
-          <button
+          <ForgeTokenButton
             key={item.token}
-            type="button"
+            token={item.token}
             title={`${t(item.descPt, item.descEn)} (${item.sample})`}
-            onClick={() => insertToken(item.token)}
-            className="px-[8px] py-[4px] rounded-[8px] border border-[var(--divider)] bg-[var(--surface-control)] font-mono-code text-[11px] leading-[15px] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:border-[var(--border-control)] cursor-pointer transition-colors"
-          >
-            {item.token}
-          </button>
+            onInsert={insertion.insert}
+          />
         ))}
       </div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-[12px]">

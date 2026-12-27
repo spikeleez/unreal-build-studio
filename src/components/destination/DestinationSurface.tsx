@@ -117,8 +117,8 @@ export const DestinationSurface: React.FC<SurfaceProps<"destination">> = () => {
             }
           />
         )}
-        <SurfaceRows>
-          {keepsLocalCopy && (
+        {keepsLocalCopy && (
+          <SurfaceRows>
             <SurfaceRow
               label={inCloud ? t("Cópia no PC", "PC copy") : t("Pasta", "Folder")}
               stacked
@@ -141,23 +141,23 @@ export const DestinationSurface: React.FC<SurfaceProps<"destination">> = () => {
                 <FolderOpen className="w-[16px] h-[16px]" />
               </ForgeIconButton>
             </SurfaceRow>
-          )}
-          {!inCloud && (
-            <SurfaceToggleRow
-              label={t("Gerar .zip", "Create a .zip")}
-              checked={config.createZip}
-              onChange={(v) => patch({ createZip: v })}
-            />
-          )}
-          {keepsLocalCopy && config.createZip && (
-            <SurfaceToggleRow
-              label={t("Guardar só o .zip", "Keep only the .zip")}
-              hint={t("A pasta solta é apagada no fim.", "The loose folder is deleted at the end.")}
-              checked={config.deleteFolderAfterZip !== false}
-              onChange={(v) => patch({ deleteFolderAfterZip: v })}
-            />
-          )}
-        </SurfaceRows>
+            {!inCloud && (
+              <SurfaceToggleRow
+                label={t("Gerar .zip", "Create a .zip")}
+                checked={config.createZip}
+                onChange={(v) => patch({ createZip: v })}
+              />
+            )}
+            {config.createZip && (
+              <SurfaceToggleRow
+                label={t("Guardar só o .zip", "Keep only the .zip")}
+                hint={t("A pasta solta é apagada no fim.", "The loose folder is deleted at the end.")}
+                checked={config.deleteFolderAfterZip !== false}
+                onChange={(v) => patch({ deleteFolderAfterZip: v })}
+              />
+            )}
+          </SurfaceRows>
+        )}
         {validateRootDirectoryInput(config.outputRootDir).map((issue) => (
           <PatternIssue key={issue.messagePt} issue={issue} />
         ))}
