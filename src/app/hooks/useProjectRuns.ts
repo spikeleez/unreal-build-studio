@@ -57,7 +57,12 @@ export function useProjectRuns({
       if (saved.id !== activeProfileId) setActiveProfileId(saved.id);
       setRunningProfileId(saved.id);
       pipeline.beginRun(mode, t);
-      await api.startPipeline(saved, mode, overrideDir, runOverrides ?? null);
+      await api.startPipeline(
+        saved,
+        mode,
+        overrideDir ? { kind: "path", path: overrideDir } : null,
+        runOverrides ?? null
+      );
     } catch (e) {
       setIsRunning(false);
       setRunningProfileId(null);

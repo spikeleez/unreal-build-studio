@@ -30,7 +30,7 @@ export async function loadWorkspaceSnapshot(): Promise<WorkspaceSnapshot> {
       api.getGlobalSettings(),
       api.listProfiles(),
       api.listBuildHistory().catch(() => [] as BuildHistoryEntry[]),
-      api.getGlobalSecretsStatus().catch(() => ({ hasGithubPat: false })),
+      api.getGlobalSecretsStatus().catch(() => ({ hasGithubPat: false, hasSteamPublisherKey: false })),
       api.getAppUpdateStatus().catch(() => null),
       api.getAppUpdaterSnapshot().catch(() => null),
       api.isPipelineRunning().catch(() => false),

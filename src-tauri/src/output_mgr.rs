@@ -1395,6 +1395,7 @@ mod tests {
             steam_target_branch: None,
             steam_live: None,
             source_entry_id: None,
+            request: None,
         }];
 
         let scope = RetentionScope {
@@ -1557,6 +1558,7 @@ mod tests {
             steam_target_branch: None,
             steam_live: None,
             source_entry_id: None,
+            request: None,
         };
 
         let history = vec![

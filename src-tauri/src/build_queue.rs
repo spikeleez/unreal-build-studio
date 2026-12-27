@@ -172,13 +172,24 @@ impl BuildQueue {
         if self.running().is_some() {
             return None;
         }
-        let paused = self.paused;
-        let item = self
-            .items
-            .iter_mut()
-            .find(|item| item.status == QueuedBuildStatus::Pending && (item.immediate || !paused))?;
+        let index = self.next_index()?;
+        let item = self.items.get_mut(index)?;
         item.status = QueuedBuildStatus::Running;
         Some(item.clone())
+    }
+
+    fn next_index(&self) -> Option<usize> {
+        self.items.iter().position(|item| {
+            item.status == QueuedBuildStatus::Pending && (item.immediate || !self.paused)
+        })
+    }
+
+    /// Whether the next build to run belongs to the same click as a finished one.
+    pub fn continues_click_of(&self, finished: &QueuedBuild) -> bool {
+        finished.batch.is_some()
+            && self
+                .next_index()
+                .is_some_and(|index| batch_id(&self.items[index]) == batch_id(finished))
     }
 
     pub fn attach_run(&mut self, item_id: &str, run_id: &str) {
@@ -402,6 +413,21 @@ mod tests {
             QueueCompletion::PausedAfterFailure
         );
         assert!(strict.take_next().is_none());
+    }
+
+    #[test]
+    fn knows_when_a_click_goes_on_after_a_run() {
+        let mut queue = BuildQueue::default();
+        queue.set_paused(true);
+        let first = queue.start_now(click("release", &["a", "b"]), "run-1").unwrap();
+        queue.complete("run-1", false, false);
+        assert!(queue.continues_click_of(&first));
+
+        let second = queue.take_next().unwrap();
+        queue.attach_run(&second.id, "run-2");
+        queue.enqueue(waiting("c", None));
+        queue.complete("run-2", true, false);
+        assert!(!queue.continues_click_of(&second));
     }
 
     #[test]

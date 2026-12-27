@@ -7,6 +7,7 @@ import type {
   BuildHistoryEntry,
   BuildLogSummary,
   BuildProfile,
+  BuildSource,
   CloudAccount,
   CloudDriveRoot,
   CloudFolderBreadcrumb,
@@ -69,6 +70,9 @@ export const api = {
 
   getGlobalSecretsStatus: () => invoke<GlobalSecretsStatus>("get_global_secrets_status"),
   setGithubPat: (pat: string) => invoke<GlobalSecretsStatus>("set_github_pat", { pat }),
+  /** Steam must confirm that the key covers the app before it is saved. An empty key removes it. */
+  setSteamPublisherKey: (key: string, appId: string) =>
+    invoke<GlobalSecretsStatus>("set_steam_publisher_key", { key, appId }),
 
   getProfileSecretsStatus: (profileId: string) =>
     invoke<ProfileSecretsStatus>("get_profile_secrets_status", { profileId }),
@@ -307,16 +311,17 @@ export const api = {
   startPipeline: (
     profile: BuildProfile,
     mode: PipelineActionMode,
-    existingOutputOverride: string | null = null,
+    source: BuildSource | null = null,
     overrides: ScheduleBuildOverrides | null = null
   ) =>
     invoke<string>("start_pipeline", {
       profile,
       mode,
-      existingOutputOverride,
+      source,
       overrides,
     }),
-  cancelPipeline: () => invoke<void>("cancel_pipeline"),
+  /** Cancels the run and the builds left in its click. `onlyCurrent` goes on to the next one. */
+  cancelPipeline: (onlyCurrent = false) => invoke<void>("cancel_pipeline", { onlyCurrent }),
   sendSteamGuardInput: (code: string) => invoke<void>("send_steam_guard_input", { code }),
   isPipelineRunning: () => invoke<boolean>("is_pipeline_running"),
 
@@ -334,13 +339,8 @@ export const api = {
   runPreflightCheck: (
     profile: BuildProfile,
     mode: PipelineActionMode,
-    existingOutputOverride: string | null = null
-  ) =>
-    invoke<PreflightReport>("run_preflight_check", {
-      profile,
-      mode,
-      existingOutputOverride,
-    }),
+    source: BuildSource | null = null
+  ) => invoke<PreflightReport>("run_preflight_check", { profile, mode, source }),
   summarizeBuildLog: (logPath: string) =>
     invoke<BuildLogSummary>("summarize_build_log", { logPath }),
   getAppUpdateStatus: () => invoke<AppUpdateStatus>("get_app_update_status"),

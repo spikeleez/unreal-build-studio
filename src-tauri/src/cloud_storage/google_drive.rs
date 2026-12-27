@@ -1,3 +1,5 @@
+use crate::cloud_storage::catalog::RemoteCatalog;
+use crate::cloud_storage::google_drive_catalog::GoogleDriveCatalog;
 use crate::cloud_storage::{CloudAccountProbe, CloudStorageProvider};
 use crate::http_client::build_http_client;
 use crate::models::{
@@ -20,7 +22,7 @@ use url::Url;
 
 const GOOGLE_AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
-const GOOGLE_DRIVE_API: &str = "https://www.googleapis.com/drive/v3";
+pub(super) const GOOGLE_DRIVE_API: &str = "https://www.googleapis.com/drive/v3";
 const GOOGLE_DRIVE_UPLOAD_API: &str = "https://www.googleapis.com/upload/drive/v3/files";
 const GOOGLE_DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive";
 const CHUNK_SIZE_BYTES: usize = 8 * 1024 * 1024; // 8 MiB (multiple of 256 KiB required by Google resumable upload)
@@ -223,7 +225,7 @@ pub(crate) fn parse_oauth_callback_request(
         .ok_or_else(|| "Código de autorização não recebido do Google.".to_string())
 }
 
-fn escape_drive_query_literal(value: &str) -> String {
+pub(super) fn escape_drive_query_literal(value: &str) -> String {
     value.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
@@ -248,7 +250,7 @@ fn fetch_access_token_blocking(
     rt.block_on(fetch_access_token_async(auth_kind, secret))
 }
 
-async fn fetch_access_token_async(
+pub(super) async fn fetch_access_token_async(
     auth_kind: CloudAuthKind,
     secret: &CloudAccountSecret,
 ) -> Result<String, String> {
@@ -560,6 +562,15 @@ impl CloudStorageProvider for GoogleDriveStorageProvider {
         secret: &CloudAccountSecret,
     ) -> Result<CloudAccountProbe, String> {
         self.probe_with_kind(account.auth_kind, secret)
+    }
+
+    fn open_catalog(
+        &self,
+        account: &CloudAccount,
+        secret: &CloudAccountSecret,
+        target: &CloudUploadTarget,
+    ) -> Result<Box<dyn RemoteCatalog>, String> {
+        Ok(Box::new(GoogleDriveCatalog::open(account, secret, target)?))
     }
 
     fn list_drives(

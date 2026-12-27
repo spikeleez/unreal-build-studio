@@ -1,4 +1,8 @@
+pub mod build_archives;
+pub mod catalog;
 pub mod google_drive;
+mod google_drive_catalog;
+pub mod version_registry;
 
 use crate::models::{
     BuildProfile, CloudAccount, CloudAccountSecret, CloudDriveRoot, CloudFolderBreadcrumb,
@@ -26,6 +30,13 @@ pub trait CloudStorageProvider: Send + Sync {
         account: &CloudAccount,
         secret: &CloudAccountSecret,
     ) -> Result<CloudAccountProbe, String>;
+    /// Signs in once to browse and annotate the folder builds are uploaded to.
+    fn open_catalog(
+        &self,
+        account: &CloudAccount,
+        secret: &CloudAccountSecret,
+        target: &CloudUploadTarget,
+    ) -> Result<Box<dyn catalog::RemoteCatalog>, String>;
     fn list_drives(
         &self,
         account: &CloudAccount,

@@ -1,7 +1,12 @@
-use crate::models::{
-    BuildHistoryEntry, BuildProfile, BuildStatus, BuildVersionPin, SmartIncrementMode, VersionConfig,
-    VersionLedger,
-};
+mod format;
+mod ledger;
+mod sequence;
+
+pub use format::{VersionFormat, VersionNumber};
+pub use ledger::{build_ledger_from_history, reconcile_imported_versioning, record_build_in_ledger};
+pub use sequence::{consumes_version, known_from_history, VersionSequence};
+
+use crate::models::{BuildVersionPin, SmartIncrementMode, VersionConfig};
 use chrono::Local;
 use std::fs;
 use std::path::Path;
@@ -64,10 +69,31 @@ impl BuildVersionPin {
         cfg.pre_release = self.pre_release.clone();
         cfg.version_template = self.version_template.clone();
     }
+
+    pub fn number(&self) -> VersionNumber {
+        VersionNumber { major: self.major, minor: self.minor, patch: self.patch, build: self.build_number }
+    }
+
+    pub fn label(&self, cfg: &VersionConfig) -> String {
+        let mut pinned = cfg.clone();
+        self.apply_to(&mut pinned);
+        format_version(&pinned)
+    }
 }
 
 pub fn format_version(cfg: &VersionConfig) -> String {
     VersionParts::from_config(cfg).full()
+}
+
+/// How a number is written with the profile's template and stage.
+pub fn version_label(cfg: &VersionConfig, number: &VersionNumber) -> String {
+    format_version(&VersionConfig {
+        major: number.major,
+        minor: number.minor,
+        patch: number.patch,
+        build_number: number.build,
+        ..cfg.clone()
+    })
 }
 
 pub fn format_steam_description(
@@ -147,14 +173,6 @@ pub fn parse_semver_triplet(raw: &str) -> Option<(u32, u32, u32)> {
     Some((major, minor, patch))
 }
 
-pub fn effective_increment_mode(cfg: &VersionConfig) -> SmartIncrementMode {
-    match cfg.smart_increment_mode {
-        SmartIncrementMode::Manual => SmartIncrementMode::Manual,
-        SmartIncrementMode::BuildOnly if !cfg.auto_increment_build => SmartIncrementMode::Manual,
-        other => other,
-    }
-}
-
 pub fn advance_semver(major: u32, minor: u32, patch: u32, mode: SmartIncrementMode) -> (u32, u32, u32) {
     match mode {
         SmartIncrementMode::AutoPatch => (major, minor, patch.saturating_add(1)),
@@ -164,250 +182,17 @@ pub fn advance_semver(major: u32, minor: u32, patch: u32, mode: SmartIncrementMo
     }
 }
 
-fn format_suggested_version(
-    template_cfg: &VersionConfig,
-    major: u32,
-    minor: u32,
-    patch: u32,
-    build_number: u32,
-) -> String {
-    let mut next_cfg = template_cfg.clone();
-    next_cfg.major = major;
-    next_cfg.minor = minor;
-    next_cfg.patch = patch;
-    next_cfg.build_number = build_number;
-    format_version(&next_cfg)
-}
-
 pub fn short_sha(commit: &str) -> String {
     commit.trim().chars().take(7).collect()
-}
-
-fn ledger_from_history_entry(entry: &BuildHistoryEntry, cfg: &VersionConfig) -> VersionLedger {
-    let (major, minor, patch) =
-        parse_semver_triplet(&entry.version).unwrap_or((cfg.major, cfg.minor, cfg.patch));
-    let mode = effective_increment_mode(cfg);
-    let next_build = if mode == SmartIncrementMode::Manual {
-        cfg.build_number.max(entry.build_number)
-    } else {
-        entry.build_number.saturating_add(1)
-    };
-    let (nm, nmi, np) = advance_semver(major, minor, patch, mode);
-    let next_ver = format_suggested_version(cfg, nm, nmi, np, next_build);
-
-    VersionLedger {
-        last_build_number: entry.build_number,
-        last_version: entry.version.clone(),
-        last_major: major,
-        last_minor: minor,
-        last_patch: patch,
-        last_build_status: Some(entry.status.clone()),
-        last_commit_sha: short_sha(&entry.git_commit),
-        last_author: entry.author.clone(),
-        last_build_at_iso: if !entry.finished_at.trim().is_empty() {
-            entry.finished_at.clone()
-        } else {
-            entry.started_at.clone()
-        },
-        last_platform: entry.platform.clone(),
-        last_configuration: entry.configuration.clone(),
-        last_steam_build_id: entry.steam_build_id.clone(),
-        next_suggested_build_number: next_build,
-        next_suggested_version: next_ver,
-    }
-}
-
-fn refresh_ledger_suggestions(ledger: &mut VersionLedger, cfg: &VersionConfig) {
-    let mode = effective_increment_mode(cfg);
-    let (base_maj, base_min, base_pat) = if ledger.last_major > 0 || ledger.last_minor > 0 || ledger.last_patch > 0 {
-        (ledger.last_major, ledger.last_minor, ledger.last_patch)
-    } else {
-        parse_semver_triplet(&ledger.last_version).unwrap_or((cfg.major, cfg.minor, cfg.patch))
-    };
-    ledger.last_major = base_maj;
-    ledger.last_minor = base_min;
-    ledger.last_patch = base_pat;
-
-    let next_build = if mode == SmartIncrementMode::Manual {
-        cfg.build_number.max(ledger.last_build_number)
-    } else {
-        ledger.last_build_number.saturating_add(1)
-    };
-    let (nm, nmi, np) = advance_semver(base_maj, base_min, base_pat, mode);
-    ledger.next_suggested_build_number = next_build;
-    ledger.next_suggested_version = format_suggested_version(cfg, nm, nmi, np, next_build);
-}
-
-/// Computes the best portable `VersionLedger` by taking the highest build anchor between
-/// local build history and any previously imported ledger on the profile.
-pub fn build_ledger_from_history(
-    profile: &BuildProfile,
-    history: &[BuildHistoryEntry],
-) -> Option<VersionLedger> {
-    let skip_failed = profile.version_config.skip_failed_builds;
-    let best_history = history
-        .iter()
-        .filter(|e| e.profile_id == profile.id)
-        .filter(|e| !skip_failed || e.status == BuildStatus::Success)
-        .max_by(|a, b| {
-            a.build_number
-                .cmp(&b.build_number)
-                .then_with(|| a.started_at.cmp(&b.started_at))
-        });
-
-    let hist_ledger = best_history.map(|e| ledger_from_history_entry(e, &profile.version_config));
-    let mut chosen = match (hist_ledger, profile.version_config.version_ledger.clone()) {
-        (Some(h), Some(existing)) => {
-            if existing.last_build_number > h.last_build_number {
-                existing
-            } else if existing.last_build_number == h.last_build_number && !existing.last_author.is_empty() && h.last_author.is_empty() {
-                let mut merged = h;
-                merged.last_author = existing.last_author;
-                merged
-            } else {
-                h
-            }
-        }
-        (Some(h), None) => h,
-        (None, Some(existing)) => existing,
-        (None, None) => return None,
-    };
-
-    refresh_ledger_suggestions(&mut chosen, &profile.version_config);
-    Some(chosen)
-}
-
-/// Records a finished build in `VersionConfig::version_ledger` and advances the profile's
-/// next version/build number according to its `SmartIncrementMode`.
-pub fn record_build_in_ledger(
-    cfg: &mut VersionConfig,
-    entry: &BuildHistoryEntry,
-    author: &str,
-) {
-    if cfg.skip_failed_builds && entry.status != BuildStatus::Success {
-        return;
-    }
-
-    let (used_maj, used_min, used_pat) =
-        parse_semver_triplet(&entry.version).unwrap_or((cfg.major, cfg.minor, cfg.patch));
-    let mode = effective_increment_mode(cfg);
-    let next_build = if mode == SmartIncrementMode::Manual {
-        cfg.build_number.max(entry.build_number)
-    } else {
-        entry.build_number.saturating_add(1)
-    };
-    // A pinned build can finish after a newer one that ran between its batch's configurations.
-    let newer_recorded = cfg
-        .version_ledger
-        .as_ref()
-        .is_some_and(|ledger| ledger.last_build_number > entry.build_number);
-    if newer_recorded && cfg.build_number > next_build {
-        return;
-    }
-    let (next_maj, next_min, next_pat) = advance_semver(used_maj, used_min, used_pat, mode);
-    let next_ver = format_suggested_version(cfg, next_maj, next_min, next_pat, next_build);
-
-    cfg.version_ledger = Some(VersionLedger {
-        last_build_number: entry.build_number,
-        last_version: entry.version.clone(),
-        last_major: used_maj,
-        last_minor: used_min,
-        last_patch: used_pat,
-        last_build_status: Some(entry.status.clone()),
-        last_commit_sha: short_sha(&entry.git_commit),
-        last_author: if !author.trim().is_empty() {
-            author.trim().to_string()
-        } else {
-            entry.author.clone()
-        },
-        last_build_at_iso: if !entry.finished_at.trim().is_empty() {
-            entry.finished_at.clone()
-        } else {
-            entry.started_at.clone()
-        },
-        last_platform: entry.platform.clone(),
-        last_configuration: entry.configuration.clone(),
-        last_steam_build_id: entry.steam_build_id.clone(),
-        next_suggested_build_number: next_build,
-        next_suggested_version: next_ver,
-    });
-
-    if mode != SmartIncrementMode::Manual {
-        cfg.major = next_maj;
-        cfg.minor = next_min;
-        cfg.patch = next_pat;
-        cfg.build_number = cfg.build_number.max(next_build);
-    }
-}
-
-/// Reconciles an imported or repo-loaded profile's version state with local history and
-/// the imported `versionLedger` so teammates never collide or regress build numbers.
-pub fn reconcile_imported_versioning(
-    local_profile: Option<&BuildProfile>,
-    imported: &mut BuildProfile,
-    local_history: &[BuildHistoryEntry],
-) {
-    let local_ledger = local_profile.and_then(|p| build_ledger_from_history(p, local_history));
-    let imported_ledger = imported.version_config.version_ledger.clone();
-
-    let best_anchor = match (local_ledger, imported_ledger) {
-        (Some(l), Some(r)) => {
-            if r.last_build_number >= l.last_build_number {
-                Some(r)
-            } else {
-                Some(l)
-            }
-        }
-        (Some(l), None) => Some(l),
-        (None, Some(r)) => Some(r),
-        (None, None) => None,
-    };
-
-    let local_build_floor = local_profile
-        .map(|p| p.version_config.build_number)
-        .unwrap_or(1);
-
-    if let Some(mut anchor) = best_anchor {
-        refresh_ledger_suggestions(&mut anchor, &imported.version_config);
-        let mode = effective_increment_mode(&imported.version_config);
-        if mode != SmartIncrementMode::Manual {
-            let (nm, nmi, np) = advance_semver(
-                anchor.last_major,
-                anchor.last_minor,
-                anchor.last_patch,
-                mode,
-            );
-            imported.version_config.major = nm;
-            imported.version_config.minor = nmi;
-            imported.version_config.patch = np;
-            imported.version_config.build_number = imported
-                .version_config
-                .build_number
-                .max(local_build_floor)
-                .max(anchor.last_build_number.saturating_add(1));
-        } else {
-            imported.version_config.build_number = imported
-                .version_config
-                .build_number
-                .max(local_build_floor)
-                .max(anchor.last_build_number);
-        }
-        refresh_ledger_suggestions(&mut anchor, &imported.version_config);
-        imported.version_config.version_ledger = Some(anchor);
-    } else {
-        imported.version_config.build_number = imported
-            .version_config
-            .build_number
-            .max(local_build_floor);
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::{BuildHistoryEntry, BuildStatus, VersionLedger};
     use crate::storage;
 
-    fn version_config(template: &str, pre_release: &str) -> VersionConfig {
+    pub(super) fn version_config(template: &str, pre_release: &str) -> VersionConfig {
         VersionConfig {
             major: 1,
             minor: 2,
@@ -425,7 +210,7 @@ mod tests {
         }
     }
 
-    fn history_entry(profile_id: &str, build_number: u32, version: &str, status: BuildStatus) -> BuildHistoryEntry {
+    pub(super) fn history_entry(profile_id: &str, build_number: u32, version: &str, status: BuildStatus) -> BuildHistoryEntry {
         BuildHistoryEntry {
             id: format!("h-{build_number}"),
             profile_id: profile_id.to_string(),
@@ -465,6 +250,7 @@ mod tests {
             steam_target_branch: None,
             steam_live: None,
             source_entry_id: None,
+            request: None,
         }
     }
 
