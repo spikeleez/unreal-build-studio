@@ -21,7 +21,7 @@ export const FOLDER_OUTPUT_TOKENS: OutputTokenMeta[] = [
   { token: "{Year}", key: "year", descPt: "Ano (AAAA)", descEn: "Year (YYYY)", sample: "2026" },
   { token: "{Time}", key: "time", descPt: "Hora-Minuto (HH-MM)", descEn: "Time (HH-MM)", sample: "18-50" },
   { token: "{Variant}", key: "variant", descPt: "Variant de config (Default sem Variant)", descEn: "Config variant (Default when none)", sample: "NoSteam" },
-  { token: "{Channel}", key: "channel", descPt: "Canal do perfil (steam, qa…)", descEn: "Profile channel (steam, qa…)", sample: "qa" },
+  { token: "{Channel}", key: "channel", descPt: "Canal do projeto (steam, qa…)", descEn: "Project channel (steam, qa…)", sample: "qa" },
   { token: "{SteamBranch}", key: "steambranch", descPt: "Branch de setlive da Steam (default sem branch)", descEn: "Steam setlive branch (default when none)", sample: "beta" },
   { token: "{Target}", key: "target", descPt: "Target do Unreal (ou nome do projeto)", descEn: "Unreal target (or project name)", sample: "MeuJogo" },
 ];

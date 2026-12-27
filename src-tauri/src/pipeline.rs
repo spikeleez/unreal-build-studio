@@ -868,7 +868,7 @@ fn execute_inner(
 
     let orig_uproject = PathBuf::from(profile.uproject_path.trim());
     if profile.uproject_path.trim().is_empty() || !orig_uproject.exists() {
-        return Err("Arquivo .uproject não selecionado ou não encontrado neste perfil.".to_string());
+        return Err("Arquivo .uproject não selecionado ou não encontrado neste projeto.".to_string());
     }
 
     let inspection = inspect_uproject(&profile.uproject_path)?;

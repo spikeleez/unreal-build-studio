@@ -1137,7 +1137,7 @@ pub async fn fetch_github_summary(
 
     if !repo_resp.status().is_success() {
         return Err(format!(
-            "GitHub API respondeu {} (se o repositório for privado, configure seu GitHub PAT nas Configurações).",
+            "GitHub API respondeu {} (se o repositório for privado, adicione um token do GitHub em Ajustes > Google Drive e GitHub).",
             repo_resp.status()
         ));
     }
@@ -1637,7 +1637,7 @@ fn format_submodule_error(err: &str, has_pat: bool) -> String {
     }
     if is_ssh_auth_error(err) && !has_pat {
         return format!(
-            "{err}. Dica: algum submódulo usa URL SSH (git@github.com:...). Configure sua chave SSH ou adicione um GitHub PAT nas Configurações para fallback automático via HTTPS."
+            "{err}. Dica: algum submódulo usa URL SSH (git@github.com:...). Configure sua chave SSH ou adicione um token do GitHub em Ajustes > Google Drive e GitHub para usar HTTPS."
         );
     }
     err.to_string()

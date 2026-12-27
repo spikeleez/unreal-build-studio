@@ -20,7 +20,7 @@ use std::time::Instant;
 use tauri::{AppHandle, Manager};
 
 const SERVER_NAME: &str = "unreal-build-studio";
-const DISABLED_MESSAGE: &str = "O servidor MCP do Unreal Build Studio está desativado. Ative em Configurações > MCP e tente de novo.";
+const DISABLED_MESSAGE: &str = "O servidor MCP do Unreal Build Studio está desativado. Ative em Ajustes > Assistentes de IA (MCP) e tente de novo.";
 const STALE_APPROVAL_MESSAGE: &str = "O alvo da ação mudou enquanto a aprovação estava aberta. Nada foi executado; leia o estado de novo e peça outra vez.";
 const INSTRUCTIONS: &str = "Unreal Build Studio builds, packages and ships Unreal Engine games (including Steam uploads) from build profiles. \
 Start with profiles_list and env_get_overview. Use profiles_get for the full profile JSON, history_list/history_get_log to diagnose builds and history_compare_runs to measure what changed between two builds (time per stage, size, new warnings), \

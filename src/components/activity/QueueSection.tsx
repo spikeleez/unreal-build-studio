@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { ArrowDown, ArrowUp, ChevronsUp, Loader2, Pause, Play, X } from "lucide-react";
 import { useWorkspace } from "../../app/AppControllerContext";
+import { useProjectName } from "../../app/hooks/useProjectName";
 import { useElapsedSecs } from "../../hooks/useElapsedSecs";
 import { useI18n } from "../../i18n";
 import type { QueuedBuild } from "../../types/automation";
@@ -53,6 +54,7 @@ interface QueuedBuildRowProps {
 const QueuedBuildRow: React.FC<QueuedBuildRowProps> = ({ item, isFirst, isLast }) => {
   const { t } = useI18n();
   const { buildQueue, showToast } = useWorkspace();
+  const projectName = useProjectName();
   const attempt = (action: Promise<void>) => void action.catch((e) => showToast(String(e)));
 
   const details = [
@@ -67,7 +69,7 @@ const QueuedBuildRow: React.FC<QueuedBuildRowProps> = ({ item, isFirst, isLast }
     <div className="px-[14px] py-[9px] flex items-center gap-[10px]">
       <div className="min-w-0 flex-1 flex flex-col gap-[2px]">
         <span className="truncate text-[13px] leading-[17px] font-medium text-[var(--label-primary)]">
-          {item.profileName}
+          {projectName(item.profileId, item.profileName)}
         </span>
         <span className="truncate text-[11.5px] leading-[15px] text-[var(--label-secondary)]">
           {details.join(" · ")}

@@ -257,15 +257,15 @@ export function useProjectLibrary({
     async (profile) => {
       try {
         const path = await api.pickSavePath(
-          t("Exportar perfil", "Export profile"),
+          t("Exportar configuração", "Export configuration"),
           exportFileName(profile),
           { name: "JSON", extensions: ["json"] }
         );
         if (!path) return;
         await api.writeTextFile(path, await api.exportProfileJson(profile.id));
-        showToast(t(`Perfil exportado para ${path}`, `Profile exported to ${path}`));
+        showToast(t(`Configuração exportada para ${path}`, `Configuration exported to ${path}`));
       } catch (e) {
-        showToast(t(`Erro exportando perfil: ${String(e)}`, `Error exporting profile: ${String(e)}`));
+        showToast(t(`Erro exportando a configuração: ${String(e)}`, `Error exporting the configuration: ${String(e)}`));
       }
     },
     [showToast, t]

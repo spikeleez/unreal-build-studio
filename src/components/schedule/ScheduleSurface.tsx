@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { CalendarPlus } from "lucide-react";
 import { useWorkspace } from "../../app/AppControllerContext";
+import { useProjectName } from "../../app/hooks/useProjectName";
 import type { SurfaceProps } from "../../app/surfaces/surfaceTypes";
 import { useI18n } from "../../i18n";
 import type { BuildSchedule } from "../../types/automation";
@@ -14,6 +15,7 @@ import { ScheduleRow } from "./ScheduleRow";
 export const ScheduleSurface: React.FC<SurfaceProps<"schedule">> = ({ params }) => {
   const { t } = useI18n();
   const { buildSchedules, closeSurface, profile } = useWorkspace();
+  const projectName = useProjectName();
   const ofProject = buildSchedules.schedules.filter((schedule) =>
     schedule.profileIds.includes(profile.id)
   );
@@ -36,7 +38,7 @@ export const ScheduleSurface: React.FC<SurfaceProps<"schedule">> = ({ params }) 
   return (
     <SurfaceBody>
       <SurfaceSection
-        title={profile.name}
+        title={projectName(profile.id, profile.name)}
         action={
           <ForgeButton size="sm" onClick={() => setEditing(createSchedule(profile))}>
             <CalendarPlus className="w-[13px] h-[13px]" />

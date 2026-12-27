@@ -17,7 +17,6 @@ function newestLedger(
 
 export interface ProfileImportCommit {
   updatesExisting: boolean;
-  name: string;
   uprojectPath: string;
   outputRootDir: string;
   cloudAccountId: string;
@@ -82,8 +81,9 @@ export function useProfileImport(deps: {
             ? profiles.find((p) => p.id === preview.matchedProfileId) ?? null
             : null;
 
-        const cleanName = commit.name.trim() || preview.sourceName || base.name;
         const resolvedUproject = commit.uprojectPath.trim();
+        const quickInfo = await api.inspectHubProjectQuick(resolvedUproject).catch(() => null);
+        const projectName = quickInfo?.displayName || preview.sourceName || base.name;
         const resolvedOutputRoot = preview.usesAutoCloudStaging
           ? ""
           : commit.outputRootDir.trim();
@@ -106,7 +106,7 @@ export function useProfileImport(deps: {
         const targetProfile: BuildProfile = matchedExisting
           ? {
               ...matchedExisting,
-              name: cleanName,
+              name: projectName,
               uprojectPath: resolvedUproject || matchedExisting.uprojectPath,
               gitConfig: {
                 ...base.gitConfig,
@@ -142,7 +142,7 @@ export function useProfileImport(deps: {
           : {
               ...base,
               id: "",
-              name: cleanName,
+              name: projectName,
               uprojectPath: resolvedUproject,
               outputConfig: {
                 ...base.outputConfig,

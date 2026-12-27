@@ -1,8 +1,8 @@
+import type { HubProject } from "../../components/hub/hubProject";
 import type {
   AppLanguage,
   BuildHistoryEntry,
   BuildProfile,
-  EngineInstallation,
   PipelineActionMode,
   PipelineProgressEvent,
   ProfileAccentColor,
@@ -10,8 +10,7 @@ import type {
   TrayProfileSummary,
   TraySnapshot,
 } from "../../types/models";
-import { configuredProjects } from "../../utils/configuredProjects";
-import { displayVersion, normalizeThemeMode, resolveEngineForProfile } from "../../utils/format";
+import { displayVersion, normalizeThemeMode } from "../../utils/format";
 import { getAutoLiveBranch } from "../../utils/steamBranch";
 import type { PipelineStageTrack } from "../hooks/usePipelineRun";
 
@@ -19,10 +18,8 @@ export interface TraySnapshotInput {
   theme: ThemeMode | undefined;
   appAccent?: ProfileAccentColor;
   language: AppLanguage | undefined;
-  profiles: BuildProfile[];
+  projects: readonly HubProject[];
   activeProfile: BuildProfile | null;
-  engines: EngineInstallation[];
-  engineAssociation: string;
   history: BuildHistoryEntry[];
   previewOutDir: string;
   isRunning: boolean;
@@ -38,10 +35,8 @@ export function buildTraySnapshot({
   theme,
   appAccent,
   language,
-  profiles,
+  projects,
   activeProfile,
-  engines,
-  engineAssociation,
   history,
   previewOutDir,
   isRunning,
@@ -52,22 +47,17 @@ export function buildTraySnapshot({
   stageTrack,
   lastRunActionMode,
 }: TraySnapshotInput): TraySnapshot {
-  const profSummaries: TrayProfileSummary[] = configuredProjects(profiles).map((p) => {
-    const eng = resolveEngineForProfile(
-      p,
-      engines,
-      p.id === activeProfile?.id ? engineAssociation : ""
-    );
-    return {
-      id: p.id,
-      name: p.name,
-      accentColor: p.accentColor || "mint",
-      configuration: p.unrealConfig.configuration,
-      engineLabel: eng ? `UE ${eng.version}` : "UE",
-      steamBranchLabel: getAutoLiveBranch(p.steamConfig),
-      buildNumber: p.versionConfig.buildNumber,
-    };
-  });
+  const profSummaries = projects.map(
+    ({ profile, displayName, engine }): TrayProfileSummary => ({
+      id: profile.id,
+      name: displayName,
+      accentColor: profile.accentColor || "mint",
+      configuration: profile.unrealConfig.configuration,
+      engineLabel: engine ? `UE ${engine.version}` : "UE",
+      steamBranchLabel: getAutoLiveBranch(profile.steamConfig),
+      buildNumber: profile.versionConfig.buildNumber,
+    })
+  );
 
   const activeSummary =
     profSummaries.find((s) => s.id === activeProfile?.id) ??

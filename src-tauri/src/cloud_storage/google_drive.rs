@@ -260,7 +260,7 @@ pub(super) async fn fetch_access_token_async(
         CloudAuthKind::GoogleOAuth => {
             if secret.client_id.trim().is_empty() || secret.refresh_token.trim().is_empty() {
                 return Err(
-                    "Credenciais OAuth da conta Google estão incompletas. Reconecte na aba Nuvem."
+                    "Credenciais OAuth da conta Google estão incompletas. Reconecte em Ajustes > Google Drive e GitHub."
                         .to_string(),
                 );
             }

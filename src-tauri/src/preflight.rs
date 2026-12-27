@@ -131,7 +131,7 @@ fn check_project(profile: &BuildProfile, report: &mut ReportBuilder) -> Option<P
             "project.uproject",
             "project",
             "Projeto .uproject",
-            "Arquivo .uproject não selecionado ou não encontrado neste perfil.",
+            "Arquivo .uproject não selecionado ou não encontrado neste projeto.",
         );
         return None;
     }

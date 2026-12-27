@@ -160,7 +160,7 @@ export const TitleBarActions: React.FC<TitleBarActionsProps> = ({ onAddGame, onA
             },
             {
               id: "import",
-              label: t("Importar perfil", "Import profile"),
+              label: t("Importar configuração", "Import configuration"),
               icon: <Upload className="w-[15px] h-[15px]" />,
               onSelect: () => void importProfile(),
             },

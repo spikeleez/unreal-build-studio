@@ -63,8 +63,8 @@ export function useAppController() {
     showToast(
       tx(
         settingsRef.current?.language,
-        `Erro ao salvar perfil: ${String(e)}`,
-        `Failed to save profile: ${String(e)}`
+        `Erro ao salvar o projeto: ${String(e)}`,
+        `Failed to save the project: ${String(e)}`
       )
     )
   );
@@ -175,10 +175,8 @@ export function useAppController() {
       theme: settings?.theme,
       appAccent: settings?.appAccent,
       language: settings?.language,
-      profiles,
+      projects: hub.hubProjects,
       activeProfile,
-      engines: environment.engines,
-      engineAssociation: project.inspection?.engineAssociation || "",
       history,
       previewOutDir: previews.previewOutDir,
       isRunning: pipeline.isRunning,

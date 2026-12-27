@@ -247,7 +247,7 @@ async fn validate_channel(ctx: &ToolContext, channel: String) -> Result<String, 
         Ok(channel)
     } else {
         Err(format!(
-            "Canal desconhecido: {channel}. Canais configurados: {}. Novos canais são adicionados em Configurações (settings_patch outputChannels).",
+            "Canal desconhecido: {channel}. Canais configurados: {}. Novos canais são adicionados com settings_patch (outputChannels).",
             channels.join(", ")
         ))
     }

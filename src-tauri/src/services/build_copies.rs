@@ -45,5 +45,5 @@ fn project_dir(profile: &BuildProfile) -> Result<&Path, String> {
     Path::new(profile.uproject_path.trim())
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
-        .ok_or_else(|| "Este perfil ainda não tem um projeto Unreal.".to_string())
+        .ok_or_else(|| "Este projeto ainda não tem um .uproject.".to_string())
 }

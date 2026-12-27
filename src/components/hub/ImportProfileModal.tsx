@@ -59,7 +59,6 @@ export const ImportProfileModal: React.FC<ImportProfileModalProps> = ({
 }) => {
   const { t } = useI18n();
   const [target, setTarget] = useState<ImportTarget>("new");
-  const [name, setName] = useState("");
   const [uprojectPath, setUprojectPath] = useState("");
   const [outputRootDir, setOutputRootDir] = useState("");
   const [cloudAccountId, setCloudAccountId] = useState("");
@@ -74,7 +73,6 @@ export const ImportProfileModal: React.FC<ImportProfileModalProps> = ({
     if (!open || !preview) return;
     const output = preview.resolvedProfile.outputConfig;
     setTarget(preview.matchedProfileId ? "existing" : "new");
-    setName(preview.sourceName);
     setUprojectPath(preview.resolvedProfile.uprojectPath);
     setOutputRootDir(output.outputRootDir || defaultBuildsRoot);
     setCloudAccountId(
@@ -109,7 +107,6 @@ export const ImportProfileModal: React.FC<ImportProfileModalProps> = ({
   const apply = () =>
     void onApply({
       updatesExisting,
-      name: updatesExisting ? preview.matchedProfileName ?? name : name,
       uprojectPath,
       outputRootDir,
       cloudAccountId,
@@ -167,17 +164,6 @@ export const ImportProfileModal: React.FC<ImportProfileModalProps> = ({
             { id: "new", label: t("Adicionar como novo", "Add as new") },
           ]}
         />
-      )}
-
-      {!updatesExisting && (
-        <ForgeFieldLabel label={t("Nome no Hub", "Name in the Hub")}>
-          <ForgeTextField
-            aria-label={t("Nome no Hub", "Name in the Hub")}
-            value={name}
-            placeholder={preview.sourceName}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </ForgeFieldLabel>
       )}
 
       <PathField

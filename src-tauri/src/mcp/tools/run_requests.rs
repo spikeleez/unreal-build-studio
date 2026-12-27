@@ -224,7 +224,7 @@ impl PlannedClick {
     /// What the click runs, for approval titles, e.g. `a sequência "Lançamento" de "Egg Smash"`.
     pub(super) fn label(&self) -> String {
         if self.sequence_name.is_empty() {
-            format!("o perfil \"{}\"", self.profile.name)
+            format!("o projeto \"{}\"", self.profile.name)
         } else {
             format!("a sequência \"{}\" de \"{}\"", self.sequence_name, self.profile.name)
         }

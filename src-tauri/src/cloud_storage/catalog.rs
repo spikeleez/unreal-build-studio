@@ -44,7 +44,7 @@ pub fn open_catalog(
     let target = &profile.output_config.cloud_target;
     let (account, _) = resolve_cloud_account(settings, target)?;
     let secret = vault::get_cloud_account_secret(data_dir, &account.id)?
-        .ok_or_else(|| "Reconecte a conta do Google Drive na aba Nuvem.".to_string())?;
+        .ok_or_else(|| "Reconecte a conta em Ajustes > Google Drive e GitHub.".to_string())?;
     provider_for(account.provider)?.open_catalog(account, &secret, target)
 }
 

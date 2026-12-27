@@ -2,6 +2,7 @@ import React, { useState } from "react";
 import { Bell, Play } from "lucide-react";
 import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
+import { useProjectName } from "../../app/hooks/useProjectName";
 import { useI18n } from "../../i18n";
 import type { NotificationMode, NotificationSoundPreset } from "../../types/models";
 import { playNotificationSound } from "../../utils/sound";
@@ -65,6 +66,7 @@ const VolumeSlider: React.FC<{ value: number; onCommit: (value: number) => void 
 export const AlertsSection: React.FC<SettingsSectionProps> = ({ revealed }) => {
   const { t } = useI18n();
   const { profile, showToast, theme } = useWorkspace();
+  const projectName = useProjectName();
   const { settings, patchSettings } = useSettingsEditor();
 
   const mode: NotificationMode =
@@ -82,7 +84,7 @@ export const AlertsSection: React.FC<SettingsSectionProps> = ({ revealed }) => {
       await api.showTrayNotification({
         kind: "success",
         title: t("Build concluída", "Build finished"),
-        subtitle: profile.name,
+        subtitle: projectName(profile.id, profile.name),
         body: t("Este é um aviso de teste.", "This is a test alert."),
         screenTarget: "settings",
         theme,

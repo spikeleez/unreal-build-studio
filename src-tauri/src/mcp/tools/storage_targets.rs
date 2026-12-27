@@ -130,7 +130,7 @@ fn target_lines(target: &StorageTarget) -> Vec<String> {
     vec![
         format!("Tipo: {kind}"),
         format!("Pasta: {}", target.root_path),
-        format!("Cópias mantidas por perfil: {keep}"),
+        format!("Cópias mantidas por projeto: {keep}"),
         format!("Canais: {channels}"),
         format!(
             "Copiar: {}",
@@ -158,7 +158,7 @@ async fn describe_save(ctx: &ToolContext, args: &ToolArgs) -> Result<ApprovalDra
             format!("Adicionar o destino \"{}\"", target.label)
         },
         summary:
-            "Perfis que usarem este destino vão copiar as builds para lá ao final da pipeline."
+            "Os projetos que usarem este destino copiam as builds para lá no final."
                 .to_string(),
         details: target_lines(&target),
         grant: None,
@@ -210,7 +210,7 @@ async fn describe_delete(ctx: &ToolContext, args: &ToolArgs) -> Result<ApprovalD
     let target = find_target(ctx, args).await?;
     Ok(ApprovalDraft {
         title: format!("Remover o destino \"{}\"", target.label),
-        summary: "Os perfis param de copiar para lá. Os arquivos já copiados continuam na pasta."
+        summary: "Os projetos param de copiar para lá. Os arquivos já copiados continuam na pasta."
             .to_string(),
         details: target_lines(&target),
         grant: None,

@@ -313,7 +313,7 @@ fn build_fields(
     if should_include_field(enabled, "profile", true) {
         fields.push(WebhookPreviewField {
             key: "profile".to_string(),
-            name: notification.tr("Perfil", "Profile").to_string(),
+            name: notification.tr("Projeto", "Project").to_string(),
             value: notification.profile_name.clone(),
             inline: true,
             link_url: None,

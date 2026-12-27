@@ -1,23 +1,23 @@
 import React from "react";
-import type { BuildProfile } from "../../types/models";
 import { ForgeChoiceButton } from "../ForgeChoiceButton";
+import type { HubProject } from "../hub/hubProject";
 
 /** Projects a schedule builds, kept in the order of the Hub. */
 export const ScheduleProjectsField: React.FC<{
-  profiles: readonly BuildProfile[];
+  projects: readonly HubProject[];
   selectedIds: readonly string[];
   onChange: (ids: string[]) => void;
-}> = ({ profiles, selectedIds, onChange }) => {
+}> = ({ projects, selectedIds, onChange }) => {
   const toggle = (id: string) =>
     onChange(
-      profiles
-        .map((profile) => profile.id)
+      projects
+        .map((project) => project.profile.id)
         .filter((item) => (item === id ? !selectedIds.includes(id) : selectedIds.includes(item)))
     );
 
   return (
     <div className="flex flex-wrap gap-[6px]">
-      {profiles.map((profile) => (
+      {projects.map(({ profile, displayName }) => (
         <ForgeChoiceButton
           key={profile.id}
           role="checkbox"
@@ -26,7 +26,7 @@ export const ScheduleProjectsField: React.FC<{
           onClick={() => toggle(profile.id)}
           className="h-[34px] max-w-full px-[13px] rounded-[10px] text-[12px] font-medium"
         >
-          <span className="truncate">{profile.name}</span>
+          <span className="truncate">{displayName}</span>
         </ForgeChoiceButton>
       ))}
     </div>

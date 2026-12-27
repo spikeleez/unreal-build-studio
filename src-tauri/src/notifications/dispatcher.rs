@@ -110,7 +110,7 @@ pub async fn send_test_notification(
             target_id: target_id.to_string(),
             ok: false,
             status_code: None,
-            message: "Destino de webhook não encontrado neste perfil.".to_string(),
+            message: "Destino de webhook não encontrado neste projeto.".to_string(),
         };
     };
     let url = get_profile_secrets(data_dir, &profile.id)

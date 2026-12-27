@@ -132,8 +132,8 @@ export const UnrealSigningSection: React.FC<UnrealConfigSectionProps> = ({ confi
       <ForgeFieldLabel
         label={t("Senha da chave", "Key password")}
         hint={t(
-          "Fica criptografada neste PC e nunca aparece em logs ou perfis exportados.",
-          "Stays encrypted on this PC and never shows in logs or exported profiles."
+          "Fica criptografada neste PC e nunca aparece em logs nem na configuração exportada.",
+          "Stays encrypted on this PC and never shows in logs or in the exported configuration."
         )}
       >
         <ForgeTextField

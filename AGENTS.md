@@ -64,7 +64,7 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 
 ## Rust (src-tauri)
 
-- Tauri commands return `Result<T, String>`. Error messages are user-facing and written in Portuguese, e.g. `"Erro salvando perfil: {e}"`.
+- Tauri commands return `Result<T, String>`. Error messages are user-facing and written in Portuguese, e.g. `"Erro salvando o projeto: {e}"`.
 - Tauri commands are thin adapters. Logic that another entry point could need (profiles, settings, history, previews, runs) lives in `services/` and is reached through `AppState` (`state.profiles()`, `state.settings()`, `state.history()`, `state.environment`).
 - Any command that does file, process or network I/O is `async` and moves the work off the async runtime with `services::run_blocking`, which maps the join error to `"Erro interno: {e}"`.
 - New commands must be registered in `invoke_handler` in `lib.rs` and get a typed wrapper in `src/api/`.

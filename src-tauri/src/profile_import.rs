@@ -35,7 +35,7 @@ fn parse_import_envelope(raw_json: &str) -> Result<ParsedEnvelope, String> {
     }
 
     let profile = serde_json::from_str::<BuildProfile>(raw_json)
-        .map_err(|e| format!("JSON de perfil inválido: {e}"))?;
+        .map_err(|e| format!("Arquivo de configuração inválido: {e}"))?;
     let clean_name = clean_imported_name(&profile.name);
     Ok(ParsedEnvelope {
         profile,
@@ -55,7 +55,7 @@ fn clean_imported_name(raw: &str) -> String {
         }
     }
     if trimmed.is_empty() {
-        "Perfil Importado".to_string()
+        "Projeto importado".to_string()
     } else {
         trimmed.to_string()
     }
@@ -342,7 +342,7 @@ fn build_import_preview(
             status: ImportItemStatus::NeedsInput,
             title_pt: "Selecionar arquivo .uproject".to_string(),
             title_en: "Select .uproject file".to_string(),
-            detail_pt: "O perfil exportado não informava um caminho de projeto.".to_string(),
+            detail_pt: "A configuração exportada não informava um caminho de projeto.".to_string(),
             detail_en: "The exported profile did not specify a project path.".to_string(),
             value_preview: None,
         });
@@ -570,7 +570,7 @@ fn build_import_preview(
                     title_pt: "Conectar sua conta Google Drive neste PC".to_string(),
                     title_en: "Connect your Google Drive account on this PC".to_string(),
                     detail_pt: format!(
-                        "Tokens OAuth/Service Account nunca vão no JSON por segurança. Conecte na aba Nuvem para enviar direto para \"{}\".",
+                        "Tokens OAuth/Service Account nunca vão no JSON por segurança. Conecte em Destino das builds para enviar direto para \"{}\".",
                         target_dest
                     ),
                     detail_en: format!(
@@ -704,7 +704,7 @@ fn build_import_preview(
                 status: ImportItemStatus::SecurityOmitted,
                 title_pt: "Usuário e senha Steam (omitidos por segurança)".to_string(),
                 title_en: "Steam username & password (omitted for security)".to_string(),
-                detail_pt: "Credenciais Steam nunca são exportadas no JSON. Preencha aqui embaixo ou depois em Steam & Depots.".to_string(),
+                detail_pt: "Credenciais Steam nunca são exportadas no JSON. Conecte a conta pelo card do projeto.".to_string(),
                 detail_en: "Steam credentials are never exported in JSON. Fill them below or later in Steam & Depots.".to_string(),
                 value_preview: None,
             });

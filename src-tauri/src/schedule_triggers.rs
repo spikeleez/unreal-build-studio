@@ -169,7 +169,7 @@ pub fn validate_schedule(schedule: &BuildSchedule) -> Result<(), String> {
         return Err("Dê um nome ao agendamento.".to_string());
     }
     if schedule.profile_ids.is_empty() {
-        return Err("Selecione pelo menos um perfil para o agendamento.".to_string());
+        return Err("Escolha pelo menos um projeto para o agendamento.".to_string());
     }
     if schedule.sequence_id.is_some() && schedule.profile_ids.len() > 1 {
         return Err("Uma sequência pertence a um projeto só. Crie um agendamento para cada projeto.".to_string());

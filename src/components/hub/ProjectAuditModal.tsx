@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { api } from "../../api/tauri";
+import { useProjectName } from "../../app/hooks/useProjectName";
 import { ForgeButton, ForgeModal, ForgeSelect } from "../ForgeUI";
 import { useI18n } from "../../i18n";
 import type { BuildProfile, EngineInstallation } from "../../types/models";
@@ -59,6 +60,7 @@ export const ProjectAuditModal: React.FC<ProjectAuditModalProps> = ({
   onApply,
 }) => {
   const { t } = useI18n();
+  const projectName = useProjectName();
   const [scanning, setScanning] = useState(false);
   const [applying, setApplying] = useState(false);
   const [issues, setIssues] = useState<ProjectIssue[]>([]);
@@ -215,7 +217,7 @@ export const ProjectAuditModal: React.FC<ProjectAuditModalProps> = ({
             >
               <div className="min-w-[220px] flex-1 flex flex-col gap-[2px]">
                 <span className="truncate text-[13px] leading-[17px] font-medium text-[var(--label-primary)]">
-                  {issue.profile.name}
+                  {projectName(issue.profile.id, issue.profile.name)}
                 </span>
                 <span
                   title={issue.profile.uprojectPath}
@@ -227,8 +229,8 @@ export const ProjectAuditModal: React.FC<ProjectAuditModalProps> = ({
               <div className="shrink-0 w-[210px]">
                 <ForgeSelect
                   aria-label={t(
-                    `O que fazer com ${issue.profile.name}`,
-                    `What to do with ${issue.profile.name}`
+                    `O que fazer com ${projectName(issue.profile.id, issue.profile.name)}`,
+                    `What to do with ${projectName(issue.profile.id, issue.profile.name)}`
                   )}
                   value={encodeFix(choices[issue.profile.id] ?? issue.recommendedFix)}
                   onChange={(e) =>

@@ -92,8 +92,8 @@ export const WebhookTargetSection: React.FC<WebhookTargetSectionProps> = ({
           hasUrl
             ? secret?.maskedUrl ?? undefined
             : t(
-                "Fica só neste PC e não vai no perfil exportado.",
-                "Stays on this PC and is not in the exported profile."
+                "Fica só neste PC e não vai na configuração exportada.",
+                "Stays on this PC and is not in the exported configuration."
               )
         }
       >

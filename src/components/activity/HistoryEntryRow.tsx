@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Pin } from "lucide-react";
 import { useWorkspace } from "../../app/AppControllerContext";
+import { useProjectName } from "../../app/hooks/useProjectName";
 import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry } from "../../types/models";
 import { displayVersion, formatDurationSecs } from "../../utils/format";
@@ -26,6 +27,7 @@ export const HistoryEntryRow: React.FC<HistoryEntryRowProps> = ({
 }) => {
   const { t, dateLocale } = useI18n();
   const { profiles } = useWorkspace();
+  const projectName = useProjectName();
   const motionTokens = useMotionTokens();
   const rowRef = useRef<HTMLLIElement>(null);
 
@@ -58,7 +60,7 @@ export const HistoryEntryRow: React.FC<HistoryEntryRowProps> = ({
         <span className="min-w-0 flex-1 flex flex-col gap-[2px]">
           <span className="flex items-center gap-[6px] min-w-0">
             <span className="min-w-0 truncate text-[13px] leading-[17px] font-medium text-[var(--label-primary)]">
-              {entry.profileName}
+              {projectName(entry.profileId, entry.profileName)}
             </span>
             {entry.pinned && (
               <Pin

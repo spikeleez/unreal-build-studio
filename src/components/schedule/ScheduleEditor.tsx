@@ -4,7 +4,6 @@ import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { BuildSchedule } from "../../types/automation";
 import { formatNextScheduleRun, scheduleTriggerSummary } from "../../utils/automationLabels";
-import { configuredProjects } from "../../utils/configuredProjects";
 import { ForgeButton, ForgeCallout, ForgeConfirmDialog, ForgeTextField } from "../ForgeUI";
 import { SurfaceBody, SurfaceFooter, SurfaceSection } from "../surface/ForgeSurface";
 import { duplicateSchedule, toSavedSchedule } from "./scheduleDraft";
@@ -19,8 +18,7 @@ export const ScheduleEditor: React.FC<{
   onDone: () => void;
 }> = ({ initial, onDone }) => {
   const { t } = useI18n();
-  const { buildSchedules, profiles } = useWorkspace();
-  const projects = configuredProjects(profiles);
+  const { buildSchedules, hubProjects } = useWorkspace();
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,9 +27,9 @@ export const ScheduleEditor: React.FC<{
   const isNew = draft.id === "";
   const onlyProject =
     draft.profileIds.length === 1
-      ? projects.find((profile) => profile.id === draft.profileIds[0])
+      ? hubProjects.find((project) => project.profile.id === draft.profileIds[0])
       : undefined;
-  const sequences = onlyProject?.runConfig?.sequences ?? [];
+  const sequences = onlyProject?.profile.runConfig?.sequences ?? [];
   const patch = (partial: Partial<BuildSchedule>) => setDraft((prev) => ({ ...prev, ...partial }));
 
   const run = async (action: () => Promise<void>) => {
@@ -58,10 +56,10 @@ export const ScheduleEditor: React.FC<{
         <SurfaceSection title={t("O que rodar", "What to run")}>
           <ScheduleActionField schedule={draft} sequences={sequences} onChange={patch} />
         </SurfaceSection>
-        {projects.length > 1 && (
+        {hubProjects.length > 1 && (
           <SurfaceSection title={t("Projetos", "Projects")}>
             <ScheduleProjectsField
-              profiles={projects}
+              projects={hubProjects}
               selectedIds={draft.profileIds}
               onChange={(profileIds) =>
                 patch({

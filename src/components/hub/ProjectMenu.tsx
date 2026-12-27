@@ -90,7 +90,7 @@ export const ProjectMenu: React.FC<ProjectMenuProps> = ({
       },
       {
         id: "export",
-        label: t("Exportar perfil", "Export profile"),
+        label: t("Exportar configuração", "Export configuration"),
         icon: <Download className="w-[15px] h-[15px]" />,
         onSelect: () => void exportProfile(profile),
       },

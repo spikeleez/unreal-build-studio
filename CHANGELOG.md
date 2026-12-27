@@ -15,7 +15,7 @@ Seções marcadas como **Hotfix** são correções pequenas publicadas sem uma r
 - **Várias builds em um clique**: monte a lista uma vez (por exemplo, Shipping para a `default` e Development para a `rebirth`) e rode tudo com um botão. Se uma falhar, as outras continuam.
 - **Só Steam com qualquer build pronta**: escolha uma versão do histórico, do Google Drive, de uma pasta ou de um .zip. Não precisa descompactar nem procurar a pasta certa.
 - **Steam Guard uma vez só**: a conta é conectada uma vez e os envios seguintes usam a sessão salva. Se ela vencer, o envio pede uma única aprovação e continua. Um projeto pode usar a conta já conectada em outro.
-- **Build de qualquer branch sem entrar nela**: a branch aberta na sua pasta e o que você ainda não commitou ficam como estão. A pergunta *Fazer pull antes da build?* aparece no mesmo lugar onde você escolhe a branch.
+- **Build de qualquer branch sem entrar nela**: a branch aberta na sua pasta e o que você ainda não commitou ficam como estão. A pergunta "Fazer pull antes da build?" aparece no mesmo lugar onde você escolhe a branch.
 - **Próxima versão pelo time inteiro**: com o Google Drive conectado, o número sugerido considera as builds de todos, mesmo com o projeto do seu PC desatualizado. Duas pessoas gerando ao mesmo tempo recebem números diferentes.
 - **A mesma versão de novo**: gere a mesma versão em outra configuração, ou digite a versão que quiser, direto no card.
 - **Branch `default` da Steam**: o envio normal não pode publicar nela. Com a chave de publicação do Steamworks, o app publica por você. Sem ela, o card avisa e abre a página certa.
@@ -41,7 +41,7 @@ Seções marcadas como **Hotfix** são correções pequenas publicadas sem uma r
 
 ### Bom saber
 
-- A primeira build de uma branch que não está aberta demora mais e ocupa mais disco, porque o app cria uma cópia do projeto só para builds. As próximas reaproveitam essa cópia. O tamanho aparece em *Opções de Git*, onde dá para apagá-la.
+- A primeira build de uma branch que não está aberta demora mais e ocupa mais disco, porque o app cria uma cópia do projeto só para builds. As próximas reaproveitam essa cópia. O tamanho aparece em **Git**, no menu do projeto, onde dá para apagá-la.
 - Sem internet a build continua funcionando, e o app avisa depois se o número da versão se repetiu.
 
 ---

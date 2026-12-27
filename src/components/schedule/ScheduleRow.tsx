@@ -17,10 +17,10 @@ export const ScheduleRow: React.FC<{
   onOpen: () => void;
 }> = ({ schedule, onOpen }) => {
   const { t } = useI18n();
-  const { buildSchedules, profiles, showToast } = useWorkspace();
+  const { buildSchedules, hubProjects, profiles, showToast } = useWorkspace();
 
   const projects = schedule.profileIds
-    .map((id) => profiles.find((profile) => profile.id === id)?.name)
+    .map((id) => hubProjects.find((project) => project.profile.id === id)?.displayName)
     .filter(Boolean)
     .join(", ");
   const { lastError, lastStatusNote } = schedule.state;

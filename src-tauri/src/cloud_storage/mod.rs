@@ -208,12 +208,12 @@ pub(crate) fn resolve_cloud_account<'a>(
 
     if drive_accounts.is_empty() {
         Err(
-            "Nenhuma conta Google Drive conectada neste PC. Conecte na aba Nuvem antes de rodar a build."
+            "Nenhuma conta Google Drive conectada neste PC. Conecte em Destino das builds > Google Drive."
                 .to_string(),
         )
     } else {
         Err(
-            "A conta Google Drive salva neste perfil não existe neste PC e há mais de uma conta conectada. Selecione sua conta em Build & Unreal → Google Drive."
+            "A conta Google Drive deste projeto não existe neste PC e há mais de uma conta conectada. Escolha a conta em Destino das builds > Google Drive."
                 .to_string(),
         )
     }
@@ -275,13 +275,13 @@ pub fn run_cloud_upload_stage(
         log(
             "info",
             &format!(
-                "Perfil portátil detectado: usando automaticamente a conta Google Drive conectada neste PC ({}).",
+                "Este projeto veio de outro PC: usando a conta Google Drive conectada aqui ({}).",
                 account.label
             ),
         );
     }
     let secret = vault::get_cloud_account_secret(data_dir, &account.id)?.ok_or_else(|| {
-        "Credenciais da conta de nuvem não encontradas no Cofre DPAPI. Reconecte na aba Nuvem."
+        "Credenciais da conta de nuvem não encontradas no Cofre DPAPI. Reconecte em Ajustes > Google Drive e GitHub."
             .to_string()
     })?;
 
