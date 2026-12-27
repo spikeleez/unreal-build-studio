@@ -29,6 +29,7 @@ mod services;
 mod runner;
 mod single_instance;
 mod steam;
+mod steam_session;
 mod storage;
 mod storage_targets;
 mod tray_manager;
@@ -46,16 +47,16 @@ use models::{
     HubProjectQuickInfo, IdeInstallation,
     OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileImportPreview,
     ProfileSecretsInput, ProfileSecretsStatus, ProjectInspection, ProjectRepoConfigStatus,
-    SteamSdkInfo, VdfPreview,
+    SteamSdkInfo, SteamSessionStatus, VdfPreview,
     WebhookMessagePreview, WebhookSecretStatus, WebhookTarget, WebhookTestResult,
 };
 use runner::ActiveRunControl;
 use services::{
     run_blocking, EnvironmentCatalog, EnvironmentSnapshot, HistoryService, ProfileService,
-    SettingsService, SourceContext,
+    SettingsService, SourceContext, SteamSessionService,
 };
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -80,6 +81,10 @@ impl AppState {
 
     pub(crate) fn settings(&self) -> SettingsService {
         SettingsService::new(self.data_dir.clone())
+    }
+
+    pub(crate) fn steam_sessions(&self) -> SteamSessionService {
+        SteamSessionService::new(self.data_dir.clone())
     }
 
     pub(crate) fn history(&self) -> HistoryService {
@@ -363,6 +368,14 @@ async fn reset_project_to_repo_config(
 #[tauri::command]
 async fn inspect_steam_sdk(sdk_path: String) -> Result<SteamSdkInfo, String> {
     run_blocking(move || Ok(discovery::inspect_steam_sdk(&sdk_path))).await
+}
+
+#[tauri::command]
+async fn list_steam_sessions(
+    state: State<'_, AppState>,
+) -> Result<HashMap<String, SteamSessionStatus>, String> {
+    let sessions = state.steam_sessions();
+    run_blocking(move || sessions.statuses()).await
 }
 
 #[tauri::command]
@@ -1264,6 +1277,7 @@ pub fn run() {
             save_project_repo_config,
             reset_project_to_repo_config,
             inspect_steam_sdk,
+            list_steam_sessions,
             list_profiles,
             create_profile,
             save_profile,

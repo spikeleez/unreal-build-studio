@@ -1,19 +1,12 @@
-use crate::models::{
-    ProfileSecrets, SteamConfig, SteamDepotConfig, SteamGuardPromptEvent, SteamSdkInfo, VdfPreview,
-};
-use crate::runner::{run_steamcmd_pty, ActiveRunControl, LogSink};
+use crate::models::{ProfileSecrets, SteamConfig, SteamDepotConfig, SteamSdkInfo, VdfPreview};
+use crate::runner::{ActiveRunControl, LogSink};
+use crate::steam_session::{self, SteamSession, SteamcmdContext};
 use crate::unreal::find_archived_target_dir;
+use crate::AppState;
 use std::fs;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Manager};
 use walkdir::WalkDir;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum SteamLineAction {
-    None,
-    Prompt(&'static str),
-    Resolved,
-}
 
 pub fn extract_build_id(line: &str) -> Option<String> {
     let lower = line.to_lowercase();
@@ -40,68 +33,21 @@ pub fn is_steamcmd_fatal_line(line: &str) -> bool {
         || lower.contains("failed to upload")
 }
 
-pub fn classify_steamcmd_line(
-    line: &str,
-    active_guard_prompt: &mut Option<&'static str>,
-    auth_error_pending: &mut bool,
-) -> SteamLineAction {
-    let lower = line.to_lowercase();
+#[derive(Debug, Default)]
+struct AppBuildReport {
+    build_id: Option<String>,
+    fatal_line: Option<String>,
+}
 
-    if lower.contains("invalid")
-        || lower.contains("incorrect")
-        || lower.contains("two-factor code mismatch")
-        || lower.contains("rate limit")
-        || (lower.contains("failed") && lower.contains("login"))
-    {
-        *auth_error_pending = true;
-        *active_guard_prompt = None;
-    }
-
-    if active_guard_prompt.is_some()
-        && (lower.contains("waiting for confirmation...ok")
-            || lower.contains("waiting for client config...ok")
-            || lower.contains("waiting for user info...ok")
-            || lower.contains("logged in ok")
-            || lower.contains("starting appid")
-            || lower.contains("building depot"))
-    {
-        *active_guard_prompt = None;
-        *auth_error_pending = false;
-        return SteamLineAction::Resolved;
-    }
-
-    let is_waiting_line_done = lower.contains("...ok")
-        || lower.contains("...failed")
-        || lower.contains("...denied");
-    if is_waiting_line_done {
-        return SteamLineAction::None;
-    }
-
-    let detected_prompt: Option<&'static str> = if lower.contains("steam guard code")
-        || lower.contains("two-factor code")
-        || lower.contains("enter the current code")
-    {
-        Some("code")
-    } else if lower.contains("please confirm the login")
-        || lower.contains("steam mobile app")
-        || (lower.contains("waiting for confirmation") && active_guard_prompt.is_none())
-    {
-        Some("mobile_confirm")
-    } else if lower.ends_with("password:") {
-        Some("password")
-    } else {
-        None
-    };
-
-    if let Some(kind) = detected_prompt {
-        if *auth_error_pending || *active_guard_prompt != Some(kind) {
-            *active_guard_prompt = Some(kind);
-            *auth_error_pending = false;
-            return SteamLineAction::Prompt(kind);
+impl AppBuildReport {
+    fn observe(&mut self, line: &str) {
+        if self.fatal_line.is_none() && is_steamcmd_fatal_line(line) {
+            self.fatal_line = Some(line.to_string());
+        }
+        if let Some(id) = extract_build_id(line) {
+            self.build_id = Some(id);
         }
     }
-
-    SteamLineAction::None
 }
 
 fn vdf_escape(val: &str) -> String {
@@ -334,243 +280,105 @@ pub fn run_steampipe_upload(
             .unwrap_or_else(|| "Steamworks SDK inválido.".to_string()));
     }
 
-    let username = secrets.steam_username.trim();
-    if username.is_empty() {
-        return Err(
-            "Steam Username não configurado no Cofre Local deste perfil. Preencha na aba Steam SDK."
-                .to_string(),
-        );
+    let state = app.state::<AppState>();
+    let context = SteamcmdContext { app, sdk: sdk_info, sink, control };
+    let session = SteamSession::new(context, &state.data_dir, secrets)?;
+    if login_only {
+        return session.connect().map(|()| None);
     }
 
-    let steamcmd_exe = PathBuf::from(&sdk_info.steam_cmd_path);
-    let builder_dir = steamcmd_exe
-        .parent()
-        .ok_or_else(|| "Diretório builder inválido".to_string())?;
-
-    let mut args = vec!["+login".to_string(), username.to_string()];
-    let has_pass = !secrets.steam_password.is_empty();
-    if has_pass {
-        args.push(secrets.steam_password.clone());
+    if steam_cfg.app_id.trim().is_empty() {
+        return Err("Steam App ID não configurado.".to_string());
     }
-
-    let mut preview_args = vec!["+login".to_string(), username.to_string()];
-    if has_pass {
-        preview_args.push("********".to_string());
+    let enabled_depots: Vec<&SteamDepotConfig> =
+        steam_cfg.depots.iter().filter(|d| d.enabled).collect();
+    if enabled_depots.is_empty() {
+        return Err("Nenhum Depot habilitado para upload na Steam.".to_string());
     }
-
-    if !login_only {
-        if steam_cfg.app_id.trim().is_empty() {
-            return Err("Steam App ID não configurado.".to_string());
+    for d in &enabled_depots {
+        if d.depot_id.trim().is_empty() {
+            return Err(format!("Depot '{}' está sem Depot ID preenchido.", d.label));
         }
-        let enabled_depots: Vec<&SteamDepotConfig> =
-            steam_cfg.depots.iter().filter(|d| d.enabled).collect();
-        if enabled_depots.is_empty() {
-            return Err("Nenhum Depot habilitado para upload na Steam.".to_string());
-        }
-        for d in &enabled_depots {
-            if d.depot_id.trim().is_empty() {
-                return Err(format!("Depot '{}' está sem Depot ID preenchido.", d.label));
-            }
-            let root = resolve_depot_content_root(
-                d,
-                steam_cfg,
-                archive_dir,
-                client_platform,
-                server_platform,
-            );
-            let root_path = Path::new(&root);
-            if root.trim().is_empty() || !root_path.exists() {
-                return Err(format!(
-                    "ContentRoot do Depot '{}' ({}) não existe: '{}'",
-                    d.label, d.depot_id, root
-                ));
-            }
-            if steam_cfg.remove_steam_app_id_txt {
-                cleanup_steam_appid_txt(root_path, sink, "steam");
-            }
-        }
-
-        let scripts_dir = PathBuf::from(&sdk_info.scripts_path).join(format!("unrealsteam_{profile_id}"));
-        fs::create_dir_all(&scripts_dir)
-            .map_err(|e| format!("Erro criando pasta de scripts VDF: {e}"))?;
-
-        let build_output_dir = if !steam_cfg.build_output_path.trim().is_empty() {
-            PathBuf::from(steam_cfg.build_output_path.trim())
-        } else {
-            PathBuf::from(&sdk_info.output_path)
-        };
-        fs::create_dir_all(&build_output_dir)
-            .map_err(|e| format!("Erro criando BuildOutput da Steam: {e}"))?;
-
-        let preview = generate_vdf_preview(
+        let root = resolve_depot_content_root(
+            d,
             steam_cfg,
-            Some(sdk_info),
-            profile_id,
-            resolved_desc,
             archive_dir,
             client_platform,
             server_platform,
         );
-
-        let app_vdf_path = scripts_dir.join(&preview.app_vdf_name);
-        fs::write(&app_vdf_path, &preview.app_vdf_content)
-            .map_err(|e| format!("Erro gravando {}: {e}", app_vdf_path.display()))?;
-        for (fname, content) in &preview.depot_vdfs {
-            let dp = scripts_dir.join(fname);
-            fs::write(&dp, content)
-                .map_err(|e| format!("Erro gravando {}: {e}", dp.display()))?;
+        let root_path = Path::new(&root);
+        if root.trim().is_empty() || !root_path.exists() {
+            return Err(format!(
+                "ContentRoot do Depot '{}' ({}) não existe: '{}'",
+                d.label, d.depot_id, root
+            ));
         }
-
-        sink.emit(
-            "steam",
-            "info",
-            &format!("Scripts VDF gerados em {}", scripts_dir.display()),
-        );
-
-        let app_vdf_str = app_vdf_path.to_string_lossy().to_string();
-        args.push("+run_app_build".to_string());
-        args.push(app_vdf_str.clone());
-        preview_args.push("+run_app_build".to_string());
-        preview_args.push(format!("\"{app_vdf_str}\""));
-    }
-
-    args.push("+quit".to_string());
-    preview_args.push("+quit".to_string());
-
-    let redacted_cmd = format!("\"{}\" {}", steamcmd_exe.display(), preview_args.join(" "));
-    let mut detected_build_id: Option<String> = None;
-    let mut active_guard_prompt: Option<&'static str> = None;
-    let mut auth_error_pending = false;
-    let mut fatal_line: Option<String> = None;
-
-    struct SteamTopmostGuard<'a> {
-        app: &'a AppHandle,
-        pinned: bool,
-    }
-    impl Drop for SteamTopmostGuard<'_> {
-        fn drop(&mut self) {
-            if self.pinned {
-                crate::tray_manager::set_main_window_always_on_top(self.app, false);
-            }
+        if steam_cfg.remove_steam_app_id_txt {
+            cleanup_steam_appid_txt(root_path, sink, "steam");
         }
     }
 
-    // Bring the app to the foreground as soon as the Steam stage begins so the user
-    // immediately sees Steam login / Steam Guard verification above any other window.
-    crate::tray_manager::bring_main_window_to_front(app, false);
-    let mut topmost_guard = SteamTopmostGuard { app, pinned: false };
+    let scripts_dir = PathBuf::from(&sdk_info.scripts_path).join(format!("unrealsteam_{profile_id}"));
+    fs::create_dir_all(&scripts_dir)
+        .map_err(|e| format!("Erro criando pasta de scripts VDF: {e}"))?;
 
-    let exit_code = run_steamcmd_pty(
-        &steamcmd_exe,
-        builder_dir,
-        &args,
-        &redacted_cmd,
+    let build_output_dir = if !steam_cfg.build_output_path.trim().is_empty() {
+        PathBuf::from(steam_cfg.build_output_path.trim())
+    } else {
+        PathBuf::from(&sdk_info.output_path)
+    };
+    fs::create_dir_all(&build_output_dir)
+        .map_err(|e| format!("Erro criando BuildOutput da Steam: {e}"))?;
+
+    let preview = generate_vdf_preview(
+        steam_cfg,
+        Some(sdk_info),
+        profile_id,
+        resolved_desc,
+        archive_dir,
+        client_platform,
+        server_platform,
+    );
+
+    let app_vdf_path = scripts_dir.join(&preview.app_vdf_name);
+    fs::write(&app_vdf_path, &preview.app_vdf_content)
+        .map_err(|e| format!("Erro gravando {}: {e}", app_vdf_path.display()))?;
+    for (fname, content) in &preview.depot_vdfs {
+        let dp = scripts_dir.join(fname);
+        fs::write(&dp, content)
+            .map_err(|e| format!("Erro gravando {}: {e}", dp.display()))?;
+    }
+
+    sink.emit(
         "steam",
-        sink,
-        control,
-        |line| {
-            let lower = line.to_lowercase();
-            let level = if lower.contains("error") || lower.contains("failed") {
-                "error"
-            } else if lower.contains("warning") {
-                "warn"
-            } else if lower.contains("successfully") || lower.contains("buildid") {
-                "success"
-            } else {
-                "info"
-            };
-            sink.emit("steam", level, line);
+        "info",
+        &format!("Scripts VDF gerados em {}", scripts_dir.display()),
+    );
 
-            if fatal_line.is_none() && is_steamcmd_fatal_line(line) {
-                fatal_line = Some(line.to_string());
-            }
-
-            if let Some(id) = extract_build_id(line) {
-                detected_build_id = Some(id);
-            }
-
-            match classify_steamcmd_line(line, &mut active_guard_prompt, &mut auth_error_pending) {
-                SteamLineAction::Prompt(kind) => {
-                    crate::tray_manager::bring_main_window_to_front(app, true);
-                    topmost_guard.pinned = true;
-                    let _ = app.emit(
-                        "steam-guard-prompt",
-                        SteamGuardPromptEvent {
-                            run_id: control.run_id.clone(),
-                            prompt_type: kind.to_string(),
-                            message: line.to_string(),
-                        },
-                    );
-                }
-                SteamLineAction::Resolved => {
-                    if topmost_guard.pinned {
-                        crate::tray_manager::set_main_window_always_on_top(app, false);
-                        topmost_guard.pinned = false;
-                    }
-                    let _ = app.emit(
-                        "steam-guard-resolved",
-                        serde_json::json!({
-                            "runId": control.run_id,
-                            "message": line
-                        }),
-                    );
-                }
-                SteamLineAction::None => {}
-            }
-        },
-    )?;
-    drop(topmost_guard);
-
-    if exit_code != 0 {
-        return Err(format!(
-            "steamcmd.exe finalizou com código de saída {exit_code}. Verifique o log acima para detalhes (ex: login Steam Guard, AppID/DepotID ou permissões da conta)."
-        ));
+    let commands = [
+        "+run_app_build".to_string(),
+        app_vdf_path.to_string_lossy().to_string(),
+    ];
+    let (outcome, report) = session.run(&commands, AppBuildReport::observe)?;
+    if outcome.exit_code == 0 && report.fatal_line.is_none() {
+        return Ok(report.build_id);
     }
-
-    if let Some(line) = fatal_line {
-        return Err(format!(
-            "steamcmd.exe terminou sem código de erro, mas reportou uma falha: \"{line}\". O upload não foi considerado concluído."
-        ));
+    if let Some(reason) = steam_session::drop_reason(&outcome) {
+        return Err(reason);
     }
-
-    Ok(detected_build_id)
+    Err(match report.fatal_line {
+        Some(line) => format!("A Steam não concluiu o upload: \"{line}\"."),
+        None => format!(
+            "steamcmd.exe finalizou com código de saída {}. Verifique o log acima para detalhes (ex: AppID/DepotID ou permissões da conta).",
+            outcome.exit_code
+        ),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::storage::create_blank_profile;
-
-    #[test]
-    fn steam_guard_mobile_confirm_does_not_prompt_twice_and_resolves_on_ok() {
-        let mut active = None;
-        let mut err_pending = false;
-
-        assert_eq!(
-            classify_steamcmd_line(
-                "Please confirm the login in the Steam Mobile app on your phone.",
-                &mut active,
-                &mut err_pending
-            ),
-            SteamLineAction::Prompt("mobile_confirm")
-        );
-        assert_eq!(
-            classify_steamcmd_line("Waiting for confirmation...", &mut active, &mut err_pending),
-            SteamLineAction::None
-        );
-        assert_eq!(
-            classify_steamcmd_line(
-                "Waiting for confirmation...OK",
-                &mut active,
-                &mut err_pending
-            ),
-            SteamLineAction::Resolved
-        );
-        assert_eq!(
-            classify_steamcmd_line("Waiting for user info...OK", &mut active, &mut err_pending),
-            SteamLineAction::None
-        );
-    }
 
     #[test]
     fn set_live_is_only_written_for_beta_branches() {

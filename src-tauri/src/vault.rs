@@ -1,6 +1,6 @@
 use crate::models::{
     CloudAccountSecret, GlobalSecretsStatus, ProfileSecrets, ProfileSecretsInput,
-    ProfileSecretsStatus, WebhookSecretStatus,
+    ProfileSecretsStatus, SteamSessionRecord, WebhookSecretStatus,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -19,6 +19,8 @@ struct VaultPayload {
     profiles: HashMap<String, ProfileSecrets>,
     #[serde(default)]
     cloud_accounts: HashMap<String, CloudAccountSecret>,
+    #[serde(default)]
+    steam_sessions: HashMap<String, SteamSessionRecord>,
 }
 
 fn dpapi_encrypt(plaintext: &[u8]) -> Result<Vec<u8>, String> {
@@ -185,6 +187,21 @@ pub fn update_profile_secrets(
     }
     save_vault(data_dir, &payload)?;
     get_profile_secrets_status(data_dir, profile_id)
+}
+
+pub fn get_steam_session(data_dir: &Path, key: &str) -> Result<SteamSessionRecord, String> {
+    let payload = load_vault(data_dir)?;
+    Ok(payload.steam_sessions.get(key).cloned().unwrap_or_default())
+}
+
+pub fn set_steam_session(
+    data_dir: &Path,
+    key: &str,
+    record: SteamSessionRecord,
+) -> Result<(), String> {
+    let mut payload = load_vault(data_dir)?;
+    payload.steam_sessions.insert(key.to_string(), record);
+    save_vault(data_dir, &payload)
 }
 
 pub fn delete_profile_secrets(data_dir: &Path, profile_id: &str) -> Result<(), String> {

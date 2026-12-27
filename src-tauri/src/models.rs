@@ -1053,6 +1053,15 @@ pub struct SteamConfig {
 }
 
 impl SteamConfig {
+    pub fn sdk_path<'a>(&'a self, default_sdk_path: &'a str) -> &'a str {
+        let own_path = self.steam_sdk_path_override.trim();
+        if own_path.is_empty() {
+            default_sdk_path
+        } else {
+            own_path
+        }
+    }
+
     /// Steam only accepts a build on its public branch when it is set live on the Steamworks site.
     pub fn targets_default_branch(&self) -> bool {
         self.set_live_branch.trim().eq_ignore_ascii_case("default")
@@ -1546,6 +1555,38 @@ pub struct PipelineProgressEvent {
     pub message: String,
     pub running: bool,
     pub status: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SteamSessionState {
+    SdkMissing,
+    NoAccount,
+    Disconnected,
+    Expired,
+    Connected,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SteamSessionStatus {
+    pub state: SteamSessionState,
+    pub account_masked: String,
+    pub has_password: bool,
+    /// The desktop Steam client signs in with this account, so every upload disconnects it.
+    pub shared_with_client: bool,
+    pub verified_at: Option<String>,
+    /// Expiry as printed by steamcmd, present only when it warns about it.
+    pub expires_at: Option<String>,
+}
+
+/// Outcome of the last sign-in of an account, kept in the vault.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SteamSessionRecord {
+    pub verified_at: Option<String>,
+    pub expires_at: Option<String>,
+    pub expired: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
