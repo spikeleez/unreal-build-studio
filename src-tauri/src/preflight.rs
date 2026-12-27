@@ -1,9 +1,10 @@
+use crate::build_source::{builds_open_branch, builds_without_repository, resolve_target_ref};
 use crate::config_variants::{find_config_variant, OverlayRegistry};
 use crate::discovery::{discover_unreal_engines, inspect_steam_sdk, inspect_uproject};
 use crate::git_ops::inspect_git_repo;
 use crate::models::{
-    BuildProfile, GitDirtyPolicy, GitSyncMode, GlobalSettings, PipelineActionMode,
-    PreflightCheck, PreflightReport, PreflightStatus, ProfileSecrets, SteamSessionState,
+    BuildProfile, GlobalSettings, PipelineActionMode, PreflightCheck, PreflightReport,
+    PreflightStatus, ProfileSecrets, SteamSessionState,
 };
 use crate::output_mgr::get_volume_space;
 use crate::plan::PipelinePlan;
@@ -69,7 +70,7 @@ impl ReportBuilder {
 
 pub fn run_preflight(input: &PreflightInput) -> PreflightReport {
     let mut report = ReportBuilder::default();
-    let plan = PipelinePlan::for_mode(input.mode, input.profile);
+    let mut plan = PipelinePlan::for_mode(input.mode, input.profile);
 
     match input.mode {
         PipelineActionMode::SteamLoginTest => {
@@ -91,8 +92,11 @@ pub fn run_preflight(input: &PreflightInput) -> PreflightReport {
         None
     };
 
-    if plan.run_git {
-        if let Some(dir) = project_dir.as_deref() {
+    if let Some(dir) = project_dir.as_deref().filter(|_| plan.run_git) {
+        if *input.mode != PipelineActionMode::GitOnly && builds_without_repository(&input.profile.git_config, dir) {
+            plan.run_git = false;
+            report.ok("git.repo", "git", "Repositório Git", "Projeto fora do Git; a pasta é usada como está.");
+        } else {
             check_git(input.profile, dir, &mut report);
         }
     }
@@ -289,31 +293,21 @@ fn check_git(profile: &BuildProfile, project_dir: &Path, report: &mut ReportBuil
     };
 
     let cfg = &profile.git_config;
-    let blocks_on_dirty = cfg.sync_mode == GitSyncMode::DirectSafe && cfg.dirty_policy == GitDirtyPolicy::Abort;
-    if status.is_dirty && blocks_on_dirty {
-        report.error(
-            "git.dirty",
-            "git",
-            "Working tree",
-            format!(
-                "{} arquivo(s) modificado(s). Faça commit/stash, ative 'Auto-Stash' ou use 'Git Worktree Isolada'.",
-                status.dirty_files_count
-            ),
-        );
-    } else if status.is_dirty {
+    let in_working_copy = builds_open_branch(cfg, &status);
+    if status.is_dirty && in_working_copy {
         report.warn(
             "git.dirty",
             "git",
-            "Working tree",
-            format!("{} arquivo(s) modificado(s); serão preservados.", status.dirty_files_count),
+            "Alterações locais",
+            format!("{} arquivo(s) ainda não commitado(s) entram nesta build.", status.dirty_files_count),
         );
     } else {
-        report.ok(
-            "git.repo",
-            "git",
-            "Repositório Git",
-            status.current_branch.unwrap_or_else(|| status.default_branch.clone()),
-        );
+        let source = if in_working_copy {
+            status.current_branch.unwrap_or(status.default_branch)
+        } else {
+            format!("{} (em uma pasta separada)", resolve_target_ref(cfg, &status.default_branch))
+        };
+        report.ok("git.repo", "git", "Repositório Git", source);
     }
 
     if cfg.tag_on_success && cfg.tag_pattern.trim().is_empty() {

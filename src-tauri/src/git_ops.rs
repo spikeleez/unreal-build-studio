@@ -1,7 +1,7 @@
 use crate::models::{
-    GitBranchInfo, GitBranchPullResult, GitBranchesSnapshot, GitCommitInfo, GitDirtyPolicy,
-    GitHubPrInfo, GitHubRepoSummary, GitProfileConfig, GitRepoStatus, GitSubmoduleSyncResult,
-    GitSyncMode, GitTargetMode, GitWorktreeInfo,
+    GitBranchInfo, GitBranchPullResult, GitBranchesSnapshot, GitCommitInfo, GitHubPrInfo,
+    GitHubRepoSummary, GitProfileConfig, GitRepoStatus, GitSubmoduleSyncResult, GitTargetMode,
+    GitWorktreeInfo,
 };
 use crate::http_client::build_http_client;
 use serde::Deserialize;
@@ -18,11 +18,15 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
-const AUTO_STASH_MESSAGE: &str = "UnrealSteamStudio-AutoStash";
 /// Submodules are realigned by the post-sync step, so their pointers never count as local changes.
-const IGNORE_SUBMODULES_ARG: &str = "--ignore-submodules=all";
+pub(crate) const IGNORE_SUBMODULES_ARG: &str = "--ignore-submodules=all";
 
-fn git_cmd(repo_dir: &Path) -> Command {
+/// Git prints paths with `/` on every platform.
+fn native_path(raw: &str) -> PathBuf {
+    PathBuf::from(raw.replace('/', std::path::MAIN_SEPARATOR_STR))
+}
+
+pub(crate) fn git_cmd(repo_dir: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(repo_dir);
     #[cfg(windows)]
@@ -99,7 +103,7 @@ fn run_command_with_timeout(mut cmd: Command, timeout: Duration) -> Result<Outpu
     })
 }
 
-fn get_primary_remote(repo_dir: &Path) -> Option<String> {
+pub(crate) fn get_primary_remote(repo_dir: &Path) -> Option<String> {
     let raw = run_git_readonly_capture(repo_dir, &["remote"]).ok()?;
     let remotes: Vec<String> = raw
         .lines()
@@ -128,7 +132,7 @@ fn parse_symref_head_branch(ls_remote_stdout: &str) -> Option<String> {
     None
 }
 
-fn ref_exists(repo_dir: &Path, full_ref: &str) -> bool {
+pub(crate) fn ref_exists(repo_dir: &Path, full_ref: &str) -> bool {
     run_git_readonly_capture(repo_dir, &["show-ref", "--verify", full_ref]).is_ok()
 }
 
@@ -174,7 +178,7 @@ fn apply_github_pat_config(cmd: &mut Command, pat: Option<&str>, rewrite_ssh_to_
     }
 }
 
-fn git_cmd_with_pat(repo_dir: &Path, pat: Option<&str>, remote_url: Option<&str>) -> Command {
+pub(crate) fn git_cmd_with_pat(repo_dir: &Path, pat: Option<&str>, remote_url: Option<&str>) -> Command {
     let mut cmd = git_cmd(repo_dir);
     cmd.env("GIT_TERMINAL_PROMPT", "0");
     if let Some(url) = remote_url {
@@ -185,7 +189,7 @@ fn git_cmd_with_pat(repo_dir: &Path, pat: Option<&str>, remote_url: Option<&str>
     cmd
 }
 
-fn git_cmd_for_submodules(
+pub(crate) fn git_cmd_for_submodules(
     repo_dir: &Path,
     pat: Option<&str>,
     rewrite_ssh_to_https: bool,
@@ -197,13 +201,13 @@ fn git_cmd_for_submodules(
     cmd
 }
 
-fn git_cmd_no_submodule_recurse(repo_dir: &Path) -> Command {
+pub(crate) fn git_cmd_no_submodule_recurse(repo_dir: &Path) -> Command {
     let mut cmd = git_cmd(repo_dir);
     cmd.args(["-c", "submodule.recurse=false"]);
     cmd
 }
 
-fn run_git_cmd_capture(mut cmd: Command, args: &[&str]) -> Result<String, String> {
+pub(crate) fn run_git_cmd_capture(mut cmd: Command, args: &[&str]) -> Result<String, String> {
     let out = cmd
         .args(args)
         .output()
@@ -216,11 +220,11 @@ fn run_git_cmd_capture(mut cmd: Command, args: &[&str]) -> Result<String, String
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
-fn run_git_capture(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn run_git_capture(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
     run_git_cmd_capture(git_cmd(repo_dir), args)
 }
 
-fn run_git_readonly_capture(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn run_git_readonly_capture(repo_dir: &Path, args: &[&str]) -> Result<String, String> {
     run_git_cmd_capture(git_cmd_readonly(repo_dir), args)
 }
 
@@ -251,7 +255,7 @@ fn parse_upstream_track(track: &str) -> Option<(u32, u32)> {
     matched.then_some((ahead, behind))
 }
 
-fn normalize_branch_input(raw: &str, remote: &str) -> Result<String, String> {
+pub(crate) fn normalize_branch_input(raw: &str, remote: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.starts_with('-') || trimmed.contains("..") {
         return Err("Nome de branch inválido.".to_string());
@@ -364,7 +368,7 @@ pub fn get_git_repo_root(project_or_repo_dir: &Path) -> Option<PathBuf> {
     if root.is_empty() {
         None
     } else {
-        Some(PathBuf::from(root.replace('/', "\\")))
+        Some(native_path(&root))
     }
 }
 
@@ -893,7 +897,8 @@ pub fn query_profile_remote_head_with_override(
         .map(str::trim)
         .filter(|b| !b.is_empty());
 
-    if override_branch.is_none() && config.target_mode == GitTargetMode::Commit {
+    let follows_checkout = override_branch.is_none() && config.follow_checkout;
+    if override_branch.is_none() && !follows_checkout && config.target_mode == GitTargetMode::Commit {
         return Ok(None);
     }
     let project_dir = uproject_path
@@ -906,17 +911,17 @@ pub fn query_profile_remote_head_with_override(
         return Ok(None);
     };
 
-    let branch = if let Some(b) = override_branch {
+    let branch = if follows_checkout {
+        match run_git_readonly_capture(&repo_dir, &["symbolic-ref", "--short", "HEAD"]) {
+            Ok(open) => open.trim().to_string(),
+            Err(_) => return Ok(None),
+        }
+    } else if let Some(b) = override_branch.or(config.chosen_branch()) {
         clean_remote_branch_name(b, &remote)
     } else {
-        match config.target_mode {
-            GitTargetMode::Branch if !config.target_branch.trim().is_empty() => {
-                clean_remote_branch_name(&config.target_branch, &remote)
-            }
-            _ => match sync_remote_head_only(&repo_dir, pat)? {
-                Some(b) => b,
-                None => return Ok(None),
-            },
+        match sync_remote_head_only(&repo_dir, pat)? {
+            Some(b) => b,
+            None => return Ok(None),
         }
     };
 
@@ -1156,139 +1161,6 @@ pub async fn fetch_github_summary(
     })
 }
 
-pub struct SyncedWorkspace {
-    pub active_project_dir: PathBuf,
-    pub active_uproject_path: PathBuf,
-    pub branch_label: String,
-    pub commit_hash: String,
-    pub short_commit: String,
-    pub commit_subject: String,
-    pub previous_branch: Option<String>,
-    pub did_stash: bool,
-    pub repo_root: PathBuf,
-}
-
-pub fn resolve_target_ref(config: &GitProfileConfig, default_branch: &str) -> String {
-    match config.target_mode {
-        GitTargetMode::DefaultBranch => default_branch.trim().to_string(),
-        GitTargetMode::Branch => {
-            let b = config.target_branch.trim();
-            if b.is_empty() {
-                default_branch.trim().to_string()
-            } else {
-                b.to_string()
-            }
-        }
-        GitTargetMode::Commit => config
-            .target_commit
-            .as_deref()
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "HEAD".to_string()),
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn checkout_direct_target<F>(
-    repo_root: &Path,
-    config: &GitProfileConfig,
-    target_ref: &str,
-    remote_prefix: &str,
-    primary_remote: &str,
-    remote_url: Option<&str>,
-    pat: Option<&str>,
-    log: &mut F,
-) -> Result<(), String>
-where
-    F: FnMut(&str, &str),
-{
-    if config.target_mode == GitTargetMode::Commit {
-        log("info", &format!("Fazendo checkout do commit {target_ref}..."));
-        run_git_cmd_capture(
-            git_cmd_no_submodule_recurse(repo_root),
-            &["checkout", "--detach", target_ref],
-        )?;
-    } else {
-        let local_branch = target_ref
-            .strip_prefix(remote_prefix)
-            .or_else(|| target_ref.strip_prefix("origin/"))
-            .unwrap_or(target_ref);
-        let has_local = ref_exists(repo_root, &format!("refs/heads/{local_branch}"));
-        let has_remote = ref_exists(
-            repo_root,
-            &format!("refs/remotes/{primary_remote}/{local_branch}"),
-        );
-
-        if has_local {
-            log("info", &format!("Trocando para branch '{local_branch}'..."));
-            run_git_cmd_capture(
-                git_cmd_no_submodule_recurse(repo_root),
-                &["checkout", local_branch],
-            )?;
-            if config.auto_pull && has_remote {
-                log(
-                    "info",
-                    &format!("Sincronizando (git pull --ff-only {primary_remote} {local_branch})..."),
-                );
-                let out = git_cmd_with_pat(repo_root, pat, remote_url)
-                    .env("GIT_TERMINAL_PROMPT", "0")
-                    .args([
-                        "-c",
-                        "submodule.recurse=false",
-                        "pull",
-                        "--ff-only",
-                        primary_remote,
-                        local_branch,
-                    ])
-                    .output()
-                    .map_err(|e| format!("Falha no git pull: {e}"))?;
-                if !out.status.success() {
-                    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                    if is_diverged_pull_error(&err) {
-                        log("warn", &err);
-                        return Err(format!(
-                            "A branch local '{local_branch}' divergiu de {primary_remote}/{local_branch} e não pode ser atualizada por fast-forward. Para buildar a branch como está na sua máquina, desmarque 'Atualizar a branch com o remoto (pull)' na revisão da build ou 'Pull fast-forward antes da build' no perfil."
-                        ));
-                    }
-                    return Err(format!("Falha no pull fast-forward: {err}"));
-                }
-            } else if has_remote {
-                log(
-                    "info",
-                    &format!("Pull desativado: usando a branch local '{local_branch}' como está."),
-                );
-                log_local_drift(
-                    repo_root,
-                    local_branch,
-                    &format!("{primary_remote}/{local_branch}"),
-                    log,
-                );
-            }
-        } else if has_remote {
-            log(
-                "info",
-                &format!(
-                    "Criando branch local '{local_branch}' a partir de {primary_remote}/{local_branch}..."
-                ),
-            );
-            run_git_cmd_capture(
-                git_cmd_no_submodule_recurse(repo_root),
-                &[
-                    "checkout",
-                    "-b",
-                    local_branch,
-                    &format!("{primary_remote}/{local_branch}"),
-                ],
-            )?;
-        } else {
-            return Err(format!(
-                "Branch '{target_ref}' não encontrada localmente nem em {primary_remote}."
-            ));
-        }
-    }
-    Ok(())
-}
-
 fn is_diverged_pull_error(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
     lower.contains("not possible to fast-forward") || lower.contains("diverging branches")
@@ -1302,7 +1174,7 @@ fn parse_ahead_behind(output: &str) -> Option<(u32, u32)> {
     Some((ahead, behind))
 }
 
-fn log_local_drift<F>(repo_root: &Path, local_branch: &str, remote_ref: &str, log: &mut F)
+pub(crate) fn log_local_drift<F>(repo_root: &Path, local_branch: &str, remote_ref: &str, log: &mut F)
 where
     F: FnMut(&str, &str),
 {
@@ -1324,328 +1196,10 @@ where
     }
 }
 
-fn find_auto_stash_ref(repo_root: &Path) -> Option<String> {
-    let listing = run_git_readonly_capture(repo_root, &["stash", "list", "--format=%gd %s"]).ok()?;
-    listing
-        .lines()
-        .find(|line| line.contains(AUTO_STASH_MESSAGE))
-        .and_then(|line| line.split_whitespace().next())
-        .map(|r| r.to_string())
-}
-
-fn pop_auto_stash<F>(repo_root: &Path, log: &mut F)
-where
-    F: FnMut(&str, &str),
-{
-    match find_auto_stash_ref(repo_root) {
-        Some(stash_ref) => {
-            log("info", "Restaurando alterações locais do auto-stash (git stash pop)...");
-            if let Err(e) = run_git_capture(repo_root, &["stash", "pop", &stash_ref]) {
-                log(
-                    "warn",
-                    &format!("Conflito ao restaurar o auto-stash ({stash_ref}). Suas alterações continuam salvas no stash: {e}"),
-                );
-            }
-        }
-        None => log(
-            "warn",
-            "Auto-stash do Unreal Build Studio não encontrado na lista de stashes; nada para restaurar.",
-        ),
-    }
-}
-
-fn rollback_direct_checkout<F>(
-    repo_root: &Path,
-    previous_branch: Option<&str>,
-    pat: Option<&str>,
-    log: &mut F,
-) where
-    F: FnMut(&str, &str),
-{
-    if let Some(prev) = previous_branch {
-        if let Err(e) =
-            run_git_cmd_capture(git_cmd_no_submodule_recurse(repo_root), &["checkout", prev])
-        {
-            log("warn", &format!("Não foi possível voltar para a branch '{prev}': {e}"));
-        } else if let Err(e) = sync_and_update_submodules(repo_root, pat, log) {
-            log("warn", &format!("Aviso realinhando submódulos ao voltar para '{prev}': {e}"));
-        }
-    }
-    pop_auto_stash(repo_root, log);
-}
-
-pub fn sync_repository_for_build<F>(
-    uproject_path: &Path,
-    config: &GitProfileConfig,
-    default_worktree_root: &str,
-    profile_id: &str,
-    pat: Option<&str>,
-    mut log: F,
-) -> Result<SyncedWorkspace, String>
-where
-    F: FnMut(&str, &str),
-{
-    let res = sync_repository_for_build_inner(
-        uproject_path,
-        config,
-        default_worktree_root,
-        profile_id,
-        pat,
-        &mut log,
-    );
-    if let Err(ref err) = res {
-        if err.contains("index.lock") && err.contains("File exists") {
-            log(
-                "warn",
-                "Dica: o arquivo '.git/index.lock' já existe (outro cliente Git ativo ou trava órfã). Feche clientes Git/IDEs e, se nenhum processo git estiver rodando, remova '.git/index.lock' antes de tentar novamente.",
-            );
-        }
-    }
-    res
-}
-
-fn sync_repository_for_build_inner<F>(
-    uproject_path: &Path,
-    config: &GitProfileConfig,
-    default_worktree_root: &str,
-    profile_id: &str,
-    pat: Option<&str>,
-    mut log: F,
-) -> Result<SyncedWorkspace, String>
-where
-    F: FnMut(&str, &str),
-{
-    let project_dir = uproject_path
-        .parent()
-        .ok_or_else(|| "Pasta do projeto inválida".to_string())?;
-    let repo_root = get_git_repo_root(project_dir)
-        .ok_or_else(|| "Este projeto não está dentro de um repositório Git.".to_string())?;
-
-    let rel_uproject = uproject_path
-        .strip_prefix(&repo_root)
-        .unwrap_or(uproject_path.file_name().map(Path::new).unwrap_or(uproject_path));
-
-    let status_before = inspect_git_repo(&repo_root)?;
-    let primary_remote = get_primary_remote(&repo_root).unwrap_or_else(|| "origin".to_string());
-    let remote_prefix = format!("{primary_remote}/");
-
-    log("info", &format!("Repositório Git: {}", repo_root.display()));
-    log("info", "Executando git fetch --all --prune --tags...");
-    let fetch_out = fetch_remote(&repo_root, pat)?;
-    if !fetch_out.is_empty() {
-        for line in fetch_out.lines() {
-            log("info", line);
-        }
-    }
-
-    // Re-inspect AFTER fetch + remote HEAD sync so we always resolve against the live default branch!
-    let status_after = inspect_git_repo(&repo_root)?;
-    let target_ref = resolve_target_ref(config, &status_after.default_branch);
-    if target_ref.is_empty() {
-        return Err(
-            "Nenhuma branch padrão ou branch de destino foi encontrada no repositório Git."
-                .to_string(),
-        );
-    }
-
-    let default_label = if status_after.default_branch.is_empty() {
-        "não detectada"
-    } else {
-        &status_after.default_branch
-    };
-    log(
-        "info",
-        &format!("Ref alvo selecionada: '{target_ref}' (branch padrão detectada: '{default_label}')"),
-    );
-
-    match config.sync_mode {
-        GitSyncMode::DirectSafe => {
-            let mut did_stash = false;
-            let previous_branch = status_before.current_branch.clone();
-
-            if status_before.is_dirty {
-                match config.dirty_policy {
-                    GitDirtyPolicy::Abort => {
-                        return Err(format!(
-                            "Working tree possui {} arquivo(s) modificado(s). Faça commit/stash, ative 'Auto-Stash' ou use o modo 'Git Worktree Isolada'.",
-                            status_before.dirty_files_count
-                        ));
-                    }
-                    GitDirtyPolicy::AutoStash => {
-                        log("warn", "Alterações locais detectadas. Criando auto-stash temporário...");
-                        run_git_capture(
-                            &repo_root,
-                            &["stash", "push", "-u", "-m", AUTO_STASH_MESSAGE],
-                        )?;
-                        did_stash = true;
-                    }
-                }
-            }
-
-            if let Err(err) = checkout_direct_target(
-                &repo_root,
-                config,
-                &target_ref,
-                &remote_prefix,
-                &primary_remote,
-                status_after.remote_url.as_deref(),
-                pat,
-                &mut log,
-            ) {
-                if did_stash {
-                    rollback_direct_checkout(&repo_root, previous_branch.as_deref(), pat, &mut log);
-                }
-                return Err(err);
-            }
-
-            let commit_hash = run_git_readonly_capture(&repo_root, &["rev-parse", "HEAD"])?
-                .trim()
-                .to_string();
-            let short_commit: String = commit_hash.chars().take(8).collect();
-            let commit_subject =
-                run_git_readonly_capture(&repo_root, &["log", "-1", "--pretty=format:%s"])
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string();
-
-            log(
-                "success",
-                &format!("Checkout pronto: {target_ref} @ {short_commit} ({commit_subject})"),
-            );
-
-            Ok(SyncedWorkspace {
-                active_project_dir: project_dir.to_path_buf(),
-                active_uproject_path: uproject_path.to_path_buf(),
-                branch_label: target_ref,
-                commit_hash,
-                short_commit,
-                commit_subject,
-                previous_branch,
-                did_stash,
-                repo_root,
-            })
-        }
-        GitSyncMode::IsolatedWorktree => {
-            let wt_dir = if !config.worktree_path.trim().is_empty() {
-                PathBuf::from(config.worktree_path.trim())
-            } else {
-                PathBuf::from(default_worktree_root).join(profile_id)
-            };
-
-            let resolved_ref = if config.target_mode == GitTargetMode::Commit {
-                target_ref.clone()
-            } else {
-                let b = target_ref
-                    .strip_prefix(&remote_prefix)
-                    .or_else(|| target_ref.strip_prefix("origin/"))
-                    .unwrap_or(target_ref.as_str());
-                let remote_ref = format!("{primary_remote}/{b}");
-                let has_local = ref_exists(&repo_root, &format!("refs/heads/{b}"));
-                let has_remote =
-                    run_git_readonly_capture(&repo_root, &["rev-parse", "--verify", &remote_ref])
-                        .is_ok();
-                if !config.auto_pull && has_local {
-                    log(
-                        "info",
-                        &format!("Pull desativado: usando a branch local '{b}' como está."),
-                    );
-                    if has_remote {
-                        log_local_drift(&repo_root, b, &remote_ref, &mut log);
-                    }
-                    b.to_string()
-                } else if has_remote {
-                    remote_ref
-                } else {
-                    b.to_string()
-                }
-            };
-
-            let target_sha = run_git_readonly_capture(&repo_root, &["rev-parse", &resolved_ref])
-                .map_err(|e| format!("Não foi possível resolver '{resolved_ref}': {e}"))?
-                .trim()
-                .to_string();
-
-            if wt_dir.join(".git").exists() {
-                log(
-                    "info",
-                    &format!(
-                        "Atualizando Git Worktree isolada em {} para {resolved_ref}...",
-                        wt_dir.display()
-                    ),
-                );
-                run_git_capture(&wt_dir, &["reset", "--hard"])?;
-                run_git_capture(&wt_dir, &["clean", "-ffd"])?;
-                run_git_cmd_capture(
-                    git_cmd_no_submodule_recurse(&wt_dir),
-                    &["checkout", "--detach", &target_sha],
-                )?;
-            } else {
-                if let Some(parent) = wt_dir.parent() {
-                    fs::create_dir_all(parent)
-                        .map_err(|e| format!("Erro criando diretório pai da worktree: {e}"))?;
-                }
-                log(
-                    "info",
-                    &format!(
-                        "Criando Git Worktree isolada em {} ({resolved_ref})...",
-                        wt_dir.display()
-                    ),
-                );
-                run_git_capture(
-                    &repo_root,
-                    &[
-                        "worktree",
-                        "add",
-                        "--detach",
-                        &wt_dir.to_string_lossy(),
-                        &target_sha,
-                    ],
-                )?;
-            }
-
-            let wt_uproject = wt_dir.join(rel_uproject);
-            if !wt_uproject.exists() {
-                return Err(format!(
-                    "Arquivo .uproject não encontrado na worktree: {}",
-                    wt_uproject.display()
-                ));
-            }
-            let wt_proj_dir = wt_uproject
-                .parent()
-                .unwrap_or(&wt_dir)
-                .to_path_buf();
-
-            let short_commit: String = target_sha.chars().take(8).collect();
-            let commit_subject =
-                run_git_readonly_capture(&wt_dir, &["log", "-1", "--pretty=format:%s"])
-                    .unwrap_or_default()
-                    .trim()
-                    .to_string();
-
-            log(
-                "success",
-                &format!("Worktree isolada pronta em {} ({short_commit})", wt_dir.display()),
-            );
-
-            Ok(SyncedWorkspace {
-                active_project_dir: wt_proj_dir,
-                active_uproject_path: wt_uproject,
-                branch_label: target_ref,
-                commit_hash: target_sha,
-                short_commit,
-                commit_subject,
-                previous_branch: None,
-                did_stash: false,
-                repo_root,
-            })
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct SubmoduleEntry {
-    name: String,
-    path: String,
+pub(crate) struct SubmoduleEntry {
+    pub(crate) name: String,
+    pub(crate) path: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1798,13 +1352,13 @@ fn resolve_safe_relative_subpath(base: &Path, rel: &str) -> Option<PathBuf> {
     has_normal.then_some(out)
 }
 
-fn resolve_git_dir(repo_dir: &Path) -> Option<PathBuf> {
+pub(crate) fn resolve_git_dir(repo_dir: &Path) -> Option<PathBuf> {
     let raw = run_git_readonly_capture(repo_dir, &["rev-parse", "--git-dir"]).ok()?;
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
     }
-    Some(repo_dir.join(trimmed.replace('/', "\\")))
+    Some(repo_dir.join(native_path(trimmed)))
 }
 
 fn run_git_cmd_capture_timeout(
@@ -1822,7 +1376,7 @@ fn run_git_cmd_capture_timeout(
     Ok(String::from_utf8_lossy(&out.stdout).to_string())
 }
 
-fn list_configured_submodules(repo_dir: &Path) -> Vec<SubmoduleEntry> {
+pub(crate) fn list_configured_submodules(repo_dir: &Path) -> Vec<SubmoduleEntry> {
     let gitmodules = repo_dir.join(".gitmodules");
     if !gitmodules.is_file() {
         return Vec::new();
@@ -2271,63 +1825,6 @@ where
     }
 }
 
-pub fn run_post_sync_steps<F>(
-    checkout_dir: &Path,
-    config: &GitProfileConfig,
-    pat: Option<&str>,
-    mut log: F,
-) -> Result<(), String>
-where
-    F: FnMut(&str, &str),
-{
-    let repo_dir = get_git_repo_root(checkout_dir).unwrap_or_else(|| checkout_dir.to_path_buf());
-    let has_submodules = repo_dir.join(".gitmodules").is_file();
-    if !has_submodules && !config.lfs_pull {
-        return Ok(());
-    }
-    let remote = get_primary_remote(&repo_dir).unwrap_or_else(|| "origin".to_string());
-    let remote_url = run_git_readonly_capture(&repo_dir, &["remote", "get-url", &remote]).ok();
-
-    if has_submodules {
-        log("info", "Atualizando submódulos (git submodule update --init --recursive)...");
-        match sync_and_update_submodules(&repo_dir, pat, &mut log) {
-            Ok(outcome) if !outcome.repaired_paths.is_empty() => log(
-                "success",
-                &format!(
-                    "Submódulos atualizados ({} total · {} problema(s) resolvido(s): {}).",
-                    outcome.total_submodules,
-                    outcome.repaired_paths.len(),
-                    outcome.repaired_paths.join(", ")
-                ),
-            ),
-            Ok(outcome) if outcome.used_https_fallback => log(
-                "success",
-                &format!(
-                    "Submódulos atualizados via HTTPS/PAT ({} total).",
-                    outcome.total_submodules
-                ),
-            ),
-            Ok(outcome) => log(
-                "success",
-                &format!("Submódulos atualizados ({} total).", outcome.total_submodules),
-            ),
-            Err(e) => log(
-                "warn",
-                &format!("Falha atualizando submódulos, a build segue com o conteúdo atual deles: {e}"),
-            ),
-        }
-    }
-    if config.lfs_pull {
-        log("info", "Baixando arquivos Git LFS (git lfs pull)...");
-        run_git_cmd_capture(
-            git_cmd_with_pat(&repo_dir, pat, remote_url.as_deref()),
-            &["lfs", "pull"],
-        )
-        .map_err(|e| format!("Falha no git lfs pull (o Git LFS está instalado?): {e}"))?;
-    }
-    Ok(())
-}
-
 pub fn sanitize_tag_name(raw: &str) -> String {
     let mut tag: String = raw
         .trim()
@@ -2377,36 +1874,6 @@ where
         log("success", &format!("Tag '{tag}' enviada para {remote}."));
     }
     Ok(())
-}
-
-impl SyncedWorkspace {
-    pub fn requires_restore(&self, restore_branch_after_build: bool) -> bool {
-        self.did_stash || (restore_branch_after_build && self.previous_branch.is_some())
-    }
-}
-
-pub fn restore_after_build<F>(ws: &SyncedWorkspace, pat: Option<&str>, mut log: F)
-where
-    F: FnMut(&str, &str),
-{
-    if let Some(prev) = &ws.previous_branch {
-        log("info", &format!("Restaurando branch anterior '{prev}'..."));
-        if let Err(e) =
-            run_git_cmd_capture(git_cmd_no_submodule_recurse(&ws.repo_root), &["checkout", prev])
-        {
-            log("warn", &format!("Não foi possível restaurar branch '{prev}': {e}"));
-        } else if ws.repo_root.join(".gitmodules").is_file() {
-            if let Err(e) = sync_and_update_submodules(&ws.repo_root, pat, &mut log) {
-                log(
-                    "warn",
-                    &format!("Aviso realinhando submódulos da branch '{prev}': {e}"),
-                );
-            }
-        }
-    }
-    if ws.did_stash {
-        pop_auto_stash(&ws.repo_root, &mut log);
-    }
 }
 
 pub fn checkout_branch(
@@ -2480,12 +1947,36 @@ fn is_worktree_branch_in_use_error(stderr: &str) -> bool {
     lower.contains("refusing to fetch into branch") || lower.contains("checked out at")
 }
 
-fn is_commit_ancestor(repo_root: &Path, ancestor: &str, descendant: &str) -> bool {
+pub(crate) fn is_commit_ancestor(repo_root: &Path, ancestor: &str, descendant: &str) -> bool {
     git_cmd_readonly(repo_root)
         .args(["merge-base", "--is-ancestor", ancestor, descendant])
         .output()
         .map(|o| o.status.success())
         .unwrap_or(false)
+}
+
+/// Fetches one branch into its remote-tracking ref, leaving every local branch alone.
+pub(crate) fn branch_fetch_command(
+    repo_root: &Path,
+    remote: &str,
+    branch: &str,
+    pat: Option<&str>,
+) -> Command {
+    let remote_url = run_git_readonly_capture(repo_root, &["remote", "get-url", remote]).ok();
+    let mut cmd = git_cmd_with_pat(repo_root, pat, remote_url.as_deref());
+    cmd.env("LC_ALL", "C").args([
+        "fetch",
+        "--no-tags",
+        "--no-recurse-submodules",
+        remote,
+        &format!("+refs/heads/{branch}:refs/remotes/{remote}/{branch}"),
+    ]);
+    cmd
+}
+
+pub(crate) fn is_missing_remote_branch_error(stderr: &str) -> bool {
+    let lower = stderr.to_ascii_lowercase();
+    lower.contains("couldn't find remote ref") || lower.contains("could not find remote ref")
 }
 
 /// Fetches and fast-forwards only the target branch from the primary remote without touching
@@ -2502,24 +1993,12 @@ pub fn pull_branch(
         .ok_or_else(|| "Nenhum remoto Git configurado neste repositório.".to_string())?;
     let local_branch = normalize_branch_input(branch, &remote)?;
 
-    let remote_url = run_git_readonly_capture(&repo_root, &["remote", "get-url", &remote]).ok();
     let remote_ref = format!("refs/remotes/{remote}/{local_branch}");
-    let fetch_spec = format!("+refs/heads/{local_branch}:{remote_ref}");
-
-    let mut fetch_cmd = git_cmd_with_pat(&repo_root, pat, remote_url.as_deref());
-    fetch_cmd.env("LC_ALL", "C");
-    fetch_cmd.args([
-        "fetch",
-        "--no-tags",
-        "--no-recurse-submodules",
-        &remote,
-        &fetch_spec,
-    ]);
+    let fetch_cmd = branch_fetch_command(&repo_root, &remote, &local_branch, pat);
     let fetch_out = run_command_with_timeout(fetch_cmd, Duration::from_secs(60))?;
     if !fetch_out.status.success() {
         let err = String::from_utf8_lossy(&fetch_out.stderr).trim().to_string();
-        let lower = err.to_ascii_lowercase();
-        if lower.contains("couldn't find remote ref") || lower.contains("could not find remote ref") {
+        if is_missing_remote_branch_error(&err) {
             return Err(format!(
                 "A branch '{local_branch}' não existe no remoto '{remote}'."
             ));
@@ -2738,6 +2217,7 @@ pub fn launch_git_bash(target_path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_repos::{git_ok, setup_remote_and_clones, setup_superproject_with_submodule};
 
     #[test]
     fn checkout_branch_rejects_empty_or_flag_names() {
@@ -2829,99 +2309,6 @@ mod tests {
         assert!(normalize_branch_input("Test..develop", "origin").is_err());
     }
 
-    struct TempGitSandbox {
-        root: PathBuf,
-    }
-
-    impl TempGitSandbox {
-        fn new(name: &str) -> Self {
-            let unique = format!(
-                "ubs_git_test_{name}_{}_{}",
-                std::process::id(),
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_nanos()
-            );
-            let root = std::env::temp_dir().join(unique);
-            fs::create_dir_all(&root).unwrap();
-            Self { root }
-        }
-    }
-
-    impl Drop for TempGitSandbox {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.root);
-        }
-    }
-
-    fn git_ok(dir: &Path, args: &[&str]) -> String {
-        let out = git_cmd(dir)
-            .env("GIT_AUTHOR_NAME", "Tester")
-            .env("GIT_AUTHOR_EMAIL", "tester@example.com")
-            .env("GIT_COMMITTER_NAME", "Tester")
-            .env("GIT_COMMITTER_EMAIL", "tester@example.com")
-            .args(args)
-            .output()
-            .unwrap();
-        assert!(
-            out.status.success(),
-            "git {:?} failed: {}",
-            args,
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).trim().to_string()
-    }
-
-    fn setup_remote_and_clones(name: &str) -> (TempGitSandbox, PathBuf, PathBuf) {
-        let sb = TempGitSandbox::new(name);
-        let remote = sb.root.join("remote.git");
-        let work_a = sb.root.join("work_a");
-        let work_b = sb.root.join("work_b");
-        fs::create_dir_all(&remote).unwrap();
-
-        git_ok(&remote, &["init", "--bare", "-b", "develop"]);
-        git_ok(
-            &sb.root,
-            &["clone", &remote.to_string_lossy(), &work_a.to_string_lossy()],
-        );
-        fs::write(work_a.join("file.txt"), "base\n").unwrap();
-        git_ok(&work_a, &["add", "."]);
-        git_ok(&work_a, &["commit", "-m", "initial on develop"]);
-        git_ok(&work_a, &["push", "-u", "origin", "develop"]);
-
-        git_ok(&work_a, &["checkout", "-b", "Test"]);
-        fs::write(work_a.join("test.txt"), "v1\n").unwrap();
-        git_ok(&work_a, &["add", "."]);
-        git_ok(&work_a, &["commit", "-m", "test v1"]);
-        git_ok(&work_a, &["push", "-u", "origin", "Test"]);
-
-        git_ok(
-            &sb.root,
-            &["clone", &remote.to_string_lossy(), &work_b.to_string_lossy()],
-        );
-        git_ok(&work_b, &["checkout", "-t", "origin/Test"]);
-        git_ok(&work_b, &["checkout", "develop"]);
-
-        // Advance BOTH develop and Test on remote via work_a
-        git_ok(&work_a, &["checkout", "develop"]);
-        fs::write(work_a.join("dev.txt"), "dev2\n").unwrap();
-        git_ok(&work_a, &["add", "."]);
-        git_ok(&work_a, &["commit", "-m", "develop commit 2"]);
-        git_ok(&work_a, &["push", "origin", "develop"]);
-
-        git_ok(&work_a, &["checkout", "Test"]);
-        fs::write(work_a.join("test.txt"), "v2\n").unwrap();
-        git_ok(&work_a, &["add", "."]);
-        git_ok(&work_a, &["commit", "-m", "test v2"]);
-        fs::write(work_a.join("test.txt"), "v3\n").unwrap();
-        git_ok(&work_a, &["add", "."]);
-        git_ok(&work_a, &["commit", "-m", "test v3"]);
-        git_ok(&work_a, &["push", "origin", "Test"]);
-
-        (sb, work_a, work_b)
-    }
-
     #[test]
     fn pull_branch_updates_only_target_branch_without_touching_develop() {
         let (_sb, work_a, work_b) = setup_remote_and_clones("isolated_pull");
@@ -2998,91 +2385,6 @@ mod tests {
 
         let err = pull_branch(&work_b, "Test", false, None).unwrap_err();
         assert!(err.contains("divergiu"), "unexpected error: {err}");
-    }
-
-    fn setup_superproject_with_submodule(name: &str) -> (TempGitSandbox, PathBuf, PathBuf, PathBuf, String, String) {
-        let sb = TempGitSandbox::new(name);
-        let sub_remote = sb.root.join("sub_remote.git");
-        let sub_work = sb.root.join("sub_work");
-        let super_remote = sb.root.join("super_remote.git");
-        let super_a = sb.root.join("super_a");
-        let super_b = sb.root.join("super_b");
-        fs::create_dir_all(&sub_remote).unwrap();
-        fs::create_dir_all(&super_remote).unwrap();
-
-        git_ok(&sub_remote, &["init", "--bare", "-b", "main"]);
-        git_ok(
-            &sb.root,
-            &["clone", &sub_remote.to_string_lossy(), &sub_work.to_string_lossy()],
-        );
-        fs::write(sub_work.join("plugin.txt"), "v1\n").unwrap();
-        git_ok(&sub_work, &["add", "."]);
-        git_ok(&sub_work, &["commit", "-m", "plugin v1"]);
-        git_ok(&sub_work, &["push", "-u", "origin", "main"]);
-        let sub_sha_v1 = git_ok(&sub_work, &["rev-parse", "HEAD"]);
-
-        fs::write(sub_work.join("plugin.txt"), "v2\n").unwrap();
-        fs::write(sub_work.join("extra.txt"), "from v2\n").unwrap();
-        git_ok(&sub_work, &["add", "."]);
-        git_ok(&sub_work, &["commit", "-m", "plugin v2"]);
-        git_ok(&sub_work, &["push", "origin", "main"]);
-        let sub_sha_v2 = git_ok(&sub_work, &["rev-parse", "HEAD"]);
-
-        git_ok(&super_remote, &["init", "--bare", "-b", "develop"]);
-        git_ok(
-            &sb.root,
-            &["clone", &super_remote.to_string_lossy(), &super_a.to_string_lossy()],
-        );
-        git_ok(
-            &super_a,
-            &[
-                "-c",
-                "protocol.file.allow=always",
-                "submodule",
-                "add",
-                &sub_remote.to_string_lossy(),
-                "Plugins/MyPlugin",
-            ],
-        );
-        git_ok(&super_a.join("Plugins/MyPlugin"), &["checkout", &sub_sha_v1]);
-        git_ok(&super_a, &["add", "."]);
-        git_ok(&super_a, &["commit", "-m", "add submodule at v1"]);
-        git_ok(&super_a, &["push", "-u", "origin", "develop"]);
-
-        git_ok(&super_a, &["checkout", "-b", "feature"]);
-        git_ok(&super_a.join("Plugins/MyPlugin"), &["checkout", &sub_sha_v2]);
-        git_ok(&super_a, &["add", "Plugins/MyPlugin"]);
-        git_ok(&super_a, &["commit", "-m", "bump submodule to v2 on feature"]);
-        git_ok(&super_a, &["push", "-u", "origin", "feature"]);
-
-        git_ok(&super_a, &["checkout", "develop"]);
-
-        git_ok(
-            &sb.root,
-            &[
-                "-c",
-                "protocol.file.allow=always",
-                "clone",
-                "--recurse-submodules",
-                &super_remote.to_string_lossy(),
-                &super_b.to_string_lossy(),
-            ],
-        );
-        git_ok(&super_b, &["checkout", "-t", "origin/feature"]);
-        git_ok(&super_b, &["checkout", "develop"]);
-        git_ok(
-            &super_b,
-            &[
-                "-c",
-                "protocol.file.allow=always",
-                "submodule",
-                "update",
-                "--init",
-                "--recursive",
-            ],
-        );
-
-        (sb, super_a, super_b, sub_remote, sub_sha_v1, sub_sha_v2)
     }
 
     #[test]

@@ -148,7 +148,7 @@ impl BuildNotification {
             build_number: profile.version_config.build_number,
             platform: profile.unreal_config.platform.clone(),
             configuration: profile.unreal_config.configuration.as_str().to_string(),
-            git_branch: non_empty(&profile.git_config.target_branch),
+            git_branch: profile.git_config.chosen_branch().map(str::to_string),
             git_commit: profile
                 .git_config
                 .target_commit
@@ -246,8 +246,7 @@ impl BuildNotification {
         let version_parts = crate::versioning::VersionParts::from_config(&profile.version_config);
         let version = version_parts.full();
         let project_name = project_name_of(profile);
-        let branch_str = non_empty(&profile.git_config.target_branch)
-            .unwrap_or_else(|| "main".to_string());
+        let branch_str = profile.git_config.chosen_branch().unwrap_or("main").to_string();
         let commit_str = profile
             .git_config
             .target_commit

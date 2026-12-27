@@ -399,13 +399,11 @@ pub async fn inspect_schedule_branches(
             let Ok(profile) = storage::get_profile(&data_dir, profile_id) else {
                 continue;
             };
-            let target_desc = match profile.git_config.target_mode {
-                GitTargetMode::DefaultBranch => "branch padrão".to_string(),
-                GitTargetMode::Branch if !profile.git_config.target_branch.trim().is_empty() => {
-                    profile.git_config.target_branch.trim().to_string()
-                }
-                GitTargetMode::Branch => "branch padrão".to_string(),
-                GitTargetMode::Commit => profile
+            let target_desc = match (profile.git_config.chosen_branch(), &profile.git_config.target_mode) {
+                (Some(branch), _) => branch.to_string(),
+                _ if profile.git_config.follow_checkout => "branch aberta na pasta".to_string(),
+                (None, GitTargetMode::DefaultBranch | GitTargetMode::Branch) => "branch padrão".to_string(),
+                (None, GitTargetMode::Commit) => profile
                     .git_config
                     .target_commit
                     .as_deref()
