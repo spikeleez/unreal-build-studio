@@ -23,7 +23,6 @@ export interface TraySnapshotInput {
   engines: EngineInstallation[];
   engineAssociation: string;
   history: BuildHistoryEntry[];
-  existingUploadDir: string | null;
   previewOutDir: string;
   isRunning: boolean;
   progress: PipelineProgressEvent | null;
@@ -43,7 +42,6 @@ export function buildTraySnapshot({
   engines,
   engineAssociation,
   history,
-  existingUploadDir,
   previewOutDir,
   isRunning,
   progress,
@@ -92,9 +90,7 @@ export function buildTraySnapshot({
   const canUploadSteam = Boolean(
     activeProfile &&
       activeProfile.steamConfig.appId.trim() &&
-      (existingUploadDir ||
-        latestSuccessForProfile?.outputPath ||
-        previewOutDir)
+      (latestSuccessForProfile?.outputPath || previewOutDir)
   );
 
   return {

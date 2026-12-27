@@ -1,7 +1,9 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
+import { useEscapeLayer } from "../hooks/useEscapeLayer";
 import { useLatestRef } from "../hooks/useLatestRef";
+import { useProjectAccentProps } from "./ProjectAccent";
 import { useMotionTokens } from "./motion/MotionPreference";
 
 export type ForgePopoverAlign = "start" | "end";
@@ -83,6 +85,7 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
   ariaMultiselectable,
 }) => {
   const motionTokens = useMotionTokens();
+  const accent = useProjectAccentProps();
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useLatestRef(onClose);
   const [placement, setPlacement] = useState<PopoverPlacement | null>(null);
@@ -132,19 +135,14 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
       if (anchorRef.current?.contains(target)) return;
       onCloseRef.current();
     };
-    // Capture phase so Escape closes only the popover and not the dialog hosting it.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      onCloseRef.current();
-    };
     document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown, true);
-    };
+    return () => document.removeEventListener("mousedown", onPointerDown);
   }, [anchorRef, onCloseRef, open]);
+
+  useEscapeLayer(open, () => {
+    onClose();
+    anchorRef.current?.focus({ preventScroll: true });
+  });
 
   if (typeof document === "undefined") return null;
 
@@ -157,8 +155,9 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
           role={role}
           aria-multiselectable={ariaMultiselectable}
           {...motionTokens.popover}
-          className={`fixed z-[60] overflow-y-auto overscroll-contain rounded-[13px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] ${className}`}
+          className={`fixed z-[60] overflow-y-auto overscroll-contain rounded-[13px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] ${accent.className} ${className}`}
           style={{
+            ...accent.style,
             top: placement?.top ?? -9999,
             left: placement?.left ?? -9999,
             width: placement?.width,

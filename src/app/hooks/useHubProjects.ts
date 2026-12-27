@@ -1,0 +1,104 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "../../api/tauri";
+import { toHubProject, type HubProject } from "../../components/hub/hubProject";
+import type {
+  BuildHistoryEntry,
+  BuildProfile,
+  EngineInstallation,
+  HubProjectQuickInfo,
+} from "../../types/models";
+import { normalizePathKey } from "../../utils/paths";
+import {
+  getCachedHubQuick,
+  setCachedHubQuick,
+  warmBranchesInBackground,
+} from "../services/fastCache";
+
+export interface HubProjectsDeps {
+  profiles: BuildProfile[];
+  engines: EngineInstallation[];
+  history: BuildHistoryEntry[];
+  /** Project whose build is running, or null. */
+  runningProfileId: string | null;
+}
+
+export interface HubProjectsState {
+  hubProjects: HubProject[];
+  /** Reads one project from disk again, after its branch or files changed. */
+  refreshHubProject: (profileId: string) => Promise<void>;
+  refreshHubProjects: () => Promise<void>;
+}
+
+type QuickInfoMap = Record<string, HubProjectQuickInfo>;
+
+async function inspectQuick(uprojectPath: string): Promise<QuickInfoMap> {
+  try {
+    const info = await api.inspectHubProjectQuick(uprojectPath);
+    setCachedHubQuick(uprojectPath, info);
+    warmBranchesInBackground(info.gitRepoRoot || info.projectDir);
+    return { [normalizePathKey(uprojectPath)]: info };
+  } catch {
+    return {};
+  }
+}
+
+function compareByCreation(a: BuildProfile, b: BuildProfile): number {
+  return a.createdAt.localeCompare(b.createdAt) || a.name.localeCompare(b.name);
+}
+
+export function useHubProjects({
+  profiles,
+  engines,
+  history,
+  runningProfileId,
+}: HubProjectsDeps): HubProjectsState {
+  const [quickMap, setQuickMap] = useState<QuickInfoMap>({});
+
+  const configured = useMemo(
+    () => profiles.filter((p) => p.uprojectPath.trim().length > 0).sort(compareByCreation),
+    [profiles]
+  );
+  const pathSignature = useMemo(
+    () => Array.from(new Set(configured.map((p) => p.uprojectPath.trim()))).sort().join("|"),
+    [configured]
+  );
+
+  const inspectPaths = useCallback(async (paths: string[]) => {
+    const results = await Promise.all(paths.map(inspectQuick));
+    setQuickMap((prev) => Object.assign({ ...prev }, ...results));
+  }, []);
+
+  const refreshHubProjects = useCallback(
+    () => inspectPaths(pathSignature ? pathSignature.split("|") : []),
+    [inspectPaths, pathSignature]
+  );
+
+  const refreshHubProject = useCallback(
+    async (profileId: string) => {
+      const target = configured.find((p) => p.id === profileId);
+      if (target) await inspectPaths([target.uprojectPath.trim()]);
+    },
+    [configured, inspectPaths]
+  );
+
+  useEffect(() => {
+    void refreshHubProjects();
+  }, [refreshHubProjects]);
+
+  const hubProjects = useMemo(
+    () =>
+      configured.map((profile) =>
+        toHubProject(
+          profile,
+          quickMap[normalizePathKey(profile.uprojectPath)] ??
+            getCachedHubQuick(profile.uprojectPath),
+          engines,
+          history,
+          runningProfileId === profile.id
+        )
+      ),
+    [configured, quickMap, engines, history, runningProfileId]
+  );
+
+  return { hubProjects, refreshHubProject, refreshHubProjects };
+}
