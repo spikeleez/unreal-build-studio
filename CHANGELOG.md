@@ -6,7 +6,7 @@ Seções marcadas como **Hotfix** são correções pequenas publicadas sem uma r
 
 ---
 
-## [Hotfix pendente]
+## [v3.1.0] — Hub mais fácil de organizar
 
 ### Novidades
 
