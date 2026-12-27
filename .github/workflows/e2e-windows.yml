@@ -1,0 +1,98 @@
+name: Windows E2E
+
+on:
+  push:
+    branches:
+      - test/windows-e2e
+
+concurrency:
+  group: e2e-windows
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  target:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.read.outputs.ref }}
+      specs: ${{ steps.read.outputs.specs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: |
+          echo "ref=$(sed -n 1p e2e/target.txt)" >> "$GITHUB_OUTPUT"
+          echo "specs=$(sed -n 2p e2e/target.txt)" >> "$GITHUB_OUTPUT"
+
+  rust-tests:
+    needs: target
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.target.outputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+          shared-key: e2e-tests
+      - run: npm ci
+      - run: npm run build
+      - run: cargo test --locked
+        working-directory: src-tauri
+      - if: always()
+        run: cargo clippy --all-targets --locked
+        working-directory: src-tauri
+
+  app:
+    needs: target
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: harness
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.target.outputs.ref }}
+          path: app
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./app/src-tauri -> target"
+          shared-key: e2e-app
+      - name: Build the real app
+        working-directory: app
+        run: |
+          npm ci
+          npx tauri build --debug --no-bundle
+      - name: Prepare fake Unreal, fake steamcmd and a Git project
+        shell: pwsh
+        run: ./harness/e2e/setup.ps1
+      - name: Run specs
+        working-directory: harness/e2e
+        env:
+          UBS_EXE: ${{ github.workspace }}\app\src-tauri\target\debug\unreal-build-studio.exe
+          SPECS: ${{ needs.target.outputs.specs }}
+        run: |
+          npm install --no-save --no-package-lock playwright-core@1
+          node run.js
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-output
+          path: C:\fake\out
+          retention-days: 5
