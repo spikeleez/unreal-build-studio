@@ -10,7 +10,7 @@ import type {
   TrayProfileSummary,
   TraySnapshot,
 } from "../../types/models";
-import { normalizeThemeMode, resolveEngineForProfile } from "../../utils/format";
+import { displayVersion, normalizeThemeMode, resolveEngineForProfile } from "../../utils/format";
 import { getAutoLiveBranch } from "../../utils/steamBranch";
 import type { PipelineStageTrack } from "../hooks/usePipelineRun";
 
@@ -66,7 +66,7 @@ export function buildTraySnapshot({
       engineLabel: eng ? `UE ${eng.version}` : "UE",
       steamBranchLabel: getAutoLiveBranch(p.steamConfig),
       buildNumber: ver.buildNumber,
-      versionLabel: `v${ver.major}.${ver.minor}.${ver.patch}`,
+      versionLabel: `${ver.major}.${ver.minor}.${ver.patch}`,
     };
   });
 
@@ -112,7 +112,7 @@ export function buildTraySnapshot({
     profiles: profSummaries,
     latestBuildNumber: latestForProfile?.buildNumber ?? null,
     latestBuildVersion: latestForProfile?.version
-      ? `v${latestForProfile.version.replace(/^v/, "")}`
+      ? displayVersion(latestForProfile.version)
       : null,
     latestBuildStatus: latestForProfile?.status ?? null,
     steamStageDone: stageTrack.steamStageDone,

@@ -1,5 +1,6 @@
 import type { BuildQueueSnapshot, QueuedBuild } from "../types/automation";
 import type { BuildHistoryEntry } from "../types/models";
+import { displayVersion } from "./format";
 
 export function findRunningBuild(queue: BuildQueueSnapshot, profileId: string): QueuedBuild | null {
   return (
@@ -14,10 +15,10 @@ function packageVersion({ source }: QueuedBuild, history: BuildHistoryEntry[]): 
   return history.find((entry) => entry.id === source.entryId)?.version ?? "";
 }
 
-/** `Shipping → default`, or `v0.1.0.21 → default` when the build is already made. */
+/** `Shipping → default`, or `0.1.0.21 → default` when the build is already made. */
 export function describeQueuedBuild(item: QueuedBuild, history: BuildHistoryEntry[]): string {
   const version = packageVersion(item, history);
-  const made = version ? `v${version}` : item.overrides?.configuration ?? "";
+  const made = displayVersion(version) || (item.overrides?.configuration ?? "");
   const branch = item.overrides?.steamLiveBranch;
   return branch ? `${made} → ${branch}` : made;
 }

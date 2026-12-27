@@ -4,7 +4,6 @@ import type {
   GitRepoStatus,
   HubProjectQuickInfo,
   ProjectInspection,
-  ProjectRepoConfigStatus,
 } from "../../types/models";
 import { normalizePathKey as normKey } from "../../utils/paths";
 
@@ -14,7 +13,6 @@ const branchInflight = new Map<string, Promise<GitBranchesSnapshot | null>>();
 const inspectionCache = new Map<string, ProjectInspection>();
 const gitStatusCache = new Map<string, GitRepoStatus>();
 const hubQuickCache = new Map<string, HubProjectQuickInfo>();
-const repoConfigCache = new Map<string, ProjectRepoConfigStatus>();
 
 export function getCachedBranches(dir: string): GitBranchesSnapshot | null {
   return branchSnapshotCache.get(normKey(dir)) ?? null;
@@ -66,19 +64,4 @@ export function getCachedHubQuick(uprojectPath: string): HubProjectQuickInfo | n
 
 export function setCachedHubQuick(uprojectPath: string, data: HubProjectQuickInfo): void {
   hubQuickCache.set(normKey(uprojectPath), data);
-}
-
-export function getCachedRepoConfig(
-  profileId: string,
-  uprojectPath: string
-): ProjectRepoConfigStatus | null {
-  return repoConfigCache.get(`${profileId}|${normKey(uprojectPath)}`) ?? null;
-}
-
-export function setCachedRepoConfig(
-  profileId: string,
-  uprojectPath: string,
-  data: ProjectRepoConfigStatus
-): void {
-  repoConfigCache.set(`${profileId}|${normKey(uprojectPath)}`, data);
 }

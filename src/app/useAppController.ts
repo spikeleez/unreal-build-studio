@@ -52,13 +52,12 @@ import { countOf } from "../utils/plural";
 export function useAppController() {
   const { toast, showToast } = useToast();
   const settingsState = useSettingsState();
-  const { settings, setSettings, persistSettings, setGlobalSecrets, t, language } = settingsState;
+  const { settings, setSettings, persistSettings, t, language } = settingsState;
   const settingsRef = useLatestRef(settings);
   const appearance = useAppearance(settingsState);
   useUiScaleShortcuts(Boolean(settings), appearance.stepUiScale, appearance.resetUiScale);
 
   const [history, setHistory] = useState<BuildHistoryEntry[]>([]);
-  const [patchNotesOpen, setPatchNotesOpen] = useState(false);
 
   const profilesState = useProfilesState((e) =>
     showToast(
@@ -139,7 +138,7 @@ export function useAppController() {
   const aura = useAuraState(settings, pipeline, surface?.id === "settings");
   const closeFlow = useAppCloseFlow(settings, pipeline.isRunning, persistSettings);
 
-  const showPatchNotes = useCallback(() => setPatchNotesOpen(true), []);
+  const showReleaseNotes = useCallback(() => showSurface("release_notes"), [showSurface]);
   const { booting, startup } = useWorkspaceBootstrap({
     settingsState,
     profilesState,
@@ -148,7 +147,7 @@ export function useAppController() {
     updates,
     pipeline,
     setHistory,
-    onShowPatchNotes: showPatchNotes,
+    onAppUpdated: showReleaseNotes,
     showToast,
   });
   const ready = !booting && Boolean(settings);
@@ -167,7 +166,6 @@ export function useAppController() {
   const profileImport = useProfileImport({
     profiles,
     activateProfile: activeProject.activateProfile,
-    setGlobalSecrets,
     showToast,
     t,
   });
@@ -280,13 +278,6 @@ export function useAppController() {
     }
   };
 
-  const dismissPatchNotes = () => {
-    setPatchNotesOpen(false);
-    if (settings && (settings.lastSeenAppVersion || "") !== updates.currentAppVersion) {
-      void persistSettings({ ...settings, lastSeenAppVersion: updates.currentAppVersion });
-    }
-  };
-
   return {
     booting,
     startup,
@@ -320,7 +311,6 @@ export function useAppController() {
     history,
     setHistory,
     surfaces: { surface, openSurface, closeSurface },
-    patchNotes: { open: patchNotesOpen, show: showPatchNotes, dismiss: dismissPatchNotes },
     actions: { changeTheme, changeAppAccent, rescanEnvironment },
   };
 }

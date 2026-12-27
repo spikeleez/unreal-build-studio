@@ -70,7 +70,6 @@ function flattenWorkspace(c: AppController, profile: BuildProfile, settings: Glo
     setHistory: c.setHistory,
     buildQueue: c.queue,
     buildSchedules: c.schedules,
-    showPatchNotes: c.patchNotes.show,
     openAutoDetect: c.autoDetect.openModal,
     importProfile: c.profileImport.openFilePickerAndPreview,
     ...c.hub,

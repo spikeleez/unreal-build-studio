@@ -21,7 +21,7 @@ export interface WorkspaceSnapshot {
 export interface WorkspaceStart {
   profile: BuildProfile | null;
   /** The app was updated since the last launch, so its notes are shown once. */
-  showPatchNotes: boolean;
+  appWasUpdated: boolean;
 }
 
 export async function loadWorkspaceSnapshot(): Promise<WorkspaceSnapshot> {
@@ -50,18 +50,20 @@ export function resolveWorkspaceStart(snapshot: WorkspaceSnapshot): WorkspaceSta
   const { settings, profiles } = snapshot;
   return {
     profile: profiles.find((p) => p.id === settings.activeProfileId) ?? profiles[0] ?? null,
-    showPatchNotes:
+    appWasUpdated:
       Boolean(settings.hasCompletedWelcome) &&
       (settings.lastSeenAppVersion || "") !== detectAppVersion(snapshot),
   };
 }
 
-/** A first launch has nothing to compare against, so its version is recorded without showing notes. */
-export function withFirstLaunchRecorded(snapshot: WorkspaceSnapshot): GlobalSettings {
-  if (snapshot.settings.hasCompletedWelcome) return snapshot.settings;
+/** Remembers which version was opened, so its notes show up once. */
+export function withLaunchRecorded(snapshot: WorkspaceSnapshot): GlobalSettings {
+  const { settings } = snapshot;
+  const version = detectAppVersion(snapshot);
+  if (settings.hasCompletedWelcome && settings.lastSeenAppVersion === version) return settings;
   return {
-    ...snapshot.settings,
+    ...settings,
     hasCompletedWelcome: true,
-    lastSeenAppVersion: detectAppVersion(snapshot),
+    lastSeenAppVersion: version,
   };
 }

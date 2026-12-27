@@ -42,6 +42,7 @@ export const AddEngineModal: React.FC<{ open: boolean; onClose: () => void }> = 
       open={open}
       onClose={close}
       dismissible={!busy}
+      label={t("Adicionar Unreal Engine", "Add Unreal Engine")}
       maxWidth="max-w-[500px]"
       footer={
         <>

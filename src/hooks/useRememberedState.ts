@@ -42,11 +42,3 @@ export function useRememberedState<T>(
 
   return [current, setRemembered];
 }
-
-export function readRememberedState<T>(key: string): T | undefined {
-  return sessionStore.get(key) as T | undefined;
-}
-
-export function writeRememberedState<T>(key: string, value: T): void {
-  sessionStore.set(key, value);
-}

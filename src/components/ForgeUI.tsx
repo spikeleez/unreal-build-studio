@@ -1,61 +1,12 @@
 import React, { useRef } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
-import { Check, ChevronDown, Loader2, X } from "lucide-react";
+import { Check, ChevronDown, Loader2, Search, X } from "lucide-react";
 import { useDialogFocus } from "../hooks/useDialogFocus";
 import { useEscapeLayer } from "../hooks/useEscapeLayer";
 import { useI18n } from "../i18n";
-import { ForgeIconSearch } from "./ForgeIcons";
 import { useMotionTokens } from "./motion/MotionPreference";
 import { useProjectAccentProps } from "./ProjectAccent";
-
-export type ScreenId =
-  | "welcome"
-  | "onboarding"
-  | "overview"
-  | "platform_build"
-  | "project_overview"
-  | "project_unreal"
-  | "project_git"
-  | "project_steam"
-  | "project_version"
-  | "source"
-  | "version"
-  | "unreal"
-  | "maps"
-  | "advanced"
-  | "output"
-  | "steam"
-  | "depots"
-  | "steam_guard"
-  | "notifications"
-  | "cloud"
-  | "appearance"
-  | "review"
-  | "run"
-  | "failure"
-  | "cancelled"
-  | "history"
-  | "build_details"
-  | "automation"
-  | "export_config"
-  | "settings";
-
-export const ForgeCard: React.FC<{
-  children: React.ReactNode;
-  className?: string;
-  highlighted?: boolean;
-}> = ({ children, className = "", highlighted = false }) => (
-  <div
-    className={`min-w-0 rounded-[12px] border border-solid p-[var(--density-card-pad)] transition-[padding,colors] ${
-      highlighted
-        ? "forge-card-highlighted"
-        : "bg-[var(--fill-primary)] border-[var(--divider)]"
-    } ${className}`}
-  >
-    {children}
-  </div>
-);
 
 export type BadgeTone = "accent" | "green" | "yellow" | "red" | "cyan" | "neutral";
 
@@ -230,7 +181,7 @@ export const ForgeSearchField: React.FC<{
     <div
       className={`flex h-[var(--density-control-h)] w-full items-center gap-[10px] rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[var(--density-control-px)] shadow-[var(--shadow-control)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
     >
-      <ForgeIconSearch className="w-[18px] h-[18px] text-[var(--label-secondary)] shrink-0" />
+      <Search className="w-[18px] h-[18px] text-[var(--label-secondary)] shrink-0" />
       <input
         type="text"
         value={value}
@@ -368,78 +319,6 @@ export const ForgeCheckbox: React.FC<{
   </button>
 );
 
-export const ForgeRadio: React.FC<{
-  selected: boolean;
-  onSelect: () => void;
-  label?: string;
-}> = ({ selected, onSelect, label }) => (
-  <button
-    type="button"
-    onClick={onSelect}
-    className="inline-flex items-center gap-[10px] py-[2px] text-left cursor-pointer group"
-  >
-    <span
-      className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border transition-all duration-150 group-active:scale-90 ${
-        selected
-          ? "border-[var(--profile-accent)] bg-[var(--profile-tint)]"
-          : "border-[var(--border-control)] bg-[var(--surface-input)] group-hover:border-[var(--label-secondary)]"
-      }`}
-    >
-      <span
-        className={`h-[8px] w-[8px] rounded-full bg-[var(--profile-accent)] transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
-          selected ? "scale-100" : "scale-0"
-        }`}
-      />
-    </span>
-    {label && (
-      <span className="text-[13px] leading-[16px] text-[var(--label-primary)]">{label}</span>
-    )}
-  </button>
-);
-
-export const ForgeKeyValue: React.FC<{
-  label: string;
-  value: React.ReactNode;
-  valueClassName?: string;
-}> = ({ label, value, valueClassName = "text-[var(--label-primary)]" }) => (
-  <div className="flex items-start justify-between gap-[14px] w-full min-w-0 py-[2px]">
-    <span className="text-[12px] leading-[15px] text-[var(--label-secondary)] font-normal shrink-0">
-      {label}
-    </span>
-    <span
-      className={`min-w-0 text-[13px] leading-[16px] font-semibold text-right break-words [overflow-wrap:anywhere] ${valueClassName}`}
-    >
-      {value}
-    </span>
-  </div>
-);
-
-export const ForgePageHeader: React.FC<{
-  breadcrumb: string;
-  rightMeta: string;
-  actions?: React.ReactNode;
-}> = ({ breadcrumb, rightMeta, actions }) => (
-  <div className="flex items-center justify-between gap-[16px] min-h-[var(--density-header-h)] py-[var(--density-card-py)] px-[var(--density-page-px)] shrink-0 min-w-0 text-[12px] leading-[15px] text-[var(--label-secondary)]">
-    <span className="uppercase whitespace-pre truncate min-w-0 flex-1">{breadcrumb}</span>
-    {rightMeta && <span className="whitespace-pre shrink-0">{rightMeta}</span>}
-    {actions && (
-      <div className="flex items-center justify-end flex-wrap gap-[8px] min-w-0">{actions}</div>
-    )}
-  </div>
-);
-
-export const ForgeFooterBar: React.FC<{
-  leftMeta: string;
-  children: React.ReactNode;
-}> = ({ leftMeta, children }) => (
-  <footer className="h-[var(--density-footer-h)] w-full shrink-0 min-w-0 bg-[var(--fill-tertiary)] border-t border-[var(--divider)] px-[var(--density-page-px)] flex items-center justify-between gap-[16px]">
-    <span className="text-[12px] leading-[15px] uppercase text-[var(--label-secondary)] whitespace-pre truncate min-w-0 flex-1">
-      {leftMeta}
-    </span>
-    <div className="flex items-center gap-[12px] shrink-0">{children}</div>
-  </footer>
-);
-
 /**
  * Standard dialog. The body scrolls; `footer` stays pinned below it so primary actions
  * never scroll out of view. Use `dismissible={false}` while an action is running.
@@ -452,7 +331,7 @@ export const ForgeModal: React.FC<{
   maxWidth?: string;
   dismissible?: boolean;
   /** Accessible name. */
-  label?: string;
+  label: string | undefined;
 }> = ({
   open,
   onClose,

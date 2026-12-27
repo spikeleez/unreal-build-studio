@@ -4,7 +4,7 @@ import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry } from "../../types/models";
-import { formatRelativePtBr } from "../../utils/format";
+import { displayVersion, formatRelativePtBr } from "../../utils/format";
 import {
   describeOutcome,
   describeResult,
@@ -94,7 +94,7 @@ const LastResult: React.FC<ProjectSlotProps & { last: BuildHistoryEntry }> = ({ 
   const builds = entry.status === "success" ? results : [entry];
   const details = [
     outcome,
-    entry.version && `v${entry.version}`,
+    displayVersion(entry.version),
     ...builds.map(describeResult),
     isWaitingToGoLive(entry) && describeSteamResult(entry, t),
     formatRelativePtBr(entry.finishedAt, lang),

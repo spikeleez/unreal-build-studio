@@ -8,15 +8,6 @@ import type {
   ScheduleTrigger,
 } from "../types/automation";
 
-export const QUEUEABLE_MODES: PipelineActionMode[] = [
-  "full_pipeline",
-  "unreal_only",
-  "git_only",
-  "zip_only",
-  "steam_only",
-  "compile_cpp",
-];
-
 export function pipelineModeLabel(mode: PipelineActionMode, t: Translate): string {
   switch (mode) {
     case "full_pipeline":

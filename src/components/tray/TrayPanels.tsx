@@ -167,7 +167,7 @@ function useConfirmCopy(
 
   if (action === "upload") {
     const build = snapshot?.latestBuildNumber ?? profile?.buildNumber ?? 1;
-    const version = snapshot?.latestBuildVersion || profile?.versionLabel || "v1.0.0";
+    const version = snapshot?.latestBuildVersion || profile?.versionLabel || "1.0.0";
     return {
       title: t("Enviar a última build para a Steam?", "Upload the latest build to Steam?"),
       confirmLabel: liveBranch
@@ -188,7 +188,7 @@ function useConfirmCopy(
     variant: "primary",
     details: [
       [t("Perfil", "Profile"), profileName],
-      [t("Versão", "Version"), `#${profile?.buildNumber ?? 1} · ${profile?.versionLabel || "v1.0.0"}`],
+      [t("Versão", "Version"), `#${profile?.buildNumber ?? 1} · ${profile?.versionLabel || "1.0.0"}`],
       ["Steam", steamTarget],
     ],
   };

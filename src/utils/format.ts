@@ -274,3 +274,8 @@ export function getEngineFolderLabel(engine: EngineInstallation): string {
   }
   return engine.id ? `UE_${engine.id}` : engine.name;
 }
+
+/** Without the `v` that older history entries carry. */
+export function displayVersion(version: string): string {
+  return version.trim().replace(/^v(?=\d)/i, "");
+}

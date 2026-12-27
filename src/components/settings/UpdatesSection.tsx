@@ -9,21 +9,20 @@ import { formatRelativePtBr } from "../../utils/format";
 import { ForgeButton, ForgeCallout, ForgeSelect } from "../ForgeUI";
 import { SurfaceDisclosure, SurfaceRow, SurfaceToggleRow } from "../surface/ForgeSurface";
 import type { SettingsSectionProps } from "./settingsSection";
+import { useReleasesUrl } from "./useReleasesUrl";
 import { useSettingsEditor } from "./useSettingsEditor";
-
-const FALLBACK_REPO_URL = "https://github.com/spikeleez/unreal-build-studio";
 
 export const UpdatesSection: React.FC<SettingsSectionProps> = ({ revealed }) => {
   const { t, lang } = useI18n();
   const {
     currentAppVersion,
     isRunning,
+    openSurface,
     setUpdaterSnapshot,
-    showPatchNotes,
-    updateStatus,
     updaterSnapshot: snapshot,
   } = useWorkspace();
   const { settings, patchSettings } = useSettingsEditor();
+  const releasesUrl = useReleasesUrl();
   const [requesting, setRequesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,7 +31,6 @@ export const UpdatesSection: React.FC<SettingsSectionProps> = ({ revealed }) => 
   const isReady = phase === "ready";
   const isWorking =
     requesting || phase === "checking" || phase === "downloading" || phase === "installing";
-  const repoUrl = (snapshot?.repoUrl || updateStatus?.repoUrl || FALLBACK_REPO_URL).replace(/\/$/, "");
   const problem = error ?? (phase === "error" ? snapshot?.message : null);
 
   const run = async () => {
@@ -90,7 +88,11 @@ export const UpdatesSection: React.FC<SettingsSectionProps> = ({ revealed }) => 
       flush
     >
       <SurfaceRow label={t(`Versão ${currentAppVersion}`, `Version ${currentAppVersion}`)} hint={describe()}>
-        <ForgeButton size="sm" variant="ghost" onClick={showPatchNotes}>
+        <ForgeButton
+          size="sm"
+          variant="ghost"
+          onClick={() => openSurface("release_notes", { returnTo: "settings" })}
+        >
           {t("Novidades", "What's new")}
         </ForgeButton>
         <ForgeButton
@@ -128,7 +130,7 @@ export const UpdatesSection: React.FC<SettingsSectionProps> = ({ revealed }) => 
           <option value="stable">{t("Só as prontas", "Stable only")}</option>
           <option value="beta">{t("Também as de teste", "Test versions too")}</option>
         </ForgeSelect>
-        <ForgeButton size="sm" variant="ghost" onClick={() => void openUrl(`${repoUrl}/releases`)}>
+        <ForgeButton size="sm" variant="ghost" onClick={() => void openUrl(releasesUrl)}>
           {t("Ver todas", "See all")}
         </ForgeButton>
       </SurfaceRow>

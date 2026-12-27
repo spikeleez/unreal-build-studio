@@ -4,7 +4,7 @@ import { Pin } from "lucide-react";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry } from "../../types/models";
-import { formatDurationSecs } from "../../utils/format";
+import { displayVersion, formatDurationSecs } from "../../utils/format";
 import { describeOutcome } from "../../utils/runResults";
 import { BuildStatusIcon } from "../BuildStatusIcon";
 import { useMotionTokens } from "../motion/MotionPreference";
@@ -37,7 +37,7 @@ export const HistoryEntryRow: React.FC<HistoryEntryRowProps> = ({
   const project = profiles.find((item) => item.id === entry.profileId) ?? null;
   const details = [
     describeOutcome(entry, project, t),
-    entry.version && `v${entry.version}`,
+    displayVersion(entry.version),
     entry.configuration,
     entry.gitBranch,
     entry.batch && entry.batch.total > 1 && t(`${entry.batch.index} de ${entry.batch.total}`, `${entry.batch.index} of ${entry.batch.total}`),
