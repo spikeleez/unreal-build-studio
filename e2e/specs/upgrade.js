@@ -15,7 +15,8 @@ module.exports = async (check) => {
   } finally { await a.close(); }
   a = await launch("pc-upgrade");
   try {
-    await sleep(6000); await a.shot("upgrade-2-new"); const p = await profile(a, id); check("the project is there", !!p && p.uprojectPath === before.p.uprojectPath, p?.name);
+    await sleep(6000); await a.shot("upgrade-2-new"); const news = await a.page.locator('[role="dialog"]').allInnerTexts(); console.log("news", JSON.stringify(news).slice(0, 700)); check("the news open once after the update", news.length === 1 && /Tudo em uma tela só|v?3\.0\.0/.test(news[0]) && !/não puderam/.test(news[0]), news.map((x) => x.slice(0, 160)));
+    await a.page.keyboard.press("Escape"); await sleep(700); check("Escape goes to the Hub", (await a.page.locator('[role="dialog"]').count()) === 0); await a.shot("upgrade-2-hub"); const p = await profile(a, id); check("the project is there", !!p && p.uprojectPath === before.p.uprojectPath, p?.name);
     check("version kept", p.versionConfig.buildNumber === before.p.versionConfig.buildNumber, [before.p.versionConfig.buildNumber, p.versionConfig.buildNumber]); check("Steam kept", p.steamConfig.appId === "4601710" && p.steamConfig.setLiveBranch === "rebirth" && p.steamConfig.depots[0].depotId === "4601711", p.steamConfig);
     check("history kept", (await a.invoke("list_build_history")).length === before.history); const schedules = await a.invoke("list_build_schedules"); check("schedule kept", schedules.length === 1 && schedules[0].trigger.time === "03:00" && schedules[0].enabled, schedules);
     check("two configurations became one click", p.runConfig?.sequences?.length === 1 && p.runConfig.sequences[0].steps.length === 2, p.runConfig); const saved = (await a.invoke("list_steam_sessions"))[id]; console.log("steam session after the update", JSON.stringify(saved));
@@ -24,6 +25,8 @@ module.exports = async (check) => {
     check("at most one approval after the update", steam.prompts() - before.prompts <= 1, [before.prompts, steam.prompts()]); await a.shot("upgrade-3-built");
     const errors = await a.page.evaluate(() => window.__E2E_ERRORS); check("no JavaScript error", errors.length === 0, errors);
   } finally { await a.close(); }
+  a = await launch("pc-upgrade");
+  try { await sleep(6000); check("the news do not open again", (await a.page.locator('[role="dialog"]').count()) === 0, await a.page.locator('[role="dialog"]').allInnerTexts()); } finally { await a.close(); }
   a = await launch("pc-upgrade", old);
   try { await sleep(5000); const p = await profile(a, id); check("going back to v2.7.3 still opens the project", p?.steamConfig.appId === "4601710", p?.name); check("and the history", (await a.invoke("list_build_history")).length === before.history + 2, (await a.invoke("list_build_history")).length); await a.shot("upgrade-4-back"); } finally { await a.close(); }
 };
