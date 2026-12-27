@@ -23,8 +23,15 @@ import { useSteamGate } from "./useSteamGate";
 
 const SequenceEditor: React.FC<{ sequence: BuildSequence }> = ({ sequence }) => {
   const { t } = useI18n();
-  const { profile, history, buildSchedules, changeProfile, closeSurface, runSequence } =
-    useWorkspace();
+  const {
+    profile,
+    history,
+    buildSchedules,
+    changeProfile,
+    openSurface,
+    closeSurface,
+    runSequence,
+  } = useWorkspace();
   const canRun = useSteamGate(profile, "sequence");
   const [openStepId, setOpenStepId] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -110,6 +117,9 @@ const SequenceEditor: React.FC<{ sequence: BuildSequence }> = ({ sequence }) => 
               onChange={(change) => changeStep(step.id, change)}
               onMove={(offset) => moveStep(index, offset)}
               onRemove={() => saveSteps(steps.filter((other) => other.id !== step.id))}
+              onOpenSteam={() =>
+                openSurface("steam", { profileId: profile.id, returnTo: "sequence" })
+              }
             />
           ))}
         </ol>

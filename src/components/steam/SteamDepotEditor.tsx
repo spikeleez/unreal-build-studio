@@ -186,6 +186,7 @@ const DepotRow: React.FC<{
   const motionTokens = useMotionTokens();
   const [open, setOpen] = useState(false);
   const detailsId = useId();
+  const depotName = depot.depotId.trim() || depot.label;
   const canSuggest = suggestedId !== null && !depot.depotId.trim();
 
   return (
@@ -212,6 +213,7 @@ const DepotRow: React.FC<{
         </div>
         <div className="flex items-center gap-[6px] shrink-0 ml-auto">
           <ForgeSwitch
+            ariaLabel={t(`Enviar o depot ${depotName}`, `Upload depot ${depotName}`)}
             checked={depot.enabled}
             onChange={(enabled) => onChange({ enabled })}
             showStateText={false}

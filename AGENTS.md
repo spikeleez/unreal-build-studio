@@ -38,10 +38,11 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 | `src/api/` | Thin typed wrappers over `invoke`. Components never call `invoke` directly. |
 | `src/types/` | TypeScript mirrors of the Rust models. |
 | `src/hooks/` | Reusable hooks (`useTauriEvent`, `useLatestRef`, queue/schedule controllers). |
-| `src/app/` | App shell: `useAppController` orchestration, `app/hooks/*` state slices, `app/screens/*` adapters, `app/services/*`. |
-| `src/app/projectSections.ts` | Sections and sub-pages of the project page (the single place to configure a project). |
-| `src/views/` | Screen UIs. `src/components/` shared UI (`ForgeUI`, `MotionPrimitives`, `TrayUI`). |
+| `src/app/` | App shell: `useAppController` orchestration, `app/hooks/*` state slices, `app/services/*`. |
+| `src/app/surfaces/` | The floating layers opened from the Hub: `surfaceTypes.ts` (ids and parameters), `surfaceRegistry.tsx` (component, title, size), `SurfaceHost.tsx`. |
+| `src/components/` | Shared primitives at the root (`ForgeUI`, `ForgePopover`, `ForgeMenu`). One folder per domain: `hub`, `run`, `git`, `version`, `steam`, `destination`, `unreal`, `notifications`, `schedule`, `activity`, `console`, `settings`, `surface`, `shell`, `tray`. |
 | `scripts/` | Node scripts: encoding check, hotfix, release info. |
+| `docs/UI-HUB.md` | Where each thing lives in the app: the Hub, the card, the surfaces. Read it before adding any UI. |
 | `docs/UI-STANDARDS.md` | Mandatory frontend patterns (popovers, dialogs, scroll, state). |
 | `CHANGELOG.md`, `PATCH_NOTES.md` | Portuguese release notes, parsed by the app and by CI. |
 
@@ -83,7 +84,9 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 - Components are `export const Name: React.FC<Props> = (...) => { ... }`, named exports only, no default exports.
 - Every user-visible string is bilingual through `t("texto em português", "English text")` from `useI18n()` (or `tx(lang, pt, en)` outside React). Never ship a string in only one language.
 - Backend calls go through `src/api/*`. Backend events go through `useTauriEvent` (it handles subscription, cleanup and stale closures). Do not call `listen` directly in new code.
-- Keep `App.tsx` a shell. New app-wide state goes in a hook under `src/app/hooks/`, orchestration in `useAppController.ts`, and screens read it from `useWorkspace()`.
+- Keep `App.tsx` a shell. New app-wide state goes in a hook under `src/app/hooks/`, orchestration in `useAppController.ts`, and components read it from `useWorkspace()`.
+- The app has one page, the Hub, and one floating surface at a time. A new feature gets a slot on the card or a
+  surface in `src/app/surfaces/surfaceRegistry.tsx`, never a new screen, sidebar or tab row (`docs/UI-HUB.md`).
 - Types for backend data live in `src/types/` and must match the Rust models exactly (camelCase).
 - Reuse `ForgeUI` and `MotionPrimitives` components and existing Tailwind tokens before creating new primitives.
 - Follow `docs/UI-STANDARDS.md`. In short: menus and dropdowns use `ForgePopover` (never an

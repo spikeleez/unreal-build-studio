@@ -4,7 +4,7 @@ O Unreal Build Studio tem um servidor MCP (Model Context Protocol). Com ele, Cla
 
 ## 1. Ligar o servidor
 
-1. Abra **Configurações > MCP** e ligue **Servidor MCP**. Ele vem desligado.
+1. Abra **Ajustes > Assistentes de IA (MCP)** e ligue **Deixar assistentes usarem o app**. Vem desligado.
 2. O app passa a ouvir no canal local `\\.\pipe\UnrealBuildStudio-mcp-<usuário>`. Só o seu usuário do Windows acessa esse canal.
 3. Os clientes iniciam `unreal-build-studio.exe --mcp`, que é uma ponte stdio para esse canal. Se o app estiver fechado, a ponte abre o app na bandeja.
 
@@ -12,14 +12,14 @@ Se o servidor estiver desligado, a ponte termina na hora com a mensagem "o servi
 
 ## 2. Conectar um cliente
 
-Em **Configurações > MCP > Conectar um cliente**:
+Em **Ajustes > Assistentes de IA (MCP)**:
 
-- **Configurar automaticamente**: grava a entrada `unreal-build-studio` nos clientes encontrados.
+- **Conectar**: grava a entrada `unreal-build-studio` nos clientes encontrados.
   - Claude Desktop, Cursor, Gemini CLI, Codex e VS Code.
   - Só essa entrada é alterada. Uma cópia do arquivo anterior fica ao lado, com a extensão `.ubs-backup`.
-  - "Desatualizado" aparece quando o app mudou de pasta. Clique em **Atualizar**.
-  - "Arquivo ilegível" aparece quando o arquivo tem comentários (JSONC). Nesse caso use o trecho para copiar.
-- **Copiar**: gera o trecho pronto de cada cliente. No Claude Code é o comando `claude mcp add --scope user ...`.
+  - "Aponta para uma versão antiga do app" aparece quando o app mudou de pasta. Clique em **Atualizar**.
+  - "Não consegui ler o arquivo dele" aparece quando o arquivo tem comentários (JSONC). Nesse caso use o trecho para copiar.
+- **Configurar à mão**: copia o trecho pronto de cada cliente. No Claude Code é o comando `claude mcp add --scope user ...`.
 
 Reinicie o cliente depois de configurar.
 
@@ -42,7 +42,7 @@ Detalhes:
   - Se o alvo mudar enquanto a janela está aberta (por exemplo, o perfil ganhou upload para a Steam), nada é executado.
 - **Builds locais**
   - A janela de aprovação oferece "Sempre permitir" para o perfil.
-  - Os perfis liberados aparecem em **Configurações > MCP**, onde dá para revogar.
+  - Os perfis liberados aparecem em **Ajustes > Assistentes de IA (MCP)**, onde dá para revogar.
   - Upload para a Steam, cópia para pasta de nuvem e agendamentos sempre pedem confirmação.
 - **Várias builds de uma vez**
   - `pipeline_start` e `queue_enqueue` aceitam `sequenceId`, a sequência salva no botão do projeto, e rodam todas as builds dela.
@@ -58,7 +58,7 @@ Detalhes:
   - Mudam só com aprovação.
   - O bloco `mcp` (ligar o servidor e os perfis liberados) não pode ser alterado pelo modelo.
 
-Tudo que o modelo chama fica registrado em `mcp-audit.jsonl`, na pasta de dados do app. As últimas chamadas aparecem em **Configurações > MCP > Atividade recente**.
+Tudo que o modelo chama fica registrado em `mcp-audit.jsonl`, na pasta de dados do app. As últimas chamadas aparecem em **Ajustes > Assistentes de IA (MCP) > Últimos pedidos**.
 
 ## 4. Prompts prontos
 
@@ -87,7 +87,7 @@ Nos clientes que suportam prompts MCP, eles aparecem como comandos. No Claude Co
 
 ## 7. Problemas comuns
 
-- **"o servidor MCP está desativado"**: ligue em **Configurações > MCP**.
+- **"o servidor MCP está desativado"**: ligue em **Ajustes > Assistentes de IA (MCP)**.
 - **O cliente não mostra as ferramentas**: reinicie o cliente depois de configurar e confira se o caminho do executável é o atual. Se o app mudou de pasta, a entrada aparece como "Desatualizado".
 - **Uma aprovação não apareceu**: a janela de aprovação abre dentro do app. Abra o app pela bandeja para responder. Pedidos sem resposta expiram em 5 minutos e o modelo recebe a recusa.
 - **Testar a ponte**: rode `node scripts/mcp-smoke.mjs "<caminho do exe>"`. Use `--writes` só contra uma cópia dos dados do app.

@@ -13,9 +13,9 @@ other screen. Everything else is a **surface**: a single floating layer opened f
 │  UE 5.9                                                              ⋯  │
 │ ┌ Project card ───────────────────────────────────────────────────────┐ │
 │ │ cover  Egg Smash                              tools (folder, UE…) ⋯ │ │
-│ │        [⎇ develop] [v0.1.0.22] [Steam ●] [Drive ●]     ← chips      │ │
+│ │        [⎇ develop] [0.1.0.22] [Steam ●] [Drive ●]     ← chips      │ │
 │ │        [Build] [Build + Steam] [Só Steam] [sequences…]  ← run bar   │ │
-│ │        ✓ v0.1.0.21 · Development · há 3 h                ← status   │ │
+│ │        ✓ 0.1.0.21 · Development · há 3 h                ← status   │ │
 │ └─────────────────────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
@@ -33,25 +33,26 @@ the status line shows the result and the next useful action. Starting a build ne
 
 ## 2. Where each thing lives
 
-| Thing | Door | Presentation | Owner |
-| --- | --- | --- | --- |
-| Build, build + Steam, only Steam, sequences | Run bar | Buttons + popover | Build runs |
-| Edit a sequence (Shipping to default, Development to a dev branch) | Run bar | Surface `sequence` | Build runs |
-| Which finished build goes to Steam (history, Drive, folder, ZIP) | Arrow of Só Steam | Popover | Build runs |
-| Publisher key of the default branch | Branch field of any Steam choice, surface `steam` | Inline (`SteamDefaultPublishField`) | Build runs |
-| Branch of the build, pull yes/no | Branch chip | Popover | Git and versions |
-| Repository, worktree, submodules, token | Footer link of the branch popover, `⋯` | Surface `git` | Git and versions |
-| Version of the next build, rebuild of the same version | Version chip | Popover | Git and versions |
-| Version rules (format, channel, INI sync) | Footer link of the version popover | Surface `version` | Git and versions |
-| App ID, account, depots, default Steam branch | Steam chip, `⋯` | Surface `steam` | Steam |
-| Steam Guard prompt | Live panel of the running card | Inline | Steam |
-| Local folder or Google Drive, zip, naming | Destination chip, `⋯` | Surface `destination` | Shell |
-| Engine, target, maps, cook and package flags, hooks | `⋯` › Configurar projeto | Surface `unreal` | Shell |
-| Webhooks of the project | `⋯` › Notificações | Surface `notifications` | Shell |
-| Schedules, queue and history | Title bar › Atividade, status line | Surface `activity` (one timeline) | Shell |
-| Create or edit a schedule | Activity, `⋯` › Agendar build | Surface `schedule` | Shell |
-| Live log | Live panel, activity entry | Surface `console` | Shell |
-| Theme, language, updates, accounts, SDK, MCP | Title bar › Ajustes | Surface `settings` | Shell |
+| Thing | Door | Presentation |
+| --- | --- | --- |
+| Build, build + Steam, only Steam, sequences | Run bar | Buttons + popover |
+| Edit a sequence (Shipping to default, Development to a dev branch) | Run bar | Surface `sequence` |
+| Which finished build goes to Steam (history, Drive, folder, ZIP) | Arrow of Só Steam | Popover |
+| Publisher key of the default branch | Branch field of any Steam choice, surface `steam` | Inline (`SteamDefaultPublishField`) |
+| Branch of the build, pull yes/no | Branch chip | Popover |
+| Repository, worktree, submodules, token | Footer link of the branch popover, `⋯` | Surface `git` |
+| Version of the next build, rebuild of the same version | Version chip | Popover |
+| Version rules (format, channel, INI sync) | Footer link of the version popover | Surface `version` |
+| App ID, account, depots, default Steam branch | Steam chip, `⋯` | Surface `steam` |
+| Steam Guard prompt | Live panel of the running card | Inline |
+| Local folder or Google Drive, zip, naming | Destination chip, `⋯` | Surface `destination` |
+| Engine, target, maps, cook and package flags, hooks | `⋯` › Configurar projeto | Surface `unreal` |
+| Webhooks of the project | `⋯` › Notificações | Surface `notifications` |
+| Schedules, queue and history | Title bar › Atividade, status line | Surface `activity` (one timeline) |
+| Create or edit a schedule | Activity, `⋯` › Agendar build | Surface `schedule` |
+| Live log | Live panel, activity entry | Surface `console` |
+| Theme, language, updates, accounts, engines, MCP | Title bar › Ajustes | Surface `settings` |
+| What changed in this version | Ajustes › Atualizações, once after an update | Surface `release_notes` |
 
 ## 3. Surfaces
 
@@ -99,25 +100,25 @@ export interface HubProject {
 export interface ProjectSlotProps { project: HubProject }
 ```
 
-| Slot | File | Owner |
-| --- | --- | --- |
-| Run bar | `src/components/run/ProjectRunBar.tsx` | Build runs |
-| Sequence editor | `src/components/run/SequenceSurface.tsx` | Build runs |
-| Branch chip | `src/components/git/ProjectBranchChip.tsx` | Git and versions |
-| Git surface | `src/components/git/GitSurface.tsx` | Git and versions |
-| Version chip | `src/components/version/ProjectVersionChip.tsx` | Git and versions |
-| Version surface | `src/components/version/VersionSurface.tsx` | Git and versions |
-| Steam chip | `src/components/steam/ProjectSteamChip.tsx` | Steam |
-| Steam surface | `src/components/steam/SteamSurface.tsx` | Steam |
-| Steam Guard prompt | `src/components/steam/SteamGuardInline.tsx` | Steam |
+| Slot | File |
+| --- | --- |
+| Run bar | `src/components/run/ProjectRunBar.tsx` |
+| Sequence editor | `src/components/run/SequenceSurface.tsx` |
+| Branch chip | `src/components/git/ProjectBranchChip.tsx` |
+| Git surface | `src/components/git/GitSurface.tsx` |
+| Version chip | `src/components/version/ProjectVersionChip.tsx` |
+| Version surface | `src/components/version/VersionSurface.tsx` |
+| Steam chip | `src/components/steam/ProjectSteamChip.tsx` |
+| Steam surface | `src/components/steam/SteamSurface.tsx` |
+| Steam Guard prompt | `src/components/steam/SteamGuardInline.tsx` |
 
 Actions behind the slots live in one hook per domain, composed by `useAppController`:
 
-| Hook | Holds | Owner |
-| --- | --- | --- |
-| `src/app/hooks/useProjectRuns.ts` | start, queue, upload, sequences | Build runs |
-| `src/app/hooks/useGitActions.ts` | open a branch in the project folder, submodules | Git and versions |
-| `src/app/hooks/usePipelineRun.ts` | progress, logs, outcome, Steam Guard state | Shell, Steam for the prompt |
+| Hook | Holds |
+| --- | --- |
+| `src/app/hooks/useProjectRuns.ts` | start, queue, upload, sequences |
+| `src/app/hooks/useGitActions.ts` | open a branch in the project folder, submodules |
+| `src/app/hooks/usePipelineRun.ts` | progress, logs, outcome, Steam Guard state |
 
 Rules for a slot:
 
@@ -125,7 +126,7 @@ Rules for a slot:
   `saveSpecificProfile`, and call `refreshHubProject(profile.id)` after changing the repository.
 - Chips use `ForgeChip` (icon, text, `tone`, optional caret). A chip is one line and at most 220px.
 - One popover per chip or arrow. A popover never opens a second popover.
-- A slot file and its folder belong to its owner. Need something from the shell? Message its thread.
+- A slot owns its folder. What two slots need goes to `src/components/` or `src/utils/`.
 
 ## 5. Look and motion
 

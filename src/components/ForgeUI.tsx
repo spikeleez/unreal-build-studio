@@ -8,62 +8,6 @@ import { useI18n } from "../i18n";
 import { useMotionTokens } from "./motion/MotionPreference";
 import { useProjectAccentProps } from "./ProjectAccent";
 
-export type BadgeTone = "accent" | "green" | "yellow" | "red" | "cyan" | "neutral";
-
-function renderBadgeChildren(children: React.ReactNode): React.ReactNode {
-  const nodes = React.Children.toArray(children);
-  if (!nodes.some((node) => React.isValidElement(node))) {
-    return <span className="truncate min-w-0">{children}</span>;
-  }
-  const result: React.ReactNode[] = [];
-  let textBuffer: (string | number)[] = [];
-  const flushText = (key: string) => {
-    if (textBuffer.length === 0) return;
-    result.push(
-      <span key={key} className="truncate min-w-0">
-        {textBuffer}
-      </span>
-    );
-    textBuffer = [];
-  };
-  nodes.forEach((node, index) => {
-    if (typeof node === "string" || typeof node === "number") {
-      textBuffer.push(node);
-    } else {
-      flushText(`txt-${index}`);
-      result.push(node);
-    }
-  });
-  flushText("txt-end");
-  return result;
-}
-
-export const ForgeStatusBadge: React.FC<{
-  children: React.ReactNode;
-  tone?: BadgeTone;
-  className?: string;
-  title?: string;
-}> = ({ children, tone = "accent", className = "", title }) => {
-  const styles: Record<BadgeTone, string> = {
-    accent: "forge-badge-accent",
-    green: "bg-[var(--tint-green)] text-[var(--green)] border border-[var(--green)]/20",
-    yellow: "bg-[var(--tint-yellow)] text-[var(--yellow)] border border-[var(--yellow)]/20",
-    red: "bg-[var(--tint-red)] text-[var(--red)] border border-[var(--red)]/20",
-    cyan: "bg-[var(--tint-cyan)] text-[var(--cyan)] border border-[var(--cyan)]/20",
-    neutral:
-      "bg-[var(--fill-tertiary)] border border-[var(--divider)] text-[var(--label-secondary)]",
-  };
-  const resolvedTitle = title ?? (typeof children === "string" ? children : undefined);
-  return (
-    <span
-      title={resolvedTitle}
-      className={`inline-flex items-center gap-[6px] max-w-full min-w-0 overflow-hidden rounded-[8px] px-[10px] py-[4px] text-[12px] leading-[15px] font-medium whitespace-nowrap ${styles[tone]} ${className}`}
-    >
-      {renderBadgeChildren(children)}
-    </span>
-  );
-};
-
 export const ForgeCallout: React.FC<{
   children: React.ReactNode;
   tone?: "accent" | "yellow" | "red" | "green";

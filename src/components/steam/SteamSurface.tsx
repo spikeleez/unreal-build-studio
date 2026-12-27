@@ -177,6 +177,7 @@ export const SteamSurface: React.FC<SurfaceProps<"steam">> = () => {
             label={t("Remover steam_appid.txt da build", "Remove steam_appid.txt from the build")}
           >
             <ForgeSwitch
+              ariaLabel={t("Remover steam_appid.txt da build", "Remove steam_appid.txt from the build")}
               checked={config.removeSteamAppIdTxt}
               onChange={(removeSteamAppIdTxt) => patchConfig({ removeSteamAppIdTxt })}
               showStateText={false}
@@ -187,6 +188,7 @@ export const SteamSurface: React.FC<SurfaceProps<"steam">> = () => {
             hint={t("Confere os arquivos sem mandar nada.", "Checks the files without sending anything.")}
           >
             <ForgeSwitch
+              ariaLabel={t("Só simular o envio", "Only simulate the upload")}
               checked={config.previewOnly}
               onChange={(previewOnly) => patchConfig({ previewOnly })}
               showStateText={false}
@@ -194,6 +196,7 @@ export const SteamSurface: React.FC<SurfaceProps<"steam">> = () => {
           </SurfaceRow>
           <SurfaceRow label={t("Log detalhado do envio", "Detailed upload log")}>
             <ForgeSwitch
+              ariaLabel={t("Log detalhado do envio", "Detailed upload log")}
               checked={config.verbose}
               onChange={(verbose) => patchConfig({ verbose })}
               showStateText={false}

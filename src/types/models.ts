@@ -831,7 +831,6 @@ export interface TrayProfileSummary {
   engineLabel: string;
   steamBranchLabel: string;
   buildNumber: number;
-  versionLabel: string;
 }
 
 export interface TraySnapshot {
@@ -852,7 +851,8 @@ export interface TraySnapshot {
   activeProfile: TrayProfileSummary | null;
   profiles: TrayProfileSummary[];
   latestBuildNumber: number | null;
-  latestBuildVersion: string | null;
+  /** Newest finished build, the one "Só Steam" sends. */
+  readyBuildVersion: string | null;
   latestBuildStatus: BuildStatus | null;
   steamStageDone: boolean;
   activeRunMode: PipelineActionMode | null;

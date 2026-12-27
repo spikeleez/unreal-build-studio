@@ -23,7 +23,7 @@ export interface BuildVerbButtonProps {
 /** Compiles the project, and sends it to Steam when the action says so. */
 export const BuildVerbButton: React.FC<BuildVerbButtonProps> = ({ profile, action }) => {
   const { t } = useI18n();
-  const { changeProfile, runVerb } = useWorkspace();
+  const { changeProfile, openSurface, runVerb } = useWorkspace();
   const canRun = useSteamGate(profile);
   const [open, setOpen] = useState(false);
   const optionsRef = useRef<HTMLButtonElement>(null);
@@ -70,7 +70,17 @@ export const BuildVerbButton: React.FC<BuildVerbButtonProps> = ({ profile, actio
         onRun={run}
       >
         <BuildTargetFields step={step} onChange={remember} />
-        {uploads && <SteamTargetFields profile={profile} step={step} onChange={remember} />}
+        {uploads && (
+          <SteamTargetFields
+            profile={profile}
+            step={step}
+            onChange={remember}
+            onOpenSteam={() => {
+              setOpen(false);
+              openSurface("steam", { profileId: profile.id });
+            }}
+          />
+        )}
       </VerbPopover>
     </>
   );
