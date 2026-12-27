@@ -183,7 +183,7 @@ export const ImportProfileModal: React.FC<ImportProfileModalProps> = ({
       <PathField
         label={t("Projeto neste PC", "Project on this PC")}
         value={uprojectPath}
-        placeholder="D:\Projetos\Jogo\Jogo.uproject"
+        placeholder={t("D:\\Projetos\\Jogo\\Jogo.uproject", "D:\\Projects\\Game\\Game.uproject")}
         onChange={setUprojectPath}
         onBrowse={() => void browseProject()}
       />

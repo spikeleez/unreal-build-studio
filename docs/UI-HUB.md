@@ -61,7 +61,8 @@ the status line shows the result and the next useful action. Starting a build ne
 - Allowed on top of a surface: `ForgePopover` for a choice, `ForgeConfirmDialog` for a destructive
   action, native file pickers. Nothing else.
 - No tabs inside a surface. One scroll, essential fields first, then `SurfaceAdvanced`.
-- Everything autosaves through `changeProfile`. No Save, Back or Continue buttons.
+- Everything autosaves through `changeProfile`. No Save, Back or Continue buttons. The exception is
+  `schedule`: a half-written schedule must never fire, so it is created by its button.
 - Presentations: `window` (centered, for configuring) and `panel` (right side, for consulting while
   the Hub stays visible).
 
@@ -78,6 +79,11 @@ closeSurface();
 its content with the primitives of `src/components/surface/ForgeSurface.tsx`:
 `SurfaceBody`, `SurfaceSection` (title + optional hint and action), `SurfaceAdvanced` (closed
 disclosure, remembers its state per surface), `SurfaceRow` (label left, control right).
+
+Short questions that do not configure anything are dialogs (`ForgeModal`) over the Hub: import a
+profile, detect projects on this PC, check projects, add an engine, close the app, install an update
+and approve an MCP request. On the first launch the detection only suggests what it found, in one
+quiet line; nothing is added without a click.
 
 ## 4. Card slots
 

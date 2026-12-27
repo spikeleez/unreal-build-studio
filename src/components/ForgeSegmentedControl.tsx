@@ -38,7 +38,7 @@ export function ForgeSegmentedControl<T extends string | number>({
       role="radiogroup"
       aria-label={label}
       onKeyDown={moveFocus}
-      className={`h-[36px] rounded-[12px] bg-[var(--segmented-bg)] p-[4px] flex items-center gap-[4px] ${className}`}
+      className={`h-[36px] rounded-[12px] bg-[var(--segmented-bg)] p-[4px] grid grid-flow-col auto-cols-fr gap-[4px] ${className}`}
     >
       {options.map((option) => {
         const active = option.id === value;
@@ -50,7 +50,7 @@ export function ForgeSegmentedControl<T extends string | number>({
             aria-checked={active}
             title={option.title}
             onClick={() => onChange(option.id)}
-            className={`relative flex-1 min-w-0 h-full px-[10px] rounded-[9px] text-[12px] leading-[15px] whitespace-nowrap cursor-pointer transition-colors ${
+            className={`relative min-w-0 h-full px-[10px] rounded-[9px] text-[12px] leading-[15px] whitespace-nowrap cursor-pointer transition-colors ${
               active
                 ? "text-[var(--label-primary)] font-semibold"
                 : "text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
