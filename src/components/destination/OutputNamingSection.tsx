@@ -3,7 +3,7 @@ import { HardDrive } from "lucide-react";
 import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
-import type { OutputConfig, OutputPreset } from "../../types/models";
+import { DEFAULT_OUTPUT_CHANNELS, type OutputConfig, type OutputPreset } from "../../types/models";
 import { BrandIconDrive } from "../BrandIcons";
 import { ForgeSelect } from "../ForgeUI";
 import { SurfaceAdvanced, SurfaceRow, SurfaceRows, SurfaceSection } from "../surface/ForgeSurface";
@@ -29,7 +29,7 @@ export const OutputNamingSection: React.FC<{
   onPatch: (partial: Partial<OutputConfig>) => void;
 }> = ({ config, destination, onPatch }) => {
   const { t } = useI18n();
-  const { previewConfigLayouts, previewRootDir, settings } = useWorkspace();
+  const { persistSettings, previewConfigLayouts, previewRootDir, settings } = useWorkspace();
   const [presets, setPresets] = useState<OutputPreset[]>([]);
 
   useEffect(() => {
@@ -50,6 +50,9 @@ export const OutputNamingSection: React.FC<{
   const keepsFolder = !inCloud && !(config.createZip && config.deleteFolderAfterZip !== false);
   const layouts = previewConfigLayouts.map((entry) => entry.layout);
   const treeOptions = { keepsFolder, producesZip };
+  const knownChannels = settings.outputChannels?.length
+    ? settings.outputChannels
+    : DEFAULT_OUTPUT_CHANNELS;
   const activePreset = presets.find((preset) => matchesPreset(config, preset));
 
   const applyPreset = (id: string) => {
@@ -104,7 +107,10 @@ export const OutputNamingSection: React.FC<{
       >
         <OutputNamingEditor
           config={config}
-          channels={settings.outputChannels ?? []}
+          knownChannels={knownChannels}
+          onAddChannel={(channel) =>
+            void persistSettings({ ...settings, outputChannels: [...knownChannels, channel] })
+          }
           producesZip={producesZip}
           keepsFolder={keepsFolder}
           onPatch={onPatch}

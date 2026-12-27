@@ -1,4 +1,4 @@
-import React, { useId, useState } from "react";
+import React, { useEffect, useId, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight } from "lucide-react";
 import { useI18n } from "../../i18n";
@@ -153,6 +153,8 @@ export interface SurfaceDisclosureProps {
   summary?: string;
   icon?: React.ReactNode;
   defaultOpen?: boolean;
+  /** Opens it and scrolls to it, for a surface that was opened to show this part. */
+  revealed?: boolean;
   /** The content is a stack of rows that reach the edges, like in `SurfaceRows`. */
   flush?: boolean;
   children: React.ReactNode;
@@ -164,12 +166,20 @@ export const SurfaceDisclosure: React.FC<SurfaceDisclosureProps> = ({
   summary,
   icon,
   defaultOpen = false,
+  revealed = false,
   flush = false,
   children,
 }) => {
   const motionTokens = useMotionTokens();
   const contentId = useId();
-  const [open, setOpen] = useState(() => readDisclosure(id, defaultOpen));
+  const sectionRef = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(() => revealed || readDisclosure(id, defaultOpen));
+
+  useEffect(() => {
+    if (!revealed) return;
+    setOpen(true);
+    sectionRef.current?.scrollIntoView({ block: "start" });
+  }, [revealed]);
 
   const toggle = () => {
     writeDisclosure(id, !open);
@@ -177,7 +187,10 @@ export const SurfaceDisclosure: React.FC<SurfaceDisclosureProps> = ({
   };
 
   return (
-    <section className="rounded-[13px] border border-[var(--divider)] bg-[var(--fill-tertiary)] min-w-0">
+    <section
+      ref={sectionRef}
+      className="scroll-mt-[8px] rounded-[13px] border border-[var(--divider)] bg-[var(--fill-tertiary)] min-w-0"
+    >
       <button
         type="button"
         aria-expanded={open}

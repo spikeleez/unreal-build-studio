@@ -1,18 +1,14 @@
-import React from "react";
+import React, { useId } from "react";
 import { useTokenInsertion } from "../../hooks/useTokenInsertion";
 import { useI18n } from "../../i18n";
-import {
-  DEFAULT_OUTPUT_CHANNELS,
-  type OutputConfig,
-  type OutputDateFormat,
-  type OutputPlatformFormat,
-} from "../../types/models";
+import type { OutputConfig, OutputDateFormat, OutputPlatformFormat } from "../../types/models";
 import {
   FOLDER_OUTPUT_TOKENS,
   validateOutputPattern,
   ZIP_OUTPUT_TOKENS,
   type PatternValidationIssue,
 } from "../../utils/outputPattern";
+import { DraftTextField } from "../DraftTextField";
 import { ForgeTokenButton } from "../ForgeTokenButton";
 import { ForgeFieldLabel, ForgeSelect, ForgeTextField } from "../ForgeUI";
 
@@ -46,7 +42,9 @@ export const PatternIssue: React.FC<{ issue: PatternValidationIssue }> = ({ issu
 
 export interface OutputNamingEditorProps {
   config: OutputConfig;
-  channels: string[];
+  /** Channels already used by any project, offered as suggestions. */
+  knownChannels: string[];
+  onAddChannel: (channel: string) => void;
   producesZip: boolean;
   keepsFolder: boolean;
   onPatch: (partial: Partial<OutputConfig>) => void;
@@ -55,7 +53,8 @@ export interface OutputNamingEditorProps {
 /** Patterns that name the folders and the .zip. Clicking a key inserts it in the last field used. */
 export const OutputNamingEditor: React.FC<OutputNamingEditorProps> = ({
   config,
-  channels,
+  knownChannels,
+  onAddChannel,
   producesZip,
   keepsFolder,
   onPatch,
@@ -93,12 +92,7 @@ export const OutputNamingEditor: React.FC<OutputNamingEditorProps> = ({
   const tokens =
     insertion.activeField === "zipNamePattern" ? ZIP_OUTPUT_TOKENS : FOLDER_OUTPUT_TOKENS;
 
-  const channelOptions = [
-    ...new Set([
-      ...(channels.length > 0 ? channels : DEFAULT_OUTPUT_CHANNELS),
-      ...(config.channel ? [config.channel] : []),
-    ]),
-  ];
+  const channelListId = useId();
 
   return (
     <>
@@ -155,18 +149,22 @@ export const OutputNamingEditor: React.FC<OutputNamingEditorProps> = ({
           </ForgeSelect>
         </ForgeFieldLabel>
         <ForgeFieldLabel label={t("Canal", "Channel")}>
-          <ForgeSelect
+          <DraftTextField
             aria-label={t("Canal", "Channel")}
+            list={channelListId}
             value={config.channel ?? ""}
-            onChange={(e) => onPatch({ channel: e.target.value })}
-          >
-            <option value="">{t("Nenhum", "None")}</option>
-            {channelOptions.map((channel) => (
-              <option key={channel} value={channel}>
-                {channel}
-              </option>
+            onCommit={(raw) => {
+              const channel = raw.trim().replace(/[\\/]/g, "-");
+              onPatch({ channel });
+              if (channel && !knownChannels.includes(channel)) onAddChannel(channel);
+            }}
+            placeholder={t("Nenhum", "None")}
+          />
+          <datalist id={channelListId}>
+            {knownChannels.map((channel) => (
+              <option key={channel} value={channel} />
             ))}
-          </ForgeSelect>
+          </datalist>
         </ForgeFieldLabel>
       </div>
     </>

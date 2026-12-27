@@ -1,7 +1,7 @@
 import React from "react";
 import { api } from "../../api/tauri";
 import { useI18n } from "../../i18n";
-import { DraftTextField } from "./DraftTextField";
+import { DraftTextField } from "../DraftTextField";
 
 export interface SteamSdkFolderFieldProps {
   value: string;

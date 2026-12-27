@@ -15,7 +15,7 @@ import {
   ForgeTextField,
 } from "../ForgeUI";
 import { useMotionTokens } from "../motion/MotionPreference";
-import { DraftTextField } from "./DraftTextField";
+import { DraftTextField } from "../DraftTextField";
 
 const DEFAULT_MAPPING: SteamFileMapping = { localPath: "*", depotPath: ".", recursive: true };
 

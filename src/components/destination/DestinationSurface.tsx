@@ -20,6 +20,7 @@ import {
 } from "../surface/ForgeSurface";
 import { BuildStorageSection } from "./BuildStorageSection";
 import { CloudFolderSection } from "./CloudFolderSection";
+import { CopyTargetsSection } from "./CopyTargetsSection";
 import { resolveCloudTarget } from "./cloudTarget";
 import { describeDestination } from "./destinationModel";
 import { PatternIssue } from "./OutputNamingEditor";
@@ -47,8 +48,6 @@ export const DestinationSurface: React.FC<SurfaceProps<"destination">> = () => {
   const destination = describeDestination(profile, settings, t);
   const inCloud = destination.kind === "google_drive";
   const keepsLocalCopy = !inCloud || !target.deleteLocalAfterUpload;
-  const copyTargets = settings.storageTargets ?? [];
-  const copyTargetIds = config.storageTargetIds ?? [];
 
   const patch = (partial: Partial<OutputConfig>) =>
     changeProfile({ ...profile, outputConfig: { ...config, ...partial } });
@@ -167,26 +166,10 @@ export const DestinationSurface: React.FC<SurfaceProps<"destination">> = () => {
 
       <SurfaceSection>
         <div className="flex flex-col gap-[8px]">
-          {copyTargets.length > 0 && (
-            <SurfaceRows>
-              {copyTargets.map((copyTarget) => (
-                <SurfaceToggleRow
-                  key={copyTarget.id}
-                  label={t(`Copiar para ${copyTarget.label}`, `Copy to ${copyTarget.label}`)}
-                  hint={copyTarget.rootPath}
-                  disabled={!copyTarget.enabled}
-                  checked={copyTargetIds.includes(copyTarget.id)}
-                  onChange={(v) =>
-                    patch({
-                      storageTargetIds: v
-                        ? [...copyTargetIds, copyTarget.id]
-                        : copyTargetIds.filter((id) => id !== copyTarget.id),
-                    })
-                  }
-                />
-              ))}
-            </SurfaceRows>
-          )}
+          <CopyTargetsSection
+            selectedIds={config.storageTargetIds ?? []}
+            onSelect={(storageTargetIds) => patch({ storageTargetIds })}
+          />
           <BuildStorageSection config={config} onPatch={patch} />
           {keepsLocalCopy && (
             <SurfaceAdvanced id="destination" flush>

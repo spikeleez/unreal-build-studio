@@ -52,6 +52,7 @@ function flattenWorkspace(c: AppController, profile: BuildProfile, settings: Glo
     diskInfo: c.environment.diskInfo,
     sdkInfo: c.environment.sdkInfo,
     rescanning: c.environment.rescanning,
+    discoverEnvironment: c.environment.discoverEnvironment,
     refreshDiskAndSdk: c.environment.refreshDiskAndSdk,
     inspectSteamSdk: c.environment.inspectSteamSdk,
     updateStatus: c.updates.updateStatus,

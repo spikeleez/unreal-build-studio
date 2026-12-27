@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { useLatestRef } from "../../hooks/useLatestRef";
-import { ForgeTextField } from "../ForgeUI";
+import { useLatestRef } from "../hooks/useLatestRef";
+import { ForgeTextField } from "./ForgeUI";
 
 export type DraftTextFieldProps = Omit<
   React.ComponentProps<typeof ForgeTextField>,
