@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useRef, type Dispatch, type SetStateAction } from "react";
 import { api } from "../../api/tauri";
 import { useTauriEvent } from "../../hooks/useTauriEvent";
 import type {
@@ -72,6 +72,7 @@ export function useRunOutcome({
   t,
 }: RunOutcomeDeps): void {
   const { activeProfileId, profilesRef, setProfiles } = profilesState;
+  const earlierFailureRef = useRef<string | null>(null);
 
   const handlePipelineFinished = async (payload: PipelineFinishedEvent) => {
     const entry = payload.historyEntry ?? null;
@@ -79,9 +80,22 @@ export function useRunOutcome({
     const stageAtEnd = pipeline.progress?.stage || "build";
     const finishedProfileId = entry?.profileId ?? runningProfileId ?? activeProfileId;
 
-    if (!payload.continues) {
+    const error = payload.ok
+      ? null
+      : payload.error || t("Execução encerrada.", "Execution ended.");
+    const cancelled = error !== null && isCancellation(error, entry);
+
+    // Settled before any await: the next run of the queue can start while the history is read.
+    if (payload.continues) {
+      if (error && !cancelled) earlierFailureRef.current = error;
+    } else {
+      const failure = cancelled ? null : error ?? earlierFailureRef.current;
+      earlierFailureRef.current = null;
       pipeline.markStopped();
       setRunningProfileId(null);
+      if (failure) pipeline.markFailed(failure, stageAtEnd);
+      else if (cancelled) pipeline.markCancelled();
+      else pipeline.markSucceeded(mode);
       onFinished();
     }
 
@@ -105,8 +119,8 @@ export function useRunOutcome({
       language,
     };
 
-    if (payload.ok) {
-      if (!payload.continues) pipeline.markSucceeded(mode);
+    if (cancelled) return;
+    if (error === null) {
       const steamBranch = entry
         ? entry.steamBranch ?? ""
         : getAutoLiveBranch(profile?.steamConfig);
@@ -123,11 +137,6 @@ export function useRunOutcome({
       return;
     }
 
-    const error = payload.error || t("Execução encerrada.", "Execution ended.");
-    if (isCancellation(error, entry)) {
-      if (!payload.continues) pipeline.markCancelled();
-      return;
-    }
     if (payload.continues) {
       showToast(
         t(
@@ -135,9 +144,8 @@ export function useRunOutcome({
           `One build failed, the next one goes on: ${error}`
         )
       );
-    } else {
-      pipeline.markFailed(error, stageAtEnd);
-      if (MODES_WITHOUT_CARD_RESULT.has(mode)) showToast(error);
+    } else if (MODES_WITHOUT_CARD_RESULT.has(mode)) {
+      showToast(error);
     }
     await notifyPipelineFailed(settings, {
       ...bannerBase,
