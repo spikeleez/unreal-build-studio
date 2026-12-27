@@ -41,6 +41,22 @@ export interface QueuedBuild {
   enqueuedAt: string;
   status: QueuedBuildStatus;
   runId?: string | null;
+  batch?: BuildBatch | null;
+}
+
+export interface BuildVersionPin {
+  major: number;
+  minor: number;
+  patch: number;
+  buildNumber: number;
+  preRelease: string;
+  versionTemplate: string;
+}
+
+/** Links the configurations queued by a single build request, all built with the same version. */
+export interface BuildBatch {
+  id: string;
+  version?: BuildVersionPin | null;
 }
 
 export type QueuePausedReason = "user" | "failure" | "cancelled" | "restored";

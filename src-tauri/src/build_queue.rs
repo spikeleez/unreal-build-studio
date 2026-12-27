@@ -1,6 +1,6 @@
 use crate::models::{
-    BuildQueueSnapshot, BuildTrigger, PipelineActionMode, QueueMoveDirection, QueuedBuild,
-    QueuedBuildStatus, ScheduleBuildOverrides,
+    BuildBatch, BuildQueueSnapshot, BuildTrigger, BuildVersionPin, PipelineActionMode,
+    QueueMoveDirection, QueuedBuild, QueuedBuildStatus, ScheduleBuildOverrides,
 };
 use chrono::Utc;
 use uuid::Uuid;
@@ -73,6 +73,7 @@ impl BuildQueue {
             mode,
             trigger,
             ScheduleBuildOverrides::default(),
+            None,
         )
     }
 
@@ -83,6 +84,7 @@ impl BuildQueue {
         mode: PipelineActionMode,
         trigger: BuildTrigger,
         overrides: ScheduleBuildOverrides,
+        batch: Option<BuildBatch>,
     ) -> QueuedBuild {
         let item = QueuedBuild {
             id: Uuid::new_v4().to_string(),
@@ -94,6 +96,7 @@ impl BuildQueue {
             enqueued_at: Utc::now().to_rfc3339(),
             status: QueuedBuildStatus::Pending,
             run_id: None,
+            batch,
         };
         self.items.push(item.clone());
         item
@@ -201,6 +204,7 @@ impl BuildQueue {
     pub fn enqueue_batch_and_take_first(
         &mut self,
         entries: Vec<(String, String, PipelineActionMode, BuildTrigger, ScheduleBuildOverrides)>,
+        batch: &BuildBatch,
         first_run_id: &str,
     ) -> Option<(QueuedBuild, Vec<String>)> {
         if entries.is_empty() || self.running().is_some() {
@@ -240,11 +244,21 @@ impl BuildQueue {
                 } else {
                     None
                 },
+                batch: Some(batch.clone()),
             });
         }
         let first = built[0].clone();
         self.items.splice(insert_at..insert_at, built);
         Some((first, ids))
+    }
+
+    /// Fixes the version of the configurations of a batch still in the queue. The first pin wins.
+    pub fn pin_batch_version(&mut self, batch_id: &str, version: &BuildVersionPin) {
+        for batch in self.items.iter_mut().filter_map(|item| item.batch.as_mut()) {
+            if batch.id == batch_id && batch.version.is_none() {
+                batch.version = Some(version.clone());
+            }
+        }
     }
 
     pub fn drop_items(&mut self, item_ids: &[String]) {
@@ -300,6 +314,17 @@ mod tests {
             queue.enqueue(p, p, PipelineActionMode::FullPipeline, BuildTrigger::queue());
         }
         queue
+    }
+
+    fn pin(build_number: u32) -> BuildVersionPin {
+        BuildVersionPin {
+            major: 0,
+            minor: 1,
+            patch: 0,
+            build_number,
+            pre_release: "dev".to_string(),
+            version_template: "{major}.{minor}.{patch}.{build}".to_string(),
+        }
     }
 
     fn order(queue: &BuildQueue) -> Vec<String> {
@@ -425,6 +450,10 @@ mod tests {
                         ship_ov.clone(),
                     ),
                 ],
+                &BuildBatch {
+                    id: "batch".into(),
+                    version: Some(pin(21)),
+                },
                 "run-dev",
             )
             .expect("batch should start");
@@ -439,5 +468,39 @@ mod tests {
         assert_eq!(queue.complete("run-dev", true, false), QueueCompletion::Continue);
         let second = queue.take_next().expect("second config should follow");
         assert_eq!(second.overrides, ship_ov);
+        assert_eq!(second.batch.and_then(|b| b.version), Some(pin(21)));
+    }
+
+    #[test]
+    fn version_pin_reaches_only_its_batch_and_survives_a_restart() {
+        let batch = |id: &str| {
+            Some(BuildBatch {
+                id: id.to_string(),
+                version: None,
+            })
+        };
+        let mut queue = BuildQueue::default();
+        for (profile, group) in [("a", batch("one")), ("a", batch("one")), ("b", batch("two")), ("c", None)] {
+            queue.enqueue_with_overrides(
+                profile,
+                profile,
+                PipelineActionMode::UnrealOnly,
+                BuildTrigger::queue(),
+                ScheduleBuildOverrides::default(),
+                group,
+            );
+        }
+
+        queue.pin_batch_version("one", &pin(21));
+        queue.pin_batch_version("one", &pin(22));
+
+        let restored = BuildQueue::from_snapshot(queue.snapshot());
+        let versions: Vec<Option<u32>> = restored
+            .snapshot()
+            .items
+            .into_iter()
+            .map(|item| item.batch.and_then(|b| b.version).map(|v| v.build_number))
+            .collect();
+        assert_eq!(versions, vec![Some(21), Some(21), None, None]);
     }
 }

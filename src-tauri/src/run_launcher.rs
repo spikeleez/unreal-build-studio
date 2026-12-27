@@ -1,6 +1,6 @@
 use crate::models::{
-    BuildConfiguration, BuildProfile, BuildTrigger, GlobalSettings, PipelineActionMode,
-    ScheduleBuildOverrides,
+    BuildConfiguration, BuildProfile, BuildTrigger, BuildVersionPin, GlobalSettings,
+    PipelineActionMode, ScheduleBuildOverrides,
 };
 use crate::runner::ActiveRunControl;
 use crate::{app_updater, pipeline, queue_dispatcher, storage, AppState};
@@ -18,6 +18,8 @@ pub struct PipelineLaunchRequest {
     pub persist_profile: bool,
     /// Applied after the profile is persisted, so they affect this run only.
     pub overrides: ScheduleBuildOverrides,
+    /// Replaces the profile's version for this run only: the one its batch started with.
+    pub version: Option<BuildVersionPin>,
     pub run_id: Option<String>,
 }
 
@@ -90,6 +92,9 @@ fn prepare_run(
         request.profile.clone()
     };
     queue_dispatcher::apply_schedule_overrides(&mut profile, &request.overrides);
+    if let Some(version) = &request.version {
+        version.apply_to(&mut profile.version_config);
+    }
     let settings = storage::load_settings(&state.data_dir)?;
     Ok((profile, settings))
 }
