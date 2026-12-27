@@ -27,6 +27,7 @@ import {
 import { api } from "../api/tauri";
 import { BuildLogSummaryCard } from "../components/BuildLogSummaryCard";
 import { buildTriggerLabel } from "../utils/automationLabels";
+import { steamBuildsUrl } from "../utils/steamBranch";
 import { useRememberedState } from "../hooks/useRememberedState";
 
 export const HistoryView: React.FC<{
@@ -411,6 +412,11 @@ export const BuildDetailsView: React.FC<{
                     `${entry.version} está na ${entry.steamBranch}.`,
                     `${entry.version} is live on ${entry.steamBranch}.`
                   )
+                : entry.steamUploaded && !entry.steamPreview
+                ? t(
+                    `${entry.version} foi enviada para a Steam, sem branch ativa.`,
+                    `${entry.version} was uploaded to Steam, not live on any branch.`
+                  )
                 : entry.status === "success"
                 ? t(
                     `${entry.version} está pronta na sua máquina.`,
@@ -499,7 +505,7 @@ export const BuildDetailsView: React.FC<{
                 <ForgeButton
                   onClick={() => {
                     const url = entry.steamAppId
-                      ? `https://partner.steamgames.com/apps/builds/${entry.steamAppId}`
+                      ? steamBuildsUrl(entry.steamAppId)
                       : "https://partner.steamgames.com/";
                     void openUrl(url);
                   }}

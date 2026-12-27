@@ -1052,6 +1052,23 @@ pub struct SteamConfig {
     pub depots: Vec<SteamDepotConfig>,
 }
 
+impl SteamConfig {
+    /// Steam only accepts a build on its public branch when it is set live on the Steamworks site.
+    pub fn targets_default_branch(&self) -> bool {
+        self.set_live_branch.trim().eq_ignore_ascii_case("default")
+    }
+
+    /// Branch the upload itself sets live, if any.
+    pub fn auto_live_branch(&self) -> Option<&str> {
+        let branch = self.set_live_branch.trim();
+        (!branch.is_empty() && !self.targets_default_branch()).then_some(branch)
+    }
+
+    pub fn builds_page_url(&self) -> String {
+        format!("https://partner.steamgames.com/apps/builds/{}", self.app_id.trim())
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum WebhookProvider {

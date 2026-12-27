@@ -200,11 +200,7 @@ fn steam_line(run: &PlannedRun) -> String {
         .filter(|d| d.enabled)
         .map(|d| d.depot_id.as_str())
         .collect();
-    let branch = if steam.set_live_branch.trim().is_empty() {
-        "nenhuma (sem setlive)".to_string()
-    } else {
-        steam.set_live_branch.trim().to_string()
-    };
+    let branch = steam.auto_live_branch().unwrap_or("nenhuma (sem setlive)");
     let kind = if steam.preview_only {
         "preview, sem upload"
     } else {

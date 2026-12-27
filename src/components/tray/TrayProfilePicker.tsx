@@ -24,9 +24,8 @@ const AccentDot: React.FC<{ accent: TrayProfileSummary["accentColor"]; size: num
 };
 
 function describeProfile(profile: TrayProfileSummary): string {
-  return `${profile.configuration} · ${profile.engineLabel || "UE"} · Steam → ${
-    profile.steamBranchLabel || "default"
-  }`;
+  const steam = profile.steamBranchLabel ? `Steam → ${profile.steamBranchLabel}` : "Steam";
+  return `${profile.configuration} · ${profile.engineLabel || "UE"} · ${steam}`;
 }
 
 export const TrayProfilePicker: React.FC<{

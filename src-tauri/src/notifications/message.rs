@@ -303,7 +303,7 @@ impl BuildNotification {
                 None
             },
             steam_branch: if steam_enabled && is_success_like {
-                non_empty(&profile.steam_config.set_live_branch)
+                profile.steam_config.auto_live_branch().map(str::to_string)
             } else {
                 None
             },

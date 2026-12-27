@@ -103,18 +103,25 @@ export function describePipelineSuccess(
     case "steam_only":
       return {
         title: t("Envio à Steam concluído", "Steam upload completed"),
-        body: t(
-          `Artefato enviado para a branch ${steamBranch} na Steam.`,
-          `Artifact uploaded to Steam branch ${steamBranch}.`
-        ),
+        body: steamBranch
+          ? t(
+              `Artefato enviado para a branch ${steamBranch} na Steam.`,
+              `Artifact uploaded to Steam branch ${steamBranch}.`
+            )
+          : t(
+              "Artefato enviado para a Steam, sem ativar nenhuma branch.",
+              "Artifact uploaded to Steam without setting any branch live."
+            ),
       };
     default:
       return {
         title: t("Pipeline concluída", "Pipeline completed"),
-        body: t(
-          `Git sincronizado, build gerada e envio para ${steamBranch} concluído.`,
-          `Git synced, build packaged, and uploaded to ${steamBranch}.`
-        ),
+        body: steamBranch
+          ? t(
+              `Git sincronizado, build gerada e envio para ${steamBranch} concluído.`,
+              `Git synced, build packaged, and uploaded to ${steamBranch}.`
+            )
+          : t("Todas as etapas foram concluídas.", "All steps completed."),
       };
   }
 }

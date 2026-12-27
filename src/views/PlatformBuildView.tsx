@@ -66,6 +66,8 @@ import {
 import { useBuildWorkflow, type BuildWorkflowMode } from "../app/hooks/useBuildWorkflow";
 import { ForgeChoiceButton } from "../components/ForgeChoiceButton";
 import { PROJECT_PAGE_COLUMN } from "../components/projectPage/ProjectPageBody";
+import { SteamDefaultBranchNotice } from "../components/SteamDefaultBranchNotice";
+import { getAutoLiveBranch } from "../utils/steamBranch";
 
 export type PlatformWorkflowMode = BuildWorkflowMode;
 
@@ -722,6 +724,8 @@ export const PlatformBuildView: React.FC<{
                 </div>
               </div>
 
+              <SteamDefaultBranchNotice config={sc} />
+
               {/* Active Depots Summary */}
               <div className="flex flex-col gap-[5px]">
                 <div className="flex items-center justify-between">
@@ -820,7 +824,7 @@ export const PlatformBuildView: React.FC<{
                     ? t("Steam ignorado", "Steam skipped")
                     : sc.previewOnly
                     ? `Steam Preview (${sc.appId || "—"})`
-                    : `Steam (${sc.setLiveBranch.trim() || "default"})`
+                    : `Steam (${getAutoLiveBranch(sc) || "upload"})`
                 }
               />
             </div>

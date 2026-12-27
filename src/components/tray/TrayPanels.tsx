@@ -141,7 +141,6 @@ interface ConfirmCopy {
   confirmLabel: string;
   variant: "primary" | "danger";
   details: Array<[string, string]>;
-  warning: string | null;
 }
 
 function useConfirmCopy(
@@ -150,11 +149,8 @@ function useConfirmCopy(
   profile: TrayProfileSummary | null
 ): ConfirmCopy {
   const { t } = useI18n();
-  const steamBranch = profile?.steamBranchLabel?.trim() || "default";
-  const isPublicBranch = steamBranch.toLowerCase() === "default";
-  const steamWarning = isPublicBranch
-    ? t("Destino: branch pública (default) da Steam.", "Target: Steam public (default) branch.")
-    : null;
+  const liveBranch = profile?.steamBranchLabel ?? "";
+  const steamTarget = liveBranch || t("sem ativar branch", "no branch set live");
   const profileName = profile?.name || t("Perfil ativo", "Active profile");
 
   if (action === "cancel") {
@@ -166,7 +162,6 @@ function useConfirmCopy(
         [t("Perfil", "Profile"), profileName],
         [t("Etapa", "Step"), snapshot?.stage || "—"],
       ],
-      warning: null,
     };
   }
 
@@ -175,14 +170,15 @@ function useConfirmCopy(
     const version = snapshot?.latestBuildVersion || profile?.versionLabel || "v1.0.0";
     return {
       title: t("Enviar a última build para a Steam?", "Upload the latest build to Steam?"),
-      confirmLabel: t(`Enviar para ${steamBranch}`, `Upload to ${steamBranch}`),
+      confirmLabel: liveBranch
+        ? t(`Enviar para ${liveBranch}`, `Upload to ${liveBranch}`)
+        : t("Enviar para a Steam", "Upload to Steam"),
       variant: "primary",
       details: [
         [t("Perfil", "Profile"), profileName],
         [t("Artefato", "Artifact"), `#${build} · ${version}`],
-        ["Steam", steamBranch],
+        ["Steam", steamTarget],
       ],
-      warning: steamWarning,
     };
   }
 
@@ -193,9 +189,8 @@ function useConfirmCopy(
     details: [
       [t("Perfil", "Profile"), profileName],
       [t("Versão", "Version"), `#${profile?.buildNumber ?? 1} · ${profile?.versionLabel || "v1.0.0"}`],
-      ["Steam", steamBranch],
+      ["Steam", steamTarget],
     ],
-    warning: steamWarning,
   };
 }
 
@@ -219,9 +214,6 @@ export const TrayConfirmPanel: React.FC<{
           </div>
         ))}
       </dl>
-      {copy.warning && (
-        <p className="m-0 text-[11px] leading-[14px] text-[var(--yellow)]">{copy.warning}</p>
-      )}
       <div className="grid grid-cols-2 gap-[6px]">
         <TrayButton label={t("Voltar", "Back")} onClick={onCancel} />
         <TrayButton variant={copy.variant} label={copy.confirmLabel} onClick={onConfirm} />

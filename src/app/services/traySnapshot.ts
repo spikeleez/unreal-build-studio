@@ -11,6 +11,7 @@ import type {
   TraySnapshot,
 } from "../../types/models";
 import { normalizeThemeMode, resolveEngineForProfile } from "../../utils/format";
+import { getAutoLiveBranch } from "../../utils/steamBranch";
 import type { PipelineStageTrack } from "../hooks/usePipelineRun";
 
 export interface TraySnapshotInput {
@@ -65,7 +66,7 @@ export function buildTraySnapshot({
       accentColor: p.accentColor || "mint",
       configuration: p.unrealConfig.configuration,
       engineLabel: eng ? `UE ${eng.version}` : "UE",
-      steamBranchLabel: p.steamConfig.setLiveBranch?.trim() || "default",
+      steamBranchLabel: getAutoLiveBranch(p.steamConfig),
       buildNumber: ver.buildNumber,
       versionLabel: `v${ver.major}.${ver.minor}.${ver.patch}`,
     };

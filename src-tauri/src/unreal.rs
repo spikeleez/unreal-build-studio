@@ -904,15 +904,40 @@ pub fn archived_dir_candidates(platform: &str, is_server: bool) -> Vec<String> {
     names.iter().map(|n| n.to_string()).collect()
 }
 
+const MAX_WRAPPER_DIRS: usize = 3;
+
+/// Extracted zips wrap the build in folders that hold nothing else. Synced folders may add a `desktop.ini`.
+fn single_child_dir(dir: &Path) -> Option<PathBuf> {
+    let mut child = None;
+    for entry in fs::read_dir(dir).ok()?.flatten() {
+        if entry.file_name().eq_ignore_ascii_case("desktop.ini") {
+            continue;
+        }
+        let path = entry.path();
+        if child.is_some() || !path.is_dir() {
+            return None;
+        }
+        child = Some(path);
+    }
+    child
+}
+
 pub fn find_archived_target_dir(archive_dir: &Path, platform: &str, is_server: bool) -> Option<PathBuf> {
     if !archive_dir.exists() {
         return None;
     }
-    archived_dir_candidates(platform, is_server)
-        .into_iter()
-        .map(|name| archive_dir.join(name))
-        .find(|p| p.is_dir())
-        .or_else(|| Some(archive_dir.to_path_buf()))
+    let candidates = archived_dir_candidates(platform, is_server);
+    let mut current = archive_dir.to_path_buf();
+    for _ in 0..=MAX_WRAPPER_DIRS {
+        if let Some(found) = candidates.iter().map(|name| current.join(name)).find(|p| p.is_dir()) {
+            return Some(found);
+        }
+        match single_child_dir(&current) {
+            Some(child) => current = child,
+            None => break,
+        }
+    }
+    Some(archive_dir.to_path_buf())
 }
 
 #[cfg(test)]
@@ -972,6 +997,29 @@ mod tests {
         assert!(!archived_dir_candidates("Win64", false).contains(&"WindowsServer".to_string()));
         assert_eq!(archived_dir_candidates("Linux", true)[0], "LinuxServer");
         assert_eq!(archived_dir_candidates("Android", true)[0], "AndroidServer");
+    }
+
+    #[test]
+    fn archived_target_is_found_inside_wrapper_folders() {
+        let root = std::env::temp_dir().join(format!("ubs_archive_{}", uuid::Uuid::new_v4()));
+        let picked = root.join("Game-Win64Shipping");
+        let platform_dir = picked.join("Game-Win64Shipping").join("Windows");
+        fs::create_dir_all(platform_dir.join("Engine")).unwrap();
+        fs::write(platform_dir.join("Game.exe"), b"exe").unwrap();
+        fs::write(picked.join("desktop.ini"), b"").unwrap();
+
+        assert_eq!(find_archived_target_dir(&picked, "Win64", false), Some(platform_dir.clone()));
+        assert_eq!(
+            find_archived_target_dir(&picked.join("Game-Win64Shipping"), "Win64", false),
+            Some(platform_dir.clone())
+        );
+        assert_eq!(find_archived_target_dir(&platform_dir, "Win64", false), Some(platform_dir.clone()));
+
+        // Two builds side by side are ambiguous, so the picked folder is kept.
+        fs::create_dir_all(root.join("Game-Win64Development").join("Windows")).unwrap();
+        assert_eq!(find_archived_target_dir(&root, "Win64", false), Some(root.clone()));
+
+        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]

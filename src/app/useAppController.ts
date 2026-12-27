@@ -24,6 +24,7 @@ import {
   formatSubmoduleSyncMessage,
   normalizeThemeMode,
 } from "../utils/format";
+import { getAutoLiveBranch } from "../utils/steamBranch";
 import { resolveUploadSourceDir } from "../utils/uploadSource";
 import { useLatestRef } from "../hooks/useLatestRef";
 import { useAutomationRunEvents } from "../hooks/useAutomationRunEvents";
@@ -1261,9 +1262,7 @@ export function useAppController() {
     const buildNum =
       payload.historyEntry?.buildNumber ?? refreshedActive?.versionConfig.buildNumber ?? 1;
     const steamBranch =
-      payload.historyEntry?.steamBranch ||
-      refreshedActive?.steamConfig.setLiveBranch?.trim() ||
-      "default";
+      payload.historyEntry?.steamBranch || getAutoLiveBranch(refreshedActive?.steamConfig);
     const bannerBase = {
       subtitle: `${profName} · Build #${buildNum}`,
       theme: normalizeThemeMode(settings?.theme),

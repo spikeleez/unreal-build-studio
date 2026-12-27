@@ -9,6 +9,7 @@ import {
   ForgeSwitch,
   ForgeTextField,
 } from "../ForgeUI";
+import { SteamDefaultBranchNotice } from "../SteamDefaultBranchNotice";
 import { useI18n } from "../../i18n";
 import type {
   BuildProfile,
@@ -212,6 +213,7 @@ export const ProjectSteamPanel: React.FC<ProjectSteamPanelProps> = ({
               />
             </ForgeFieldLabel>
           )}
+          <SteamDefaultBranchNotice config={sc} />
 
           <div className="flex flex-col gap-[8px] pt-[2px]">
             <ForgeCheckbox
