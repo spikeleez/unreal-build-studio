@@ -26,4 +26,7 @@ export const runsApi = {
   /** Puts an uploaded build on the default branch, or finds out that it is already there. */
   releaseToDefault: (entryId: string) =>
     invoke<BuildHistoryEntry[]>("release_build_to_default", { entryId }),
+  /** Records that the build was published by hand on the Steamworks site. */
+  confirmOnDefault: (entryId: string) =>
+    invoke<BuildHistoryEntry[]>("confirm_build_on_default", { entryId }),
 };
