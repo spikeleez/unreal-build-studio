@@ -3,7 +3,7 @@ use crate::git_ops::{
 };
 use crate::models::{
     BuildSchedule, BuildTrigger, BuildTriggerKind, EnqueueBuildRequest, GitTargetMode,
-    ScheduleBranchCatalog, ScheduleBuildOverrides, ScheduleRuntimeState,
+    ScheduleBranchCatalog, ScheduleRuntimeState,
 };
 use crate::queue_dispatcher::enqueue_builds;
 use crate::schedule_triggers::{
@@ -37,10 +37,20 @@ impl BuildSchedulerState {
     }
 }
 
+/// What the schedule runs on each of the given profiles.
+fn schedule_requests(schedule: &BuildSchedule, profile_ids: &[String]) -> Vec<EnqueueBuildRequest> {
+    profile_ids
+        .iter()
+        .map(|profile_id| EnqueueBuildRequest {
+            sequence_id: schedule.sequence_id.clone(),
+            ..EnqueueBuildRequest::new(profile_id, schedule.mode.clone(), schedule.overrides.clone())
+        })
+        .collect()
+}
+
 struct ScheduleFiring {
     trigger: BuildTrigger,
-    profile_ids: Vec<String>,
-    overrides: ScheduleBuildOverrides,
+    requests: Vec<EnqueueBuildRequest>,
 }
 
 fn update_schedules<R>(
@@ -124,8 +134,7 @@ fn evaluate_git_schedule(
             let commit = observed.get(&profile_id).cloned();
             ScheduleFiring {
                 trigger: schedule_trigger(schedule, BuildTriggerKind::GitCommit, commit),
-                profile_ids: vec![profile_id],
-                overrides: schedule.overrides.clone(),
+                requests: schedule_requests(schedule, &[profile_id]),
             }
         })
         .collect();
@@ -148,8 +157,7 @@ fn evaluate_scheduled_fire(
     if !schedule.overrides.only_if_new_commits {
         let firing = ScheduleFiring {
             trigger: schedule_trigger(schedule, BuildTriggerKind::Schedule, None),
-            profile_ids: schedule.profile_ids.clone(),
-            overrides: schedule.overrides.clone(),
+            requests: schedule_requests(schedule, &schedule.profile_ids),
         };
         return (next_state, vec![firing]);
     }
@@ -177,8 +185,7 @@ fn evaluate_scheduled_fire(
     };
     let firing = ScheduleFiring {
         trigger: schedule_trigger(schedule, BuildTriggerKind::Schedule, commit),
-        profile_ids: detection.changed_profile_ids,
-        overrides: schedule.overrides.clone(),
+        requests: schedule_requests(schedule, &detection.changed_profile_ids),
     };
     (next_state, vec![firing])
 }
@@ -208,12 +215,12 @@ fn tick(app: &AppHandle) {
             ScheduleCheck::Fire => {
                 let (next_state, fire_list) =
                     evaluate_scheduled_fire(&data_dir, &schedule, &now_iso);
-                firings.extend(fire_list.into_iter().map(|f| (schedule.mode.clone(), f)));
+                firings.extend(fire_list);
                 state_updates.insert(schedule.id.clone(), (schedule.updated_at.clone(), next_state));
             }
             ScheduleCheck::PollRemote => {
                 let (next_state, git_firings) = evaluate_git_schedule(&data_dir, &schedule, &now_iso);
-                firings.extend(git_firings.into_iter().map(|f| (schedule.mode.clone(), f)));
+                firings.extend(git_firings);
                 state_updates.insert(schedule.id.clone(), (schedule.updated_at.clone(), next_state));
             }
             ScheduleCheck::Idle => {}
@@ -234,7 +241,7 @@ fn tick(app: &AppHandle) {
         Ok(())
     });
 
-    for (mode, firing) in firings {
+    for firing in firings {
         let still_current = firing
             .trigger
             .schedule_id
@@ -243,16 +250,7 @@ fn tick(app: &AppHandle) {
         if !still_current {
             continue;
         }
-        let requests: Vec<EnqueueBuildRequest> = firing
-            .profile_ids
-            .iter()
-            .map(|profile_id| EnqueueBuildRequest {
-                profile_id: profile_id.clone(),
-                mode: mode.clone(),
-                overrides: firing.overrides.clone(),
-            })
-            .collect();
-        if let Err(err) = enqueue_builds(app, &requests, &firing.trigger, true) {
+        if let Err(err) = enqueue_builds(app, &firing.requests, &firing.trigger, true) {
             record_schedule_error(app, firing.trigger.schedule_id.as_deref(), err);
         }
     }
@@ -365,15 +363,7 @@ pub async fn run_build_schedule_now(app: AppHandle, id: String) -> Result<usize,
         .find(|s| s.id == id)
         .ok_or_else(|| "Agendamento não encontrado.".to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
-        let requests: Vec<EnqueueBuildRequest> = schedule
-            .profile_ids
-            .iter()
-            .map(|profile_id| EnqueueBuildRequest {
-                profile_id: profile_id.clone(),
-                mode: schedule.mode.clone(),
-                overrides: schedule.overrides.clone(),
-            })
-            .collect();
+        let requests = schedule_requests(&schedule, &schedule.profile_ids);
         let trigger = schedule_trigger(&schedule, BuildTriggerKind::Schedule, None);
         enqueue_builds(&app, &requests, &trigger, false)
     })

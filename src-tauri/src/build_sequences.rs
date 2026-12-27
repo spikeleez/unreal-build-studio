@@ -2,6 +2,7 @@ use crate::models::{
     BuildAction, BuildConfiguration, BuildProfile, BuildSequence, BuildSource, BuildStep,
     EnqueueBuildRequest, PipelineActionMode, ProjectRunConfig, ScheduleBuildOverrides,
 };
+use crate::output_mgr::add_platform_to_names;
 use uuid::Uuid;
 
 /// A step with everything the project decides already filled in.
@@ -212,6 +213,24 @@ pub fn package_kinds(
         platforms.extend(platform.filter(|p| !platforms.contains(p)));
     }
     (configurations, platforms)
+}
+
+/// Puts the configuration and the platform in the folder and archive names when the project builds several of them.
+pub fn separate_package_names(
+    profile: &mut BuildProfile,
+    (mut configurations, mut platforms): (Vec<BuildConfiguration>, Vec<String>),
+) {
+    let current = &profile.unreal_config;
+    if !configurations.contains(&current.configuration) {
+        configurations.push(current.configuration.clone());
+    }
+    if !platforms.contains(&current.platform) {
+        platforms.push(current.platform.clone());
+    }
+    profile.unreal_config.configurations = configurations;
+    if platforms.len() > 1 {
+        add_platform_to_names(&mut profile.output_config);
+    }
 }
 
 #[cfg(test)]

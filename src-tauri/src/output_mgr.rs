@@ -323,7 +323,54 @@ pub fn split_stage_from_version_tokens(cfg: &mut OutputConfig) {
 }
 
 fn pattern_has_config_token(template: &str) -> bool {
-    template.to_ascii_lowercase().contains("{config}")
+    pattern_has_token(template, "{Config}")
+}
+
+fn pattern_has_token(template: &str, token: &str) -> bool {
+    template.to_ascii_lowercase().contains(&token.to_ascii_lowercase())
+}
+
+/// Puts the platform in folder and archive names that several platforms would otherwise share.
+pub fn add_platform_to_names(cfg: &mut OutputConfig) {
+    const PLATFORM: &str = "{Platform}";
+    let organization = match cfg.organization_pattern.trim() {
+        "" => DEFAULT_ORGANIZATION_PATTERN,
+        pattern => pattern,
+    };
+    let group_has_platform = cfg.organize_builds && pattern_has_token(organization, PLATFORM);
+
+    let folder = folder_name_template(cfg).to_string();
+    let mut folder_has_platform = pattern_has_token(&folder, PLATFORM);
+    if !folder_has_platform && !group_has_platform {
+        cfg.folder_name_pattern = format!("{folder}_{PLATFORM}");
+        folder_has_platform = true;
+    }
+
+    let archive = zip_name_template(cfg).to_string();
+    let archive_has_platform = pattern_has_token(&archive, PLATFORM)
+        || (folder_has_platform && pattern_has_token(&archive, "{FolderName}"))
+        || (group_has_platform && pattern_has_token(&archive, "{GroupName}"));
+    let is_beside_the_group = cfg.zip_output_dir.trim().is_empty() && group_has_platform;
+    if !archive_has_platform && !is_beside_the_group {
+        let stem = archive.strip_suffix(".zip").unwrap_or(&archive);
+        cfg.zip_name_pattern = format!("{stem}_{PLATFORM}.zip");
+    }
+}
+
+fn folder_name_template(cfg: &OutputConfig) -> &str {
+    match cfg.folder_name_pattern.trim() {
+        "" if cfg.organize_builds => "{ProjectName}",
+        "" => "{ProjectName}_{Config}_v{Version}-{Stage}",
+        _ => cfg.folder_name_pattern.as_str(),
+    }
+}
+
+fn zip_name_template(cfg: &OutputConfig) -> &str {
+    if cfg.zip_name_pattern.trim().is_empty() {
+        "{FolderName}.zip"
+    } else {
+        cfg.zip_name_pattern.as_str()
+    }
 }
 
 fn append_config_suffix_to_path(path: &mut PathBuf, config_name: &str) {
@@ -375,15 +422,7 @@ pub fn resolve_output_layout_with_now(
     };
 
     let folder_base = group_dir.as_deref().unwrap_or(&root_dir);
-    let folder_tpl = if cfg.folder_name_pattern.trim().is_empty() {
-        if cfg.organize_builds {
-            "{ProjectName}"
-        } else {
-            "{ProjectName}_{Config}_v{Version}-{Stage}"
-        }
-    } else {
-        cfg.folder_name_pattern.as_str()
-    };
+    let folder_tpl = folder_name_template(cfg);
     let folder_has_config = pattern_has_config_token(folder_tpl);
     let rendered_folder = render_output_template(folder_tpl, cfg, ctx, now, None, None);
     let mut folder_sub = sanitize_relative_subpath(&rendered_folder);
@@ -446,11 +485,7 @@ pub fn resolve_zip_path_with_now(
             .to_path_buf()
     };
 
-    let tpl = if cfg.zip_name_pattern.trim().is_empty() {
-        "{FolderName}.zip"
-    } else {
-        cfg.zip_name_pattern.as_str()
-    };
+    let tpl = zip_name_template(cfg);
     let rendered = render_output_template(
         tpl,
         cfg,
@@ -579,26 +614,30 @@ fn remove_retained_artifact<F>(
     }
 }
 
-#[cfg(test)]
+/// Kind of build the disk retention compares, so a Shipping build never replaces a Development one.
+#[derive(Debug, Clone, Copy)]
+pub struct RetentionScope<'a> {
+    pub profile_id: &'a str,
+    pub configuration: &'a str,
+    pub platform: &'a str,
+}
+
+impl RetentionScope<'_> {
+    /// Entries that only sent another build to Steam, or that Unreal left halfway, are not builds to keep or replace.
+    fn covers(&self, entry: &BuildHistoryEntry) -> bool {
+        entry.profile_id == self.profile_id
+            && entry.configuration.eq_ignore_ascii_case(self.configuration)
+            && entry.platform.eq_ignore_ascii_case(self.platform)
+            && entry.source_entry_id.is_none()
+            && !entry.has_partial_build()
+    }
+}
+
+/// Applies the disk retention of the project after a build of the given kind.
 pub fn enforce_retention_policy<F>(
     cfg: &OutputConfig,
     current_output: &Path,
-    profile_id: &str,
-    history: &[BuildHistoryEntry],
-    log: F,
-) where
-    F: FnMut(&str, &str),
-{
-    enforce_retention_policy_for_config(cfg, current_output, profile_id, None, history, log);
-}
-
-/// Applies disk retention, optionally scoped to a single `BuildConfiguration` so multi-config
-/// batches never prune a sibling configuration that just completed.
-pub fn enforce_retention_policy_for_config<F>(
-    cfg: &OutputConfig,
-    current_output: &Path,
-    profile_id: &str,
-    scope_configuration: Option<&str>,
+    scope: RetentionScope,
     history: &[BuildHistoryEntry],
     mut log: F,
 ) where
@@ -610,13 +649,8 @@ pub fn enforce_retention_policy_for_config<F>(
     let mut past_artifacts: Vec<RetainedArtifact> = Vec::new();
     let mut seen_keys = HashSet::new();
     for entry in history {
-        if entry.pinned || entry.profile_id != profile_id || entry.output_path.trim().is_empty() {
+        if entry.pinned || !scope.covers(entry) || entry.output_path.trim().is_empty() {
             continue;
-        }
-        if let Some(target_cfg) = scope_configuration {
-            if !entry.configuration.eq_ignore_ascii_case(target_cfg) {
-                continue;
-            }
         }
         let norm = normalize_path_key(&entry.output_path);
         if norm == cur_norm || !seen_keys.insert(norm) {
@@ -953,7 +987,7 @@ pub fn collect_disk_volume_info(root_path: &str, history: &[BuildHistoryEntry]) 
 
     for entry in history {
         let out_trimmed = entry.output_path.trim();
-        if out_trimmed.is_empty() {
+        if out_trimmed.is_empty() || entry.source_entry_id.is_some() {
             continue;
         }
         let norm = normalize_path_key(out_trimmed);
@@ -1357,9 +1391,18 @@ mod tests {
             config_variant: None,
             copies: Vec::new(),
             cloud_uploads: Vec::new(),
+            batch: None,
+            steam_target_branch: None,
+            steam_live: None,
+            source_entry_id: None,
         }];
 
-        enforce_retention_policy(&cfg, &cur_build, "p1", &history, |_, _| {});
+        let scope = RetentionScope {
+            profile_id: "p1",
+            configuration: "Development",
+            platform: "Win64",
+        };
+        enforce_retention_policy(&cfg, &cur_build, scope, &history, |_, _| {});
         assert!(!old_build.exists());
         assert!(!old_zip.exists());
         assert!(!old_group.exists());
@@ -1510,6 +1553,10 @@ mod tests {
             config_variant: None,
             copies: Vec::new(),
             cloud_uploads: Vec::new(),
+            batch: None,
+            steam_target_branch: None,
+            steam_live: None,
+            source_entry_id: None,
         };
 
         let history = vec![
@@ -1517,17 +1564,42 @@ mod tests {
             make_entry("h-ship", "Shipping", &root.join("MyGame_Shipping_old"), &ship_old_zip),
         ];
 
-        enforce_retention_policy_for_config(
-            &cfg,
-            &ship_cur,
-            "p1",
-            Some("Shipping"),
-            &history,
-            |_, _| {},
-        );
+        let scope = RetentionScope {
+            profile_id: "p1",
+            configuration: "Shipping",
+            platform: "Win64",
+        };
+        enforce_retention_policy(&cfg, &ship_cur, scope, &history, |_, _| {});
 
         assert!(dev_zip.is_file(), "Sibling Development zip must stay untouched");
         assert!(!ship_old_zip.exists(), "Older Shipping zip should be replaced");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn platforms_never_share_folders_or_archives() {
+        let root = std::env::temp_dir();
+        let names = |cfg: &OutputConfig| {
+            let mut separated = cfg.clone();
+            add_platform_to_names(&mut separated);
+            (separated.folder_name_pattern, separated.zip_name_pattern)
+        };
+
+        let mut cfg = sample_output_config(&root);
+        cfg.folder_name_pattern = "{ProjectName}_{Config}".to_string();
+        assert_eq!(
+            names(&cfg),
+            ("{ProjectName}_{Config}_{Platform}".to_string(), "{FolderName}.zip".to_string())
+        );
+
+        cfg.zip_name_pattern = "{ProjectName}-latest.zip".to_string();
+        assert_eq!(names(&cfg).1, "{ProjectName}-latest_{Platform}.zip");
+
+        cfg.organize_builds = true;
+        cfg.organization_pattern = "{Date}-{platform}".to_string();
+        assert_eq!(names(&cfg), (cfg.folder_name_pattern.clone(), cfg.zip_name_pattern.clone()));
+
+        cfg.zip_output_dir = "D:\\Zips".to_string();
+        assert_eq!(names(&cfg).1, "{ProjectName}-latest_{Platform}.zip");
     }
 }
