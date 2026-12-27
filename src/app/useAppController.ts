@@ -41,6 +41,7 @@ import { useSteamSessions } from "./hooks/useSteamSessions";
 import { useSurfaces } from "./hooks/useSurfaces";
 import { useTrayBridge } from "./hooks/useTrayBridge";
 import { useTraySnapshotSync } from "./hooks/useTraySnapshotSync";
+import { useVersionConflicts } from "./hooks/useVersionConflicts";
 import { useWorkspaceBootstrap } from "./hooks/useWorkspaceBootstrap";
 import { describeMcpProfileChange } from "./services/mcpNotifications";
 import { runAccentRevealTransition, runThemeRevealTransition } from "./services/themeTransition";
@@ -85,6 +86,7 @@ export function useAppController() {
   });
   const library = useProjectLibrary({ profilesState, project, activeProject, showToast, t });
   const cppCompile = useCppCompile(showToast, t);
+  useVersionConflicts(showToast, t);
   const gitActions = useGitActions({
     activeProfile,
     project,

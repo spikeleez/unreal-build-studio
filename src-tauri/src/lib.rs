@@ -600,21 +600,21 @@ async fn git_remove_build_copy(
 #[tauri::command]
 async fn get_version_outlook(
     state: State<'_, AppState>,
-    profile_id: String,
+    profile: BuildProfile,
     refresh: bool,
 ) -> Result<VersionOutlook, String> {
     let versions = state.versions();
-    run_blocking(move || versions.outlook(&profile_id, refresh)).await
+    run_blocking(move || versions.outlook(&profile, refresh)).await
 }
 
 #[tauri::command]
 async fn preview_version_choice(
     state: State<'_, AppState>,
-    profile_id: String,
+    profile: BuildProfile,
     choice: VersionChoice,
 ) -> Result<VersionPreview, String> {
     let versions = state.versions();
-    run_blocking(move || versions.preview(&profile_id, &choice)).await
+    run_blocking(move || versions.preview(&profile, &choice)).await
 }
 
 #[tauri::command]

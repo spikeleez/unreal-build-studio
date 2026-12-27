@@ -163,7 +163,6 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
             width: placement?.width,
             minWidth,
             maxHeight: placement?.maxHeight,
-            visibility: placement ? "visible" : "hidden",
             transformOrigin: placement?.placeAbove ? "bottom center" : "top center",
             backdropFilter: "blur(10px)",
           }}
