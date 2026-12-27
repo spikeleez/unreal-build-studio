@@ -113,6 +113,14 @@ export function describePipelineSuccess(
               "Artifact uploaded to Steam without setting any branch live."
             ),
       };
+    case "steam_login_test":
+      return {
+        title: t("Conta Steam conectada", "Steam account connected"),
+        body: t(
+          "Os próximos envios entram sem pedir o Steam Guard.",
+          "The next uploads sign in without asking for Steam Guard."
+        ),
+      };
     default:
       return {
         title: t("Pipeline concluída", "Pipeline completed"),
