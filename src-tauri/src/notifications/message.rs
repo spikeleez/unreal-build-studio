@@ -1,6 +1,6 @@
 use crate::models::{
     AppLanguage, BuildHistoryEntry, BuildProfile, BuildStatus, BuildTrigger, BuildTriggerKind,
-    CloudLinkInfo,
+    CloudLinkInfo, SteamLiveStatus,
 };
 use serde::Serialize;
 use std::path::Path;
@@ -130,6 +130,25 @@ fn project_name_of(profile: &BuildProfile) -> String {
         .unwrap_or_else(|| profile.name.clone())
 }
 
+/// Steam branch of a finished upload, saying what is missing when the build is not live there yet.
+fn steam_branch_of(entry: &BuildHistoryEntry, language: &AppLanguage) -> Option<String> {
+    let missing = match entry.steam_live {
+        None | Some(SteamLiveStatus::Live) => return entry.steam_branch.as_deref().and_then(non_empty),
+        Some(SteamLiveStatus::AwaitingConfirmation) => {
+            ("falta confirmar no celular", "waiting for phone confirmation")
+        }
+        Some(SteamLiveStatus::Manual | SteamLiveStatus::Failed) => {
+            ("falta publicar na Steam", "not published on Steam yet")
+        }
+    };
+    let missing = match language {
+        AppLanguage::PtBr => missing.0,
+        AppLanguage::En => missing.1,
+    };
+    let branch = entry.steam_target_branch.as_deref().and_then(non_empty)?;
+    Some(format!("{branch} ({missing})"))
+}
+
 impl BuildNotification {
     pub fn started(
         run_id: &str,
@@ -177,7 +196,6 @@ impl BuildNotification {
     pub fn finished(entry: &BuildHistoryEntry, language: AppLanguage) -> Self {
         Self {
             event: BuildNotificationEvent::from_status(&entry.status),
-            language,
             run_id: entry.id.clone(),
             profile_name: entry.profile_name.clone(),
             project_name: entry.project_name.clone(),
@@ -191,7 +209,8 @@ impl BuildNotification {
             duration_secs: Some(entry.duration_secs),
             steam_app_id: entry.steam_app_id.as_deref().and_then(non_empty),
             steam_build_id: entry.steam_build_id.as_deref().and_then(non_empty),
-            steam_branch: entry.steam_branch.as_deref().and_then(non_empty),
+            steam_branch: steam_branch_of(entry, &language),
+            language,
             error_message: entry.error_message.as_deref().and_then(non_empty),
             trigger: entry.trigger.clone(),
             timestamp: entry.finished_at.clone(),

@@ -2,10 +2,10 @@ use super::super::args::ToolArgs;
 use super::super::registry::{
     empty_schema, object_schema, ApprovalDraft, ToolContext, ToolRegistry, ToolRisk, ToolSpec,
 };
-use super::run_requests::{mode_label, storage_targets, PlannedRun};
+use super::run_requests::{storage_targets, PlannedClick};
 use super::to_value;
 use crate::build_scheduler;
-use crate::models::{BuildSchedule, ScheduleTrigger};
+use crate::models::{BuildSchedule, EnqueueBuildRequest, ScheduleTrigger};
 use crate::services::run_blocking;
 use serde_json::{json, Value};
 
@@ -17,7 +17,7 @@ pub(super) fn register(registry: &mut ToolRegistry) {
         ToolSpec {
             name: "schedules_list",
             title: "Listar agendamentos",
-            description: "Automatic build schedules: profiles, mode, trigger (daily/interval/git_commit), overrides and last run state.",
+            description: "Automatic build schedules: profiles, mode or sequenceId (a saved sequence of its only profile), trigger (daily/interval/git_commit), overrides and last run state.",
             input_schema: empty_schema(),
             risk: ToolRisk::Read,
         },
@@ -141,21 +141,26 @@ async fn schedule_details(
     let ids = schedule.profile_ids.clone();
     let loaded =
         run_blocking(move || Ok(ids.iter().map(|id| profiles.get(id)).collect::<Vec<_>>())).await?;
-    let mut details = vec![
-        format!("Quando: {}", trigger_label(&schedule.trigger)),
-        format!("Modo: {}", mode_label(&schedule.mode)),
-    ];
+    let mut details = vec![format!("Quando: {}", trigger_label(&schedule.trigger))];
     let targets = storage_targets(ctx).await?;
     for profile in loaded {
         let profile = profile?;
-        let run = PlannedRun::new(profile, schedule.mode.clone(), schedule.overrides.clone())
-            .with_storage_targets(&targets);
-        let publishes = if run.publishes() {
+        let request = EnqueueBuildRequest {
+            sequence_id: schedule.sequence_id.clone(),
+            ..EnqueueBuildRequest::new(
+                &profile.id,
+                schedule.mode.clone(),
+                schedule.overrides.clone(),
+            )
+        };
+        let click = PlannedClick::new(profile, request, &targets)?;
+        let publishes = if click.publishes() {
             " · publica (Steam ou nuvem)"
         } else {
             ""
         };
-        details.push(format!("Perfil: {}{publishes}", run.profile.name));
+        details.push(format!("Roda {}{publishes}", click.label()));
+        details.extend(click.run_details());
     }
     Ok(details)
 }
@@ -225,7 +230,7 @@ async fn describe_run_now(ctx: &ToolContext, args: &ToolArgs) -> Result<Approval
     let schedule = find_schedule(ctx, &args.required_str("scheduleId")?)?;
     Ok(ApprovalDraft {
         title: format!("Rodar agora o agendamento \"{}\"", schedule.name),
-        summary: format!("{} build(s) entram na fila.", schedule.profile_ids.len()),
+        summary: "As builds deste agendamento entram na fila.".to_string(),
         details: schedule_details(ctx, &schedule).await?,
         grant: None,
     })

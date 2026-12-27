@@ -2022,6 +2022,19 @@ mod tests {
     }
 
     #[test]
+    fn webhook_tells_when_the_default_branch_is_still_missing_the_build() {
+        let mut entry = sample_history_entry(models::BuildStatus::Success);
+        entry.steam_branch = None;
+        entry.steam_target_branch = Some("default".to_string());
+        entry.steam_live = Some(models::SteamLiveStatus::Manual);
+        let branch = |language| {
+            notifications::BuildNotification::finished(&entry, language).steam_branch.unwrap()
+        };
+        assert_eq!(branch(models::AppLanguage::PtBr), "default (falta publicar na Steam)");
+        assert_eq!(branch(models::AppLanguage::En), "default (not published on Steam yet)");
+    }
+
+    #[test]
     fn webhook_failure_payload_carries_error_and_url_rules() {
         let mut entry = sample_history_entry(models::BuildStatus::Failed);
         entry.error_message = Some("Unreal BuildCookRun falhou com código 25.".to_string());

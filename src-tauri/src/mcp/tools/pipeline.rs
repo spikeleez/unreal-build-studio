@@ -1,11 +1,11 @@
 use super::super::args::ToolArgs;
 use super::super::host::McpHost;
 use super::super::registry::{
-    empty_schema, object_schema, ApprovalDraft, ToolContext, ToolRegistry, ToolRisk, ToolSpec,
+    object_schema, ApprovalDraft, ToolContext, ToolRegistry, ToolRisk, ToolSpec,
 };
 use super::super::run_monitor::RunMonitor;
 use super::outputs::resolve_source;
-use super::run_requests::{mode_label, mode_schema, overrides_schema, plan_from_args};
+use super::run_requests::{mode_label, mode_schema, plan_from_args, run_schema};
 use super::{load_profile, to_value};
 use crate::discovery;
 use crate::models::{BuildTrigger, PipelineActionMode};
@@ -69,17 +69,10 @@ pub(super) fn register(registry: &mut ToolRegistry) {
         ToolSpec {
             name: "pipeline_start",
             title: "Iniciar pipeline",
-            description: "Starts a build for a profile and returns its runId without waiting. Overrides apply to this run only. \
+            description: "Starts a build for a profile, or a saved sequence of builds, and returns the runId of the first one without waiting. The other builds of a sequence follow in the queue. Overrides apply to this run only. \
 The user approves in the app; local runs can be set to 'always allow' per profile, Steam uploads always ask. Only one run at a time: when busy, use queue_enqueue. \
 Follow with pipeline_wait or pipeline_status.",
-            input_schema: object_schema(
-                json!({
-                    "profileId": { "type": "string" },
-                    "mode": mode_schema(),
-                    "overrides": overrides_schema()
-                }),
-                &["profileId"],
-            ),
+            input_schema: run_schema(),
             risk: ToolRisk::Sensitive,
         },
         |ctx, args| async move { describe_start(&ctx, args).await },
@@ -107,13 +100,16 @@ Call again while finished is false.",
         ToolSpec {
             name: "pipeline_cancel",
             title: "Cancelar pipeline",
-            description: "Cancels the run in progress after the user approves in the app.",
-            input_schema: empty_schema(),
+            description: "Cancels the run in progress after the user approves in the app. The builds left in its sequence are dropped too, unless onlyCurrent is true.",
+            input_schema: object_schema(
+                json!({ "onlyCurrent": { "type": "boolean", "default": false } }),
+                &[],
+            ),
             risk: ToolRisk::Sensitive,
         },
         |ctx, _args| async move { describe_cancel(&ctx) },
-        |ctx, _args| async move {
-            runs::cancel(ctx.app(), false)?;
+        |ctx, args| async move {
+            runs::cancel(ctx.app(), args.optional_as("onlyCurrent")?.unwrap_or(false))?;
             Ok(json!({ "cancelRequested": true }))
         },
     );
@@ -188,21 +184,34 @@ async fn describe_start(ctx: &ToolContext, args: ToolArgs) -> Result<ApprovalDra
         return Err(BUSY_MESSAGE.to_string());
     }
     let planned = plan_from_args(ctx, &args).await?;
-    Ok(planned.approval(format!("Rodar o perfil \"{}\"", planned.profile.name)))
+    Ok(planned.approval(format!("Rodar {}", planned.label())))
 }
 
 async fn start(ctx: &ToolContext, args: ToolArgs) -> Result<Value, String> {
     let planned = plan_from_args(ctx, &args).await?;
     let summary = planned.summary();
+    let trigger = BuildTrigger::mcp(ctx.client());
+    let request = planned.request;
+    if let Some(id) = request.sequence_id {
+        let receipt = runs::start_click(
+            ctx.app().clone(),
+            request.profile_id,
+            runs::ClickTarget::Sequence { id },
+            request.overrides,
+            trigger,
+        )
+        .await?;
+        return Ok(json!({ "runId": receipt.run_id, "queued": receipt.queued, "run": summary }));
+    }
     let run_id = runs::start(
         ctx.app().clone(),
         runs::RunRequest {
             profile: planned.profile,
-            mode: planned.mode,
-            source: None,
-            trigger: BuildTrigger::mcp(ctx.client()),
+            mode: request.mode,
+            source: request.source,
+            trigger,
             persist_profile: false,
-            overrides: planned.overrides,
+            overrides: request.overrides,
         },
     )
     .await
@@ -213,7 +222,7 @@ async fn start(ctx: &ToolContext, args: ToolArgs) -> Result<Value, String> {
             e
         }
     })?;
-    Ok(json!({ "runId": run_id, "run": summary }))
+    Ok(json!({ "runId": run_id, "queued": false, "run": summary }))
 }
 
 async fn wait(ctx: &ToolContext, args: ToolArgs) -> Result<Value, String> {
