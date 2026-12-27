@@ -1,4 +1,5 @@
-import type { PipelineActionMode } from "../types/models";
+import type { Translate } from "../app/types";
+import type { BuildProfile, PipelineActionMode } from "../types/models";
 import type {
   BuildSchedule,
   BuildTrigger,
@@ -6,8 +7,6 @@ import type {
   ScheduleBuildOverrides,
   ScheduleTrigger,
 } from "../types/automation";
-
-type Translate = (pt: string, en: string) => string;
 
 export const QUEUEABLE_MODES: PipelineActionMode[] = [
   "full_pipeline",
@@ -21,15 +20,15 @@ export const QUEUEABLE_MODES: PipelineActionMode[] = [
 export function pipelineModeLabel(mode: PipelineActionMode, t: Translate): string {
   switch (mode) {
     case "full_pipeline":
-      return t("Pipeline completa", "Full pipeline");
+      return "Build + Steam";
     case "unreal_only":
-      return t("Somente build Unreal", "Unreal build only");
+      return "Build";
     case "git_only":
-      return t("Somente Git Sync", "Git sync only");
+      return t("Atualizar do Git", "Update from Git");
     case "zip_only":
-      return t("Somente ZIP", "ZIP only");
+      return t("Só gerar o ZIP", "ZIP only");
     case "steam_only":
-      return t("Somente upload Steam", "Steam upload only");
+      return t("Só Steam", "Steam only");
     case "compile_cpp":
       return t("Compilar C++", "Compile C++");
     case "generate_project_files":
@@ -37,6 +36,18 @@ export function pipelineModeLabel(mode: PipelineActionMode, t: Translate): strin
     case "steam_login_test":
       return t("Teste de login Steam", "Steam login test");
   }
+}
+
+/** Saved sequence that a schedule runs, or its plain action. */
+export function scheduleActionLabel(
+  schedule: Pick<BuildSchedule, "mode" | "sequenceId" | "profileIds">,
+  profiles: readonly BuildProfile[],
+  t: Translate
+): string {
+  if (!schedule.sequenceId) return pipelineModeLabel(schedule.mode, t);
+  const owner = profiles.find((profile) => profile.id === schedule.profileIds[0]);
+  const sequence = owner?.runConfig?.sequences.find((item) => item.id === schedule.sequenceId);
+  return sequence?.name || t("Sequência removida", "Removed sequence");
 }
 
 export function buildTriggerLabel(trigger: BuildTrigger | undefined, t: Translate): string {
@@ -98,28 +109,28 @@ export function scheduleTriggerSummary(
       if (trigger.weekdays.length === 0 || trigger.weekdays.length === 7) {
         return t(`Todos os dias às ${trigger.time}`, `Every day at ${trigger.time}`);
       }
+      const weekdays = [...trigger.weekdays].sort().join("");
+      if (weekdays === "12345") {
+        return t(`Seg a sex às ${trigger.time}`, `Mon to Fri at ${trigger.time}`);
+      }
+      if (weekdays === "06") {
+        return t(`Fim de semana às ${trigger.time}`, `Weekends at ${trigger.time}`);
+      }
       const days = WEEKDAYS.filter((d) => trigger.weekdays.includes(d.value))
         .map((d) => t(d.pt, d.en))
         .join(", ");
       return t(`${days} às ${trigger.time}`, `${days} at ${trigger.time}`);
     }
     case "interval":
-      return t(
-        `A cada ${trigger.everyMinutes} min`,
-        `Every ${trigger.everyMinutes} min`
-      );
+      return trigger.everyMinutes % 60 === 0
+        ? t(`A cada ${trigger.everyMinutes / 60}h`, `Every ${trigger.everyMinutes / 60}h`)
+        : t(`A cada ${trigger.everyMinutes} min`, `Every ${trigger.everyMinutes} min`);
     case "git_commit": {
       const cleanBranch = branchOverride?.trim();
       if (cleanBranch) {
-        return t(
-          `Novos commits em "${cleanBranch}" (a cada ${trigger.pollMinutes} min)`,
-          `New commits on "${cleanBranch}" (every ${trigger.pollMinutes} min)`
-        );
+        return t(`A cada commit em ${cleanBranch}`, `On every commit to ${cleanBranch}`);
       }
-      return t(
-        `Novos commits na branch do perfil (verifica a cada ${trigger.pollMinutes} min)`,
-        `New commits on the profile branch (checks every ${trigger.pollMinutes} min)`
-      );
+      return t("A cada commit novo", "On every new commit");
     }
   }
 }
@@ -131,7 +142,7 @@ export function scheduleOverridesBadges(
   if (!overrides) return [];
   const badges: string[] = [];
   if (overrides.branch?.trim()) {
-    badges.push(`branch: ${overrides.branch.trim()}`);
+    badges.push(overrides.branch.trim());
   }
   if (overrides.configuration) {
     badges.push(overrides.configuration);
@@ -147,16 +158,16 @@ export function scheduleOverridesBadges(
     badges.push(t("Sem ZIP", "No ZIP"));
   }
   if (overrides.steamPreviewOnly === true) {
-    badges.push(t("Steam Preview", "Steam Preview"));
+    badges.push(t("Simulação", "Dry run"));
   } else if (overrides.steamPreviewOnly === false) {
-    badges.push(t("Steam Real", "Steam Live"));
+    badges.push(t("Envio real", "Real upload"));
   }
   if (overrides.steamLiveBranch !== undefined && overrides.steamLiveBranch !== null) {
     const sb = overrides.steamLiveBranch.trim();
     badges.push(
       sb
         ? `Steam: ${sb}`
-        : t("Steam: sem branch live", "Steam: no live branch")
+        : t("Sem ativar branch", "No live branch")
     );
   }
   if (overrides.onlyIfNewCommits) {
@@ -171,37 +182,34 @@ export function formatNextScheduleRun(
   now = new Date()
 ): string {
   if (!schedule.enabled) {
-    return t("Agendamento pausado", "Schedule paused");
+    return t("Pausado", "Paused");
   }
   const trigger = schedule.trigger;
   if (trigger.kind === "git_commit") {
-    return t(
-      `Monitorando remoto a cada ${trigger.pollMinutes} min`,
-      `Polling remote every ${trigger.pollMinutes} min`
-    );
+    return t("No próximo commit", "On the next commit");
   }
   if (trigger.kind === "interval") {
     const refRaw = schedule.state?.lastTriggeredAt || schedule.updatedAt;
     const refMs = refRaw ? Date.parse(refRaw) : Number.NaN;
     if (Number.isNaN(refMs)) {
       return t(
-        `Próxima em até ${trigger.everyMinutes} min`,
-        `Next within ${trigger.everyMinutes} min`
+        `Em até ${trigger.everyMinutes} min`,
+        `Within ${trigger.everyMinutes} min`
       );
     }
     const targetMs = refMs + Math.max(5, trigger.everyMinutes) * 60_000;
     const diffMins = Math.ceil((targetMs - now.getTime()) / 60_000);
     if (diffMins <= 1) {
-      return t("Próxima: em instantes", "Next: shortly");
+      return t("Em instantes", "Shortly");
     }
     if (diffMins < 60) {
-      return t(`Próxima em ~${diffMins} min`, `Next in ~${diffMins} min`);
+      return t(`Em ${diffMins} min`, `In ${diffMins} min`);
     }
     const h = Math.floor(diffMins / 60);
     const m = diffMins % 60;
     return m > 0
-      ? t(`Próxima em ~${h}h ${m}m`, `Next in ~${h}h ${m}m`)
-      : t(`Próxima em ~${h}h`, `Next in ~${h}h`);
+      ? t(`Em ${h}h ${m}m`, `In ${h}h ${m}m`)
+      : t(`Em ${h}h`, `In ${h}h`);
   }
 
   const parts = trigger.time.split(":");
@@ -223,16 +231,16 @@ export function formatNextScheduleRun(
     const hhStr = String(hh).padStart(2, "0");
     const mmStr = String(mm).padStart(2, "0");
     if (offset === 0) {
-      return t(`Próxima: hoje às ${hhStr}:${mmStr}`, `Next: today at ${hhStr}:${mmStr}`);
+      return t(`Hoje às ${hhStr}:${mmStr}`, `Today at ${hhStr}:${mmStr}`);
     }
     if (offset === 1) {
-      return t(`Próxima: amanhã às ${hhStr}:${mmStr}`, `Next: tomorrow at ${hhStr}:${mmStr}`);
+      return t(`Amanhã às ${hhStr}:${mmStr}`, `Tomorrow at ${hhStr}:${mmStr}`);
     }
     const wd = WEEKDAYS.find((d) => d.value === weekday);
     const wdLabel = wd ? t(wd.pt, wd.en) : "";
     return t(
-      `Próxima: ${wdLabel} às ${hhStr}:${mmStr}`,
-      `Next: ${wdLabel} at ${hhStr}:${mmStr}`
+      `${wdLabel} às ${hhStr}:${mmStr}`,
+      `${wdLabel} at ${hhStr}:${mmStr}`
     );
   }
   return trigger.time;

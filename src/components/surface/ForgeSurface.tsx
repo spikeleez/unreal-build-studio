@@ -14,6 +14,21 @@ export const SurfaceBody: React.FC<{ children: React.ReactNode; className?: stri
   </div>
 );
 
+/** Stays at the bottom of the surface, for the few that only apply on a final click. */
+export const SurfaceFooter: React.FC<{ note?: string; children: React.ReactNode }> = ({
+  note,
+  children,
+}) => (
+  <div className="sticky bottom-0 z-10 px-[22px] py-[12px] border-t border-[var(--divider)] forge-ambient-window flex items-center justify-end gap-[8px]">
+    {note && (
+      <span className="min-w-0 flex-1 text-[11.5px] leading-[15px] text-[var(--label-secondary)]">
+        {note}
+      </span>
+    )}
+    {children}
+  </div>
+);
+
 export const SurfaceSection: React.FC<{
   title?: string;
   hint?: string;

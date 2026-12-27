@@ -371,12 +371,12 @@ export const api = {
     const res = await open({ directory: false, multiple: false, title, filters, defaultPath });
     return typeof res === "string" ? res : null;
   },
-  saveJsonFile: async (defaultPath: string) => {
-    const res = await save({
-      title: "Exportar Perfil de Build (JSON Seguro)",
-      defaultPath,
-      filters: [{ name: "JSON Profile", extensions: ["json"] }],
-    });
+  pickSavePath: async (
+    title: string,
+    defaultPath: string,
+    filter: { name: string; extensions: string[] }
+  ) => {
+    const res = await save({ title, defaultPath, filters: [filter] });
     return typeof res === "string" ? res : null;
   },
 

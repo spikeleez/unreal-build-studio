@@ -6,7 +6,8 @@ import { AppTitleBar } from "../../components/shell/AppTitleBar";
 import { TitleBarActions } from "../../components/shell/TitleBarActions";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useAppControllerContext } from "../AppControllerContext";
-import { PANEL_DOCK_QUERY, SurfaceHost } from "../surfaces/SurfaceHost";
+import { PANEL_DOCK_QUERY } from "../surfaces/panelLayout";
+import { SurfaceHost } from "../surfaces/SurfaceHost";
 import { SURFACE_REGISTRY } from "../surfaces/surfaceRegistry";
 
 /** Space between a docked panel and the Hub, plus the margin of the panel itself. */

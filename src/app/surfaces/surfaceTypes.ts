@@ -14,7 +14,8 @@ export interface SurfaceParamsMap {
   destination: Record<string, never>;
   git: Record<string, never>;
   notifications: Record<string, never>;
-  schedule: { scheduleId?: string };
+  /** Without `scheduleId`, `create` skips the list of the project and starts a new one. */
+  schedule: { scheduleId?: string; create?: boolean };
   sequence: { sequenceId?: string };
   settings: { section?: SettingsSectionId };
   steam: Record<string, never>;

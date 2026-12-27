@@ -1,0 +1,126 @@
+import React from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+  CloudDownload,
+  Folder,
+  Pin,
+  PinOff,
+  Radio,
+  RotateCcw,
+  SquareTerminal,
+  Upload,
+} from "lucide-react";
+import { runsApi } from "../../api/runs";
+import { api } from "../../api/tauri";
+import { useWorkspace } from "../../app/AppControllerContext";
+import { useI18n } from "../../i18n";
+import type { BuildHistoryEntry } from "../../types/models";
+import { isWaitingForDefault } from "../../utils/steamResult";
+
+export interface HistoryAction {
+  id: string;
+  label: string;
+  icon: React.ReactNode;
+  run: () => void;
+}
+
+const ICON_CLASS = "w-[13px] h-[13px]";
+
+/** What is still worth doing with a build of the history. */
+export function useHistoryActions(entry: BuildHistoryEntry): HistoryAction[] {
+  const { t } = useI18n();
+  const {
+    openSurface,
+    profile: activeProfile,
+    profiles,
+    refreshDiskAndSdk,
+    retryRun,
+    setHistory,
+    settings,
+    showToast,
+    startPipeline,
+  } = useWorkspace();
+
+  const project = profiles.find((item) => item.id === entry.profileId) ?? null;
+  const succeeded = entry.status === "success";
+  const driveLink = entry.cloudUploads?.find((upload) => upload.webViewLink)?.webViewLink;
+
+  const attempt = async (action: () => Promise<unknown>) => {
+    try {
+      await action();
+    } catch (e) {
+      showToast(String(e));
+    }
+  };
+
+  const updateHistory = (load: () => Promise<BuildHistoryEntry[]>) =>
+    attempt(async () => setHistory(await load()));
+
+  const actions: HistoryAction[] = [];
+
+  if (entry.logFilePath) {
+    actions.push({
+      id: "log",
+      label: t("Ver log", "View log"),
+      icon: <SquareTerminal className={ICON_CLASS} />,
+      run: () =>
+        openSurface("console", { params: { historyEntryId: entry.id }, returnTo: "activity" }),
+    });
+  }
+  if (entry.outputPath && entry.outputSizeBytes > 0) {
+    actions.push({
+      id: "folder",
+      label: t("Abrir pasta", "Open folder"),
+      icon: <Folder className={ICON_CLASS} />,
+      run: () => void attempt(() => api.openFolderInExplorer(entry.outputPath)),
+    });
+  }
+  if (driveLink) {
+    actions.push({
+      id: "drive",
+      label: t("Abrir no Drive", "Open in Drive"),
+      icon: <CloudDownload className={ICON_CLASS} />,
+      run: () => void attempt(() => openUrl(driveLink)),
+    });
+  }
+  if (isWaitingForDefault(entry)) {
+    actions.push({
+      id: "release",
+      label: t("Publicar na default", "Publish on default"),
+      icon: <Radio className={ICON_CLASS} />,
+      run: () => void updateHistory(() => runsApi.releaseToDefault(entry.id)),
+    });
+  }
+  if (project && succeeded && entry.outputPath && !entry.steamUploaded) {
+    actions.push({
+      id: "steam",
+      label: t("Enviar para a Steam", "Upload to Steam"),
+      icon: <Upload className={ICON_CLASS} />,
+      run: () => void startPipeline("steam_only", entry.outputPath, project),
+    });
+  }
+  if (project) {
+    actions.push({
+      id: "retry",
+      label: succeeded ? t("Gerar de novo", "Build again") : t("Tentar de novo", "Try again"),
+      icon: <RotateCcw className={ICON_CLASS} />,
+      run: () => void retryRun(project, entry),
+    });
+  }
+  if (succeeded && entry.outputPath) {
+    actions.push({
+      id: "pin",
+      label: entry.pinned
+        ? t("Permitir limpeza", "Allow cleanup")
+        : t("Proteger da limpeza", "Keep from cleanup"),
+      icon: entry.pinned ? <PinOff className={ICON_CLASS} /> : <Pin className={ICON_CLASS} />,
+      run: () =>
+        void updateHistory(async () => {
+          const next = await api.togglePinHistoryEntry(entry.id, !entry.pinned);
+          void refreshDiskAndSdk(activeProfile, settings);
+          return next;
+        }),
+    });
+  }
+  return actions;
+}

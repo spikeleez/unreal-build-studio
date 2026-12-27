@@ -6,7 +6,7 @@ function quoteCsv(value: string): string {
   return `"${value.replace(/"/g, '""')}"`;
 }
 
-export function formatLogsAsText(logs: LogLineEvent[]): string {
+export function formatLogsAsText(logs: readonly LogLineEvent[]): string {
   return logs
     .map((l) => `[${l.timestamp}] [${l.stage.toUpperCase()}] [${l.level}] ${l.text}`)
     .join("\n");

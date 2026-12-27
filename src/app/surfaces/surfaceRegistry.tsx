@@ -11,8 +11,8 @@ import {
   Tag,
 } from "lucide-react";
 import { ActivitySurface } from "../../components/activity/ActivitySurface";
-import { ConsoleSurface } from "../../components/activity/ConsoleSurface";
-import { ScheduleSurface } from "../../components/activity/ScheduleSurface";
+import { ConsoleSurface } from "../../components/console/ConsoleSurface";
+import { ScheduleSurface } from "../../components/schedule/ScheduleSurface";
 import { BrandIconSteamMono, BrandIconUnreal } from "../../components/BrandIcons";
 import { DestinationSurface } from "../../components/destination/DestinationSurface";
 import { GitSurface } from "../../components/git/GitSurface";

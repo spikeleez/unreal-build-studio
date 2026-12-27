@@ -12,11 +12,9 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useI18n } from "../../i18n";
 import { resolveSingleProjectCoverPalette } from "../../utils/projectCover";
 import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
+import { PANEL_DOCK_QUERY } from "./panelLayout";
 import { SURFACE_REGISTRY, type SurfaceDefinition } from "./surfaceRegistry";
 import type { SurfaceId, SurfaceProps, SurfaceRequest } from "./surfaceTypes";
-
-/** From this width on, a panel sits beside the Hub instead of over it. */
-export const PANEL_DOCK_QUERY = "(min-width: 1180px)";
 
 interface SurfaceFrameProps {
   request: SurfaceRequest;

@@ -259,7 +259,11 @@ export function useProjectLibrary({
   const exportProfile = useCallback<ProjectLibrary["exportProfile"]>(
     async (profile) => {
       try {
-        const path = await api.saveJsonFile(exportFileName(profile));
+        const path = await api.pickSavePath(
+          t("Exportar perfil", "Export profile"),
+          exportFileName(profile),
+          { name: "JSON", extensions: ["json"] }
+        );
         if (!path) return;
         await api.writeTextFile(path, await api.exportProfileJson(profile.id));
         showToast(t(`Perfil exportado para ${path}`, `Profile exported to ${path}`));
