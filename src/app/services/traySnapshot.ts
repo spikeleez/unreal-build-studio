@@ -11,7 +11,7 @@ import type {
   TraySnapshot,
 } from "../../types/models";
 import { configuredProjects } from "../../utils/configuredProjects";
-import { normalizeThemeMode, resolveEngineForProfile } from "../../utils/format";
+import { displayVersion, normalizeThemeMode, resolveEngineForProfile } from "../../utils/format";
 import { getAutoLiveBranch } from "../../utils/steamBranch";
 import type { PipelineStageTrack } from "../hooks/usePipelineRun";
 
@@ -110,7 +110,9 @@ export function buildTraySnapshot({
     activeProfile: activeSummary,
     profiles: profSummaries,
     latestBuildNumber: latestForProfile?.buildNumber ?? null,
-    readyBuildVersion: latestSuccessForProfile?.version ?? null,
+    readyBuildVersion: latestSuccessForProfile?.version
+      ? displayVersion(latestSuccessForProfile.version)
+      : null,
     latestBuildStatus: latestForProfile?.status ?? null,
     steamStageDone: stageTrack.steamStageDone,
     activeRunMode: isRunning ? lastRunActionMode : null,

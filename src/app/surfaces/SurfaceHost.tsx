@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ChevronLeft, X } from "lucide-react";
 import { ForgeIconButton } from "../../components/ForgeIconButton";
 import { ProjectAccentProvider, useCoverAccent, useProjectAccentProps } from "../../components/ProjectAccent";
-import { ProjectCoverCard } from "../../components/ProjectCoverCard";
+import { ProjectCoverThumb } from "../../components/hub/ProjectCover";
 import { useMotionTokens } from "../../components/motion/MotionPreference";
 import { useDialogFocus } from "../../hooks/useDialogFocus";
 import { useEscapeLayer } from "../../hooks/useEscapeLayer";
@@ -49,12 +49,7 @@ const SurfaceHeader: React.FC<SurfaceFrameProps & { titleId: string }> = ({
         </ForgeIconButton>
       )}
       {definition.projectScoped ? (
-        <ProjectCoverCard
-          thumbnailUrl={project?.thumbnailUrl ?? null}
-          projectName={project?.displayName ?? profile.name}
-          palette={palette}
-          size="xs"
-        />
+        <ProjectCoverThumb thumbnailUrl={project?.thumbnailUrl ?? null} palette={palette} />
       ) : (
         <Icon className="w-[17px] h-[17px] shrink-0 text-[var(--profile-ink)]" />
       )}

@@ -1,17 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Loader2, ScanSearch } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { api } from "../../api/tauri";
-import { ForgeButton, ForgeModal, ForgeSelect, ForgeStatusBadge } from "../ForgeUI";
+import { ForgeButton, ForgeModal, ForgeSelect } from "../ForgeUI";
 import { useI18n } from "../../i18n";
 import type { BuildProfile, EngineInstallation } from "../../types/models";
 import { getEngineFolderLabel } from "../../utils/format";
-import { countOf } from "../../utils/plural";
 import {
   auditHubProjects,
-  isSameFix,
   type ProjectFix,
   type ProjectIssue,
-  type ProjectIssueKind,
 } from "../../utils/projectAudit";
 
 export interface ProjectFixRequest {
@@ -26,33 +23,6 @@ interface ProjectAuditModalProps {
   onClose: () => void;
   onApply: (requests: ProjectFixRequest[]) => Promise<void>;
 }
-
-interface IssueCopy {
-  labelPt: string;
-  labelEn: string;
-  tone: "red" | "yellow" | "neutral";
-}
-
-const ISSUE_COPY: Record<ProjectIssueKind, IssueCopy> = {
-  missing_file: { labelPt: ".uproject não encontrado", labelEn: ".uproject not found", tone: "red" },
-  duplicate: { labelPt: "Duplicado", labelEn: "Duplicate", tone: "red" },
-  wrong_engine: { labelPt: "Engine errada", labelEn: "Wrong engine", tone: "yellow" },
-  broken_engine_link: {
-    labelPt: "Engine vinculada não existe mais",
-    labelEn: "Linked engine no longer exists",
-    tone: "yellow",
-  },
-  source_without_engine: {
-    labelPt: "Source sem engine",
-    labelEn: "Source without engine",
-    tone: "yellow",
-  },
-  engine_not_installed: {
-    labelPt: "Versão da engine não instalada",
-    labelEn: "Engine version not installed",
-    tone: "neutral",
-  },
-};
 
 function encodeFix(fix: ProjectFix): string {
   return fix.kind === "link" ? `link:${fix.engineId}` : fix.kind;
@@ -128,13 +98,13 @@ export const ProjectAuditModal: React.FC<ProjectAuditModalProps> = ({
     switch (issue.kind) {
       case "missing_file":
         return t(
-          "O arquivo foi movido ou apagado. O perfil não consegue mais compilar.",
-          "The file was moved or deleted. The profile can no longer build."
+          "O arquivo foi movido ou apagado, então não dá mais para gerar builds.",
+          "The file was moved or deleted, so it can no longer build."
         );
       case "duplicate":
         return t(
-          "Outro perfil mais antigo já aponta para o mesmo .uproject.",
-          "An older profile already points to the same .uproject."
+          "O mesmo projeto já está no Hub em outro card.",
+          "The same project is already in the Hub on another card."
         );
       case "wrong_engine":
         return t(
@@ -198,118 +168,96 @@ export const ProjectAuditModal: React.FC<ProjectAuditModalProps> = ({
     }
   };
 
+  const title = t("Verificar projetos", "Check projects");
+
   return (
     <ForgeModal
       open={open}
       onClose={onClose}
       dismissible={!applying}
-      maxWidth="max-w-[780px]"
+      label={title}
+      maxWidth="max-w-[640px]"
       footer={
-        <div className="w-full flex items-center justify-between gap-[12px]">
-          <span className="text-[12px] text-[var(--label-secondary)] min-w-0 truncate">
-            {scanning
-              ? t("Lendo os arquivos .uproject…", "Reading .uproject files…")
-              : t(
-                  countOf(requests.length, "correção selecionada", "correções selecionadas"),
-                  `${countOf(requests.length, "fix", "fixes")} selected`
-                )}
-          </span>
-          <div className="flex items-center gap-[8px] shrink-0">
-            <ForgeButton variant="secondary" onClick={onClose} disabled={applying}>
-              {t("Fechar", "Close")}
-            </ForgeButton>
+        <>
+          <ForgeButton variant="ghost" onClick={onClose} disabled={applying}>
+            {t("Fechar", "Close")}
+          </ForgeButton>
+          {issues.length > 0 && (
             <ForgeButton
               variant="primary"
-              disabled={scanning || applying || requests.length === 0}
+              disabled={applying || requests.length === 0}
               onClick={() => void handleApply()}
             >
               {applying && <Loader2 className="w-[14px] h-[14px] animate-spin" />}
-              {t(`Aplicar correções (${requests.length})`, `Apply fixes (${requests.length})`)}
+              {t(`Corrigir ${requests.length}`, `Fix ${requests.length}`)}
             </ForgeButton>
-          </div>
-        </div>
+          )}
+        </>
       }
     >
-      <div className="flex flex-col gap-[16px]">
-        <div className="flex items-start gap-[12px]">
-          <span className="h-[40px] w-[40px] rounded-[12px] forge-tab-active flex items-center justify-center text-[var(--profile-ink)] shrink-0">
-            <ScanSearch className="w-[19px] h-[19px]" />
-          </span>
-          <div className="min-w-0">
-            <h3 className="text-[16px] leading-[21px] font-bold text-[var(--label-primary)] m-0">
-              {t("Verificar projetos do Hub", "Check Hub projects")}
-            </h3>
-            <p className="text-[12.5px] leading-[18px] text-[var(--label-secondary)] m-0 pt-[3px]">
-              {t(
-                "Relê cada .uproject e aponta projetos duplicados, apagados do disco ou na engine errada. Remover do Hub não apaga nenhum arquivo do projeto.",
-                "Re-reads every .uproject and flags projects that are duplicated, deleted from disk or under the wrong engine. Removing from the Hub deletes no project files."
+      <h2 className="m-0 text-[16px] leading-[21px] font-bold text-[var(--label-primary)]">
+        {title}
+      </h2>
+      {issues.length === 0 ? (
+        <p className="m-0 py-[26px] text-center text-[13px] leading-[18px] text-[var(--label-secondary)]">
+          {scanning
+            ? t("Lendo os projetos…", "Reading the projects…")
+            : t(
+                "Tudo certo: cada projeto existe no disco e está na engine correta.",
+                "All good: every project exists on disk and is under the right engine."
               )}
-            </p>
-          </div>
-        </div>
-
-        {scanning ? (
-          <div className="flex items-center gap-[8px] text-[12.5px] text-[var(--label-secondary)] py-[18px] justify-center">
-            <Loader2 className="w-[15px] h-[15px] animate-spin" />
-            {t("Verificando…", "Checking…")}
-          </div>
-        ) : issues.length === 0 ? (
-          <div className="flex items-center gap-[8px] text-[13px] text-[var(--green)] py-[18px] justify-center">
-            <CheckCircle2 className="w-[16px] h-[16px]" />
-            {t(
-              "Tudo certo: cada projeto está na engine correta e aparece uma vez só.",
-              "All good: every project is under the right engine and listed once."
-            )}
-          </div>
-        ) : (
-          <ul className="flex flex-col gap-[8px] m-0 p-0 list-none">
-            {issues.map((issue) => {
-              const copy = ISSUE_COPY[issue.kind];
-              const choice = choices[issue.profile.id] ?? issue.recommendedFix;
-              return (
-                <li
-                  key={issue.profile.id}
-                  className="rounded-[12px] border border-[var(--divider)] bg-[var(--fill-secondary)] px-[12px] py-[10px] flex items-center gap-[12px] flex-wrap"
+        </p>
+      ) : (
+        <ul className="m-0 p-0 list-none rounded-[13px] border border-[var(--divider)] bg-[var(--fill-tertiary)] divide-y divide-[var(--divider)]">
+          {issues.map((issue) => (
+            <li
+              key={issue.profile.id}
+              className="px-[14px] py-[11px] flex flex-wrap items-center gap-x-[14px] gap-y-[8px]"
+            >
+              <div className="min-w-[220px] flex-1 flex flex-col gap-[2px]">
+                <span className="truncate text-[13px] leading-[17px] font-medium text-[var(--label-primary)]">
+                  {issue.profile.name}
+                </span>
+                <span
+                  title={issue.profile.uprojectPath}
+                  className="text-[12px] leading-[16px] text-[var(--label-secondary)]"
                 >
-                  <div className="flex flex-col gap-[3px] min-w-[240px] flex-1">
-                    <div className="flex items-center gap-[8px] flex-wrap">
-                      <span className="text-[13px] font-semibold text-[var(--label-primary)] truncate max-w-[300px]">
-                        {issue.profile.name}
-                      </span>
-                      <ForgeStatusBadge tone={copy.tone}>{t(copy.labelPt, copy.labelEn)}</ForgeStatusBadge>
-                    </div>
-                    <span className="text-[11px] font-mono text-[var(--label-tertiary)] truncate">
-                      {issue.profile.uprojectPath}
-                    </span>
-                    <span className="text-[11.5px] leading-[15px] text-[var(--label-secondary)]">
-                      {describeIssue(issue)}
-                    </span>
-                  </div>
-                  <ForgeSelect
-                    aria-label={t("Ação", "Action")}
-                    value={encodeFix(choice)}
-                    onChange={(e) =>
-                      setChoices((prev) => ({
-                        ...prev,
-                        [issue.profile.id]: decodeFix(e.target.value),
-                      }))
-                    }
-                    className={`w-[230px] shrink-0 ${
-                      isSameFix(choice, issue.recommendedFix) ? "" : "border-[var(--profile-border)]"
-                    }`}
-                  >
-                    {fixOptions(issue).map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </ForgeSelect>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+                  {describeIssue(issue)}
+                </span>
+              </div>
+              <div className="shrink-0 w-[210px]">
+                <ForgeSelect
+                  aria-label={t(
+                    `O que fazer com ${issue.profile.name}`,
+                    `What to do with ${issue.profile.name}`
+                  )}
+                  value={encodeFix(choices[issue.profile.id] ?? issue.recommendedFix)}
+                  onChange={(e) =>
+                    setChoices((prev) => ({
+                      ...prev,
+                      [issue.profile.id]: decodeFix(e.target.value),
+                    }))
+                  }
+                >
+                  {fixOptions(issue).map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </ForgeSelect>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {issues.length > 0 && (
+        <p className="m-0 text-[12px] leading-[17px] text-[var(--label-secondary)]">
+          {t(
+            "Remover do Hub não apaga nenhum arquivo do projeto.",
+            "Removing from the Hub deletes no project files."
+          )}
+        </p>
+      )}
     </ForgeModal>
   );
 };

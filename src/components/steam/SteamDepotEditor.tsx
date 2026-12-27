@@ -240,7 +240,7 @@ const DepotRow: React.FC<{
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            transition={motionTokens.tabContent.transition}
+            transition={motionTokens.disclosure}
             className="overflow-hidden"
           >
             <DepotDetails

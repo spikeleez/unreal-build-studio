@@ -9,7 +9,7 @@ import { useElapsedSecs } from "../../hooks/useElapsedSecs";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry, LogLineEvent } from "../../types/models";
-import { formatDatePtBr, formatDurationSecs } from "../../utils/format";
+import { displayVersion, formatDatePtBr, formatDurationSecs } from "../../utils/format";
 import { describePipelineStage } from "../../utils/pipelineStages";
 import { BuildStatusIcon } from "../BuildStatusIcon";
 import { ForgeIconButton } from "../ForgeIconButton";
@@ -44,7 +44,7 @@ const SavedRunSummary: React.FC<{ entry: BuildHistoryEntry }> = ({ entry }) => {
       icon={<BuildStatusIcon status={entry.status} />}
       title={entry.profileName}
       details={[
-        entry.version && `v${entry.version}`,
+        displayVersion(entry.version),
         entry.configuration,
         formatDatePtBr(entry.startedAt, lang),
         formatDurationSecs(entry.durationSecs),

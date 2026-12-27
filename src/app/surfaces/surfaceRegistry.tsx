@@ -7,6 +7,7 @@ import {
   History,
   Layers,
   Settings,
+  Sparkles,
   SquareTerminal,
   Tag,
 } from "lucide-react";
@@ -18,6 +19,7 @@ import { DestinationSurface } from "../../components/destination/DestinationSurf
 import { GitSurface } from "../../components/git/GitSurface";
 import { NotificationsSurface } from "../../components/notifications/NotificationsSurface";
 import { SequenceSurface } from "../../components/run/SequenceSurface";
+import { ReleaseNotesSurface } from "../../components/settings/ReleaseNotesSurface";
 import { SettingsSurface } from "../../components/settings/SettingsSurface";
 import { SteamSurface } from "../../components/steam/SteamSurface";
 import { UnrealSurface } from "../../components/unreal/UnrealSurface";
@@ -79,6 +81,14 @@ export const SURFACE_REGISTRY: SurfaceRegistry = {
     title: { pt: "Notificações", en: "Notifications" },
     icon: Bell,
     width: 720,
+  },
+  release_notes: {
+    component: ReleaseNotesSurface,
+    presentation: "window",
+    projectScoped: false,
+    title: { pt: "Novidades", en: "What's new" },
+    icon: Sparkles,
+    width: 680,
   },
   schedule: {
     component: ScheduleSurface,

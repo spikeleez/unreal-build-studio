@@ -4,7 +4,7 @@ import { api } from "../../api/tauri";
 import { useI18n } from "../../i18n";
 import type { BuildProfile, PackagedBuild } from "../../types/models";
 import { platformLabel } from "../../utils/buildSteps";
-import { formatRelativePtBr } from "../../utils/format";
+import { displayVersion, formatRelativePtBr } from "../../utils/format";
 import { normalizePathKey } from "../../utils/paths";
 import { BrandIconDrive } from "../BrandIcons";
 import { useCloudPackages } from "./usePackagedBuilds";
@@ -24,7 +24,7 @@ export function packageKey({ source }: PackagedBuild): string {
 }
 
 export function packageTitle(build: PackagedBuild): string {
-  return build.version ? `v${build.version.replace(/^v/i, "")}` : build.location;
+  return displayVersion(build.version) || build.location;
 }
 
 /** A folder or archive chosen by hand. Its name is all that is known about it. */

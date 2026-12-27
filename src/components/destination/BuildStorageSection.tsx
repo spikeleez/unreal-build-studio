@@ -3,7 +3,7 @@ import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { OutputConfig, OutputRetentionPolicy } from "../../types/models";
-import { formatBytes } from "../../utils/format";
+import { displayVersion, formatBytes } from "../../utils/format";
 import { countOf } from "../../utils/plural";
 import {
   ForgeButton,
@@ -113,7 +113,7 @@ export const BuildStorageSection: React.FC<{
                 <ForgeCheckbox
                   checked={!unselected.has(item.historyId)}
                   onChange={() => toggle(item.historyId)}
-                  label={`${item.projectName} v${item.version} #${item.buildNumber}`}
+                  label={`${item.projectName} ${displayVersion(item.version)} #${item.buildNumber}`}
                 />
                 <span className="shrink-0 text-[12px] leading-[16px] text-[var(--label-secondary)]">
                   {formatBytes(item.sizeBytes, lang)}

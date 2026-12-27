@@ -8,7 +8,7 @@ import { setCachedBranches, setCachedHubQuick } from "../services/fastCache";
 import {
   loadWorkspaceSnapshot,
   resolveWorkspaceStart,
-  withFirstLaunchRecorded,
+  withLaunchRecorded,
 } from "../services/workspaceBootstrap";
 import type { AppUpdatesState } from "./useAppUpdates";
 import type { EnvironmentStatusState } from "./useEnvironmentStatus";
@@ -33,7 +33,7 @@ export interface WorkspaceBootstrapDeps {
   updates: AppUpdatesState;
   pipeline: PipelineRunState;
   setHistory: Dispatch<SetStateAction<BuildHistoryEntry[]>>;
-  onShowPatchNotes: () => void;
+  onAppUpdated: () => void;
   showToast: (message: string) => void;
 }
 
@@ -54,7 +54,7 @@ export function useWorkspaceBootstrap(deps: WorkspaceBootstrapDeps): {
   booting: boolean;
   startup: StartupProgress;
 } {
-  const { onShowPatchNotes, setHistory, showToast } = deps;
+  const { onAppUpdated, setHistory, showToast } = deps;
   const { setSettings, persistSettings, setGlobalSecrets } = deps.settingsState;
   const { setProfiles, setActiveProfileId, setProfileSecrets } = deps.profilesState;
   const { refreshProjectAndGit } = deps.project;
@@ -79,7 +79,7 @@ export function useWorkspaceBootstrap(deps: WorkspaceBootstrapDeps): {
         const snapshot = await loadWorkspaceSnapshot();
         if (!alive) return;
 
-        settings = withFirstLaunchRecorded(snapshot);
+        settings = withLaunchRecorded(snapshot);
         const language = settings.language;
         const start = resolveWorkspaceStart(snapshot);
         const configured = configuredProjects(snapshot.profiles);
@@ -93,7 +93,7 @@ export function useWorkspaceBootstrap(deps: WorkspaceBootstrapDeps): {
         if (snapshot.updaterSnapshot) setUpdaterSnapshot(snapshot.updaterSnapshot);
         setIsRunning(snapshot.running);
         if (start.profile) setActiveProfileId(start.profile.id);
-        if (start.showPatchNotes) onShowPatchNotes();
+        if (start.appWasUpdated) onAppUpdated();
         resolveUniqueProjectCoverMap(snapshot.profiles);
 
         setStartup({
@@ -140,7 +140,7 @@ export function useWorkspaceBootstrap(deps: WorkspaceBootstrapDeps): {
     };
   }, [
     discoverEnvironment,
-    onShowPatchNotes,
+    onAppUpdated,
     persistSettings,
     refreshDiskAndSdk,
     refreshProjectAndGit,

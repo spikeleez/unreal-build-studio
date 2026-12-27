@@ -10,8 +10,6 @@ export interface AppUpdatesState {
   updaterSnapshot: AppUpdaterSnapshot | null;
   setUpdaterSnapshot: Dispatch<SetStateAction<AppUpdaterSnapshot | null>>;
   currentAppVersion: string;
-  dismissedUpdateVersion: string | null;
-  dismissUpdate: (version: string) => void;
   updateModalOpen: boolean;
   openUpdateModal: () => void;
   closeUpdateModal: () => void;
@@ -20,7 +18,6 @@ export interface AppUpdatesState {
 export function useAppUpdates(): AppUpdatesState {
   const [updateStatus, setUpdateStatus] = useState<AppUpdateStatus | null>(null);
   const [updaterSnapshot, setUpdaterSnapshot] = useState<AppUpdaterSnapshot | null>(null);
-  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
 
   useTauriEvent<AppUpdaterSnapshot>("app-updater-changed", setUpdaterSnapshot);
@@ -32,8 +29,6 @@ export function useAppUpdates(): AppUpdatesState {
     setUpdaterSnapshot,
     currentAppVersion:
       updaterSnapshot?.currentVersion || updateStatus?.currentVersion || FALLBACK_APP_VERSION,
-    dismissedUpdateVersion,
-    dismissUpdate: setDismissedUpdateVersion,
     updateModalOpen,
     openUpdateModal: () => setUpdateModalOpen(true),
     closeUpdateModal: () => setUpdateModalOpen(false),

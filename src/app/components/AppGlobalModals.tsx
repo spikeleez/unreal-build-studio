@@ -1,12 +1,11 @@
 import React from "react";
-import { McpApprovalModal } from "../../components/McpApprovalModal";
-import { PatchNotesModal } from "../../components/PatchNotesModal";
-import { ProfileImportWizardModal } from "../../components/ProfileImportWizardModal";
 import { ForgeConfirmDialog } from "../../components/ForgeUI";
 import { DetectOnPcModal } from "../../components/hub/DetectOnPcModal";
+import { ImportProfileModal } from "../../components/hub/ImportProfileModal";
 import { CloseAppDialog } from "../../components/shell/CloseAppDialog";
+import { McpApprovalDialog } from "../../components/shell/McpApprovalDialog";
+import { UpdateDialog } from "../../components/shell/UpdateDialog";
 import { describeRunningTask } from "../../components/tray/runningTaskText";
-import { UpdateAvailableModal } from "../../components/UpdateAvailableModal";
 import { useElapsedSecs } from "../../hooks/useElapsedSecs";
 import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
 import { useMcpApprovals } from "../hooks/useMcpApprovals";
@@ -36,23 +35,20 @@ const RunningExitDialog: React.FC = () => {
 
 /** Dialogs that can open at any moment, over the Hub or over a surface. */
 export const AppGlobalModals: React.FC = () => {
-  const { closeFlow, autoDetect, profileImport, updates, patchNotes } = useAppControllerContext();
+  const { closeFlow, autoDetect, profileImport, updates } = useAppControllerContext();
   const mcpApprovals = useMcpApprovals();
   const {
-    currentAppVersion,
     engines,
     isRunning,
-    openSurface,
     profiles,
     settings,
     showToast,
-    updateStatus,
     updaterSnapshot,
   } = useWorkspace();
 
   return (
     <>
-      <ProfileImportWizardModal
+      <ImportProfileModal
         open={profileImport.open}
         applying={profileImport.applying}
         preview={profileImport.preview}
@@ -60,10 +56,6 @@ export const AppGlobalModals: React.FC = () => {
         defaultBuildsRoot={settings.defaultBuildsRoot}
         onClose={profileImport.dismiss}
         onApply={profileImport.apply}
-        onOpenCloudTab={() => {
-          profileImport.dismiss();
-          openSurface("settings", { params: { section: "accounts" } });
-        }}
       />
 
       <DetectOnPcModal
@@ -79,7 +71,7 @@ export const AppGlobalModals: React.FC = () => {
         onApply={autoDetect.apply}
       />
 
-      <McpApprovalModal
+      <McpApprovalDialog
         request={mcpApprovals.current}
         pendingCount={mcpApprovals.pendingCount}
         onRespond={(approved, remember) => void mcpApprovals.respond(approved, remember)}
@@ -93,14 +85,7 @@ export const AppGlobalModals: React.FC = () => {
 
       <RunningExitDialog />
 
-      <PatchNotesModal
-        open={patchNotes.open}
-        appVersion={currentAppVersion}
-        repoUrl={updaterSnapshot?.repoUrl || updateStatus?.repoUrl}
-        onDismiss={patchNotes.dismiss}
-      />
-
-      <UpdateAvailableModal
+      <UpdateDialog
         open={updates.updateModalOpen}
         snapshot={updaterSnapshot}
         isRunning={isRunning}

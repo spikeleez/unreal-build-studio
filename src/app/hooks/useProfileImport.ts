@@ -2,7 +2,6 @@ import { useCallback, useState } from "react";
 import { api } from "../../api/tauri";
 import type {
   BuildProfile,
-  GlobalSecretsStatus,
   ProfileImportPreview,
   VersionLedger,
 } from "../../types/models";
@@ -16,15 +15,12 @@ function newestLedger(
   return local.lastBuildNumber > imported.lastBuildNumber ? local : imported;
 }
 
-export interface ProfileImportCommitPayload {
-  applyMode: "update_existing" | "create_new";
-  profileName: string;
+export interface ProfileImportCommit {
+  updatesExisting: boolean;
+  name: string;
   uprojectPath: string;
   outputRootDir: string;
   cloudAccountId: string;
-  steamUsername: string;
-  steamPassword: string;
-  githubPat: string;
   webhookUrls: Record<string, string>;
 }
 
@@ -35,17 +31,16 @@ export interface ProfileImportState {
   preview: ProfileImportPreview | null;
   openFilePickerAndPreview: () => Promise<void>;
   dismiss: () => void;
-  apply: (payload: ProfileImportCommitPayload) => Promise<void>;
+  apply: (commit: ProfileImportCommit) => Promise<void>;
 }
 
 export function useProfileImport(deps: {
   profiles: BuildProfile[];
   activateProfile: (p: BuildProfile) => Promise<void>;
-  setGlobalSecrets: (status: GlobalSecretsStatus) => void;
   showToast: (msg: string) => void;
   t: (pt: string, en: string) => string;
 }): ProfileImportState {
-  const { profiles, activateProfile, setGlobalSecrets, showToast, t } = deps;
+  const { profiles, activateProfile, showToast, t } = deps;
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [applying, setApplying] = useState(false);
@@ -64,7 +59,7 @@ export function useProfileImport(deps: {
       setPreview(analyzed);
       setOpen(true);
     } catch (e) {
-      showToast(t(`Falha lendo perfil JSON: ${String(e)}`, `Failed reading profile JSON: ${String(e)}`));
+      showToast(t(`Não consegui ler o arquivo: ${String(e)}`, `Could not read the file: ${String(e)}`));
     } finally {
       setLoading(false);
     }
@@ -77,21 +72,21 @@ export function useProfileImport(deps: {
   }, [applying]);
 
   const apply = useCallback(
-    async (payload: ProfileImportCommitPayload) => {
+    async (commit: ProfileImportCommit) => {
       if (!preview) return;
       setApplying(true);
       try {
         const base = preview.resolvedProfile;
         const matchedExisting =
-          payload.applyMode === "update_existing" && preview.matchedProfileId
+          commit.updatesExisting && preview.matchedProfileId
             ? profiles.find((p) => p.id === preview.matchedProfileId) ?? null
             : null;
 
-        const cleanName = payload.profileName.trim() || preview.sourceName || base.name;
-        const resolvedUproject = payload.uprojectPath.trim();
+        const cleanName = commit.name.trim() || preview.sourceName || base.name;
+        const resolvedUproject = commit.uprojectPath.trim();
         const resolvedOutputRoot = preview.usesAutoCloudStaging
           ? ""
-          : payload.outputRootDir.trim();
+          : commit.outputRootDir.trim();
         const resolvedCloudTarget = {
           ...(base.outputConfig.cloudTarget ?? {
             mode: "manual" as const,
@@ -105,7 +100,7 @@ export function useProfileImport(deps: {
             deleteLocalAfterUpload: false,
             shareAnyoneWithLink: true,
           }),
-          ...(payload.cloudAccountId.trim() ? { accountId: payload.cloudAccountId.trim() } : {}),
+          ...(commit.cloudAccountId.trim() ? { accountId: commit.cloudAccountId.trim() } : {}),
         };
 
         const targetProfile: BuildProfile = matchedExisting
@@ -158,23 +153,7 @@ export function useProfileImport(deps: {
 
         const saved = await api.saveProfile(targetProfile);
 
-        // Save any inline DPAPI secrets entered in the wizard
-        const steamUser = payload.steamUsername.trim();
-        const steamPass = payload.steamPassword.trim();
-        if (steamUser || steamPass) {
-          await api.updateProfileSecrets(saved.id, {
-            ...(steamUser ? { steamUsername: steamUser } : {}),
-            ...(steamPass ? { steamPassword: steamPass } : {}),
-          });
-        }
-
-        const ghPat = payload.githubPat.trim();
-        if (ghPat) {
-          const updatedGlobal = await api.setGithubPat(ghPat);
-          setGlobalSecrets(updatedGlobal);
-        }
-
-        const webhookEntries = Object.entries(payload.webhookUrls).filter(
+        const webhookEntries = Object.entries(commit.webhookUrls).filter(
           ([, url]) => url.trim().length > 0
         );
         for (const [targetId, url] of webhookEntries) {
@@ -187,24 +166,18 @@ export function useProfileImport(deps: {
         setPreview(null);
         showToast(
           matchedExisting
-            ? t(
-                `Perfil "${saved.name}" atualizado com sucesso!`,
-                `Profile "${saved.name}" updated successfully!`
-              )
-            : t(
-                `Perfil "${saved.name}" importado e pronto no Hub!`,
-                `Profile "${saved.name}" imported and ready in Hub!`
-              )
+            ? t(`${saved.name} atualizado.`, `${saved.name} updated.`)
+            : t(`${saved.name} adicionado ao Hub.`, `${saved.name} added to the Hub.`)
         );
       } catch (e) {
         showToast(
-          t(`Falha aplicando perfil: ${String(e)}`, `Failed applying profile: ${String(e)}`)
+          t(`Erro importando: ${String(e)}`, `Error importing: ${String(e)}`)
         );
       } finally {
         setApplying(false);
       }
     },
-    [activateProfile, preview, profiles, setGlobalSecrets, showToast, t]
+    [activateProfile, preview, profiles, showToast, t]
   );
 
   return {

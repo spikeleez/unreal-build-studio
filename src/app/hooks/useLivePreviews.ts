@@ -24,9 +24,7 @@ export interface ConfigLayoutPreview {
 
 export interface LivePreviews {
   previewRootDir: string;
-  previewGroupDir: string | null;
   previewOutDir: string;
-  previewZipPath: string;
   previewConfigLayouts: ConfigLayoutPreview[];
   uatPreviewCmd: string;
   vdfPreview: VdfPreview | null;
@@ -52,9 +50,7 @@ export function useLivePreviews(
   openSurfaceId: SurfaceId | null
 ): LivePreviews {
   const [previewRootDir, setPreviewRootDir] = useState("");
-  const [previewGroupDir, setPreviewGroupDir] = useState<string | null>(null);
   const [previewOutDir, setPreviewOutDir] = useState("");
-  const [previewZipPath, setPreviewZipPath] = useState("");
   const [previewConfigLayouts, setPreviewConfigLayouts] = useState<ConfigLayoutPreview[]>([]);
   const [uatPreviewCmd, setUatPreviewCmd] = useState("");
   const [vdfPreview, setVdfPreview] = useState<VdfPreview | null>(null);
@@ -90,9 +86,7 @@ export function useLivePreviews(
           if (cancelled || entries.length === 0) return;
           const primary = entries[0].layout;
           setPreviewRootDir(primary.rootDir);
-          setPreviewGroupDir(primary.groupDir);
           setPreviewOutDir(primary.outputDir);
-          setPreviewZipPath(primary.zipPath);
           setPreviewConfigLayouts(entries);
         })
         .catch(() => {});
@@ -130,9 +124,7 @@ export function useLivePreviews(
 
   return {
     previewRootDir,
-    previewGroupDir,
     previewOutDir,
-    previewZipPath,
     previewConfigLayouts,
     uatPreviewCmd,
     vdfPreview,

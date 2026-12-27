@@ -119,6 +119,10 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
   useLayoutEffect(() => {
     if (!open) {
       setPlacement(null);
+      // Before a dialog opened from here looks for the element to give focus back to.
+      if (panelRef.current?.contains(document.activeElement)) {
+        anchorRef.current?.focus({ preventScroll: true });
+      }
       return;
     }
     updatePlacement();

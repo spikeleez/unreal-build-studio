@@ -119,8 +119,3 @@ export function auditHubProjects({
 
   return issues;
 }
-
-export function isSameFix(a: ProjectFix, b: ProjectFix): boolean {
-  if (a.kind !== b.kind) return false;
-  return a.kind !== "link" || (b.kind === "link" && a.engineId === b.engineId);
-}
