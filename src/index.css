@@ -38,6 +38,7 @@
   --shadow-control: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   --shadow-popover: 0 22px 48px rgba(0, 0, 0, 0.55);
 
+  --aurora-opacity: 0.8;
   --ambient-opacity-a: 10%;
   --ambient-opacity-b: 6%;
   --tab-grad-a: 20%;
@@ -86,6 +87,7 @@
   --shadow-control: inset 0 1px 0 rgba(255, 255, 255, 0.035);
   --shadow-popover: 0 24px 52px rgba(0, 0, 0, 0.85);
 
+  --aurora-opacity: 0.85;
   --ambient-opacity-a: 12%;
   --ambient-opacity-b: 7%;
   --tab-grad-a: 22%;
@@ -134,6 +136,7 @@
   --shadow-control: 0 1px 2px rgba(15, 23, 42, 0.05);
   --shadow-popover: 0 18px 42px rgba(15, 23, 42, 0.14);
 
+  --aurora-opacity: 0.5;
   --ambient-opacity-a: 7%;
   --ambient-opacity-b: 4.5%;
   --tab-grad-a: 16%;
@@ -208,6 +211,7 @@
   --profile-accent: #10b981;
   --profile-accent-mid: #14b8a6;
   --profile-accent-end: #38bdf8;
+  --aurora-contrast: #8b5cf6;
   --profile-ink: #34d399;
   --profile-tint: rgba(16, 185, 129, 0.16);
   --profile-on-accent: #041b13;
@@ -220,6 +224,7 @@
   --profile-accent: #06b6d4;
   --profile-accent-mid: #3b82f6;
   --profile-accent-end: #6366f1;
+  --aurora-contrast: #c026d3;
   --profile-ink: #60a5fa;
   --profile-tint: rgba(59, 130, 246, 0.16);
   --profile-on-accent: #ffffff;
@@ -232,6 +237,7 @@
   --profile-accent: #8b5cf6;
   --profile-accent-mid: #c026d3;
   --profile-accent-end: #f472b6;
+  --aurora-contrast: #3b82f6;
   --profile-ink: #c084fc;
   --profile-tint: rgba(168, 85, 247, 0.16);
   --profile-on-accent: #ffffff;
@@ -244,6 +250,7 @@
   --profile-accent: #ec4899;
   --profile-accent-mid: #f43f5e;
   --profile-accent-end: #fb923c;
+  --aurora-contrast: #8b5cf6;
   --profile-ink: #f472b6;
   --profile-tint: rgba(236, 72, 153, 0.16);
   --profile-on-accent: #ffffff;
@@ -256,6 +263,7 @@
   --profile-accent: #f97316;
   --profile-accent-mid: #fb923c;
   --profile-accent-end: #facc15;
+  --aurora-contrast: #db2777;
   --profile-ink: #fb923c;
   --profile-tint: rgba(249, 115, 22, 0.16);
   --profile-on-accent: #180d03;
@@ -268,6 +276,7 @@
   --profile-accent: #eab308;
   --profile-accent-mid: #f59e0b;
   --profile-accent-end: #fde047;
+  --aurora-contrast: #f43f5e;
   --profile-ink: #fde047;
   --profile-tint: rgba(234, 179, 8, 0.16);
   --profile-on-accent: #171203;
@@ -281,6 +290,7 @@
   --profile-accent: #ef4444;
   --profile-accent-mid: #e11d48;
   --profile-accent-end: #fb7185;
+  --aurora-contrast: #7c3aed;
   --profile-ink: #fb7185;
   --profile-tint: rgba(239, 68, 68, 0.16);
   --profile-on-accent: #ffffff;
@@ -295,6 +305,7 @@
   --profile-accent: #94a3b8;
   --profile-accent-mid: #cbd5e1;
   --profile-accent-end: #38bdf8;
+  --aurora-contrast: #6366f1;
   --profile-ink: #cbd5e1;
   --profile-tint: rgba(148, 163, 184, 0.16);
   --profile-on-accent: #0f172a;
@@ -362,60 +373,64 @@
   transition: background-color 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Expressive Top-of-Window Accent Halo: active in idle, fades out cleanly while building */
-.forge-top-accent-glow {
-  opacity: 1;
+/* Accent aurora across the whole window: active in idle, fades out cleanly while building */
+.forge-accent-aurora {
+  opacity: var(--aurora-opacity);
   background-image:
-    radial-gradient(
-      68% 260px at 32% -10%,
-      color-mix(in srgb, var(--profile-accent) 22%, transparent),
-      transparent 72%
-    ),
-    radial-gradient(
-      56% 240px at 74% -12%,
-      color-mix(in srgb, var(--profile-accent-end) 18%, transparent),
-      transparent 74%
-    ),
     linear-gradient(
       90deg,
       transparent 0%,
-      color-mix(in srgb, var(--profile-accent) 55%, transparent) 30%,
-      color-mix(in srgb, var(--profile-accent-mid, var(--profile-accent)) 65%, transparent) 55%,
-      color-mix(in srgb, var(--profile-accent-end) 55%, transparent) 80%,
+      color-mix(in srgb, var(--profile-accent) 70%, transparent) 22%,
+      color-mix(in srgb, var(--profile-accent-end) 75%, transparent) 55%,
+      color-mix(in srgb, var(--aurora-contrast) 70%, transparent) 82%,
+      transparent 100%
+    ),
+    radial-gradient(
+      62% 58% at 6% -6%,
+      color-mix(in srgb, var(--profile-accent) 38%, transparent),
+      color-mix(in srgb, var(--profile-accent-mid) 15%, transparent) 46%,
+      transparent 100%
+    ),
+    radial-gradient(
+      50% 46% at 54% -14%,
+      color-mix(in srgb, var(--profile-accent-end) 30%, transparent),
+      color-mix(in srgb, var(--profile-accent-end) 10%, transparent) 50%,
+      transparent 100%
+    ),
+    radial-gradient(
+      56% 72% at 104% 10%,
+      color-mix(in srgb, var(--aurora-contrast) 36%, transparent),
+      color-mix(in srgb, var(--aurora-contrast) 13%, transparent) 48%,
+      transparent 100%
+    ),
+    radial-gradient(
+      64% 54% at 88% 110%,
+      color-mix(in srgb, var(--profile-accent-end) 26%, transparent),
+      color-mix(in srgb, var(--profile-accent-mid) 9%, transparent) 50%,
+      transparent 100%
+    ),
+    radial-gradient(
+      60% 50% at 4% 112%,
+      color-mix(in srgb, var(--aurora-contrast) 28%, transparent),
+      color-mix(in srgb, var(--aurora-contrast) 9%, transparent) 50%,
       transparent 100%
     );
-  background-size: 100% 100%, 100% 100%, 100% 1.5px;
+  background-size: 100% 1.5px, 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%;
   background-repeat: no-repeat;
-  background-position: top center, top center, top center;
   transition: opacity 560ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-[data-theme="light"] .forge-top-accent-glow {
-  background-image:
-    radial-gradient(
-      66% 240px at 32% -14%,
-      color-mix(in srgb, var(--profile-accent) 13%, transparent),
-      transparent 72%
-    ),
-    radial-gradient(
-      54% 220px at 74% -14%,
-      color-mix(in srgb, var(--profile-accent-end) 10%, transparent),
-      transparent 74%
-    ),
-    linear-gradient(
-      90deg,
-      transparent 0%,
-      color-mix(in srgb, var(--profile-accent) 42%, transparent) 30%,
-      color-mix(in srgb, var(--profile-accent-end) 42%, transparent) 75%,
-      transparent 100%
-    );
-  background-size: 100% 100%, 100% 100%, 100% 1.5px;
-  background-repeat: no-repeat;
-  background-position: top center, top center, top center;
+/* Fine grain that hides the color banding of wide gradients on near-black windows */
+.forge-accent-aurora::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='192' height='192'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
-/* Hide top accent glow whenever a build aura is active, and restore it when idle */
-[data-aura]:not([data-aura="idle"]) .forge-top-accent-glow {
+/* Hide the accent aurora whenever a build aura is active, and restore it when idle */
+[data-aura]:not([data-aura="idle"]) .forge-accent-aurora {
   opacity: 0;
 }
 

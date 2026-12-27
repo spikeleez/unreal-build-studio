@@ -6,6 +6,12 @@ Seções marcadas como **Hotfix** são correções pequenas publicadas sem uma r
 
 ---
 
+## [Hotfix pendente]
+
+- **Fundo com mais cor**: o brilho do fundo agora cobre a janela inteira, não só o topo, e cada cor do app ganhou uma segunda cor de contraste.
+
+---
+
 ## [v3.0.0] — Tudo em uma tela só
 
 ### Novidades
