@@ -37,6 +37,8 @@ the status line shows the result and the next useful action. Starting a build ne
 | --- | --- | --- | --- |
 | Build, build + Steam, only Steam, sequences | Run bar | Buttons + popover | Build runs |
 | Edit a sequence (Shipping to default, Development to a dev branch) | Run bar | Surface `sequence` | Build runs |
+| Which finished build goes to Steam (history, Drive, folder, ZIP) | Arrow of Só Steam | Popover | Build runs |
+| Publisher key of the default branch | Branch field of any Steam choice, surface `steam` | Inline (`SteamDefaultPublishField`) | Build runs |
 | Branch of the build, pull yes/no | Branch chip | Popover | Git and versions |
 | Repository, worktree, submodules, token | Footer link of the branch popover, `⋯` | Surface `git` | Git and versions |
 | Version of the next build, rebuild of the same version | Version chip | Popover | Git and versions |

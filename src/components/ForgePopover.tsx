@@ -33,7 +33,7 @@ interface PopoverPlacement {
 }
 
 const VIEWPORT_MARGIN = 12;
-const MIN_USABLE_HEIGHT = 160;
+const COMFORTABLE_HEIGHT = 320;
 
 function computePlacement(
   anchor: DOMRect,
@@ -50,12 +50,17 @@ function computePlacement(
 
   const spaceBelow = viewportH - anchor.bottom - offset - VIEWPORT_MARGIN;
   const spaceAbove = anchor.top - offset - VIEWPORT_MARGIN;
-  const placeAbove =
-    contentHeight > spaceBelow && spaceAbove > spaceBelow && spaceBelow < Math.max(contentHeight, MIN_USABLE_HEIGHT);
-  const available = Math.max(MIN_USABLE_HEIGHT, placeAbove ? spaceAbove : spaceBelow);
+  const placeAbove = contentHeight > spaceBelow && spaceAbove > spaceBelow;
+  const besideAnchor = placeAbove ? spaceAbove : spaceBelow;
+  const coversAnchor = besideAnchor < Math.min(contentHeight, COMFORTABLE_HEIGHT);
+  const available = coversAnchor ? viewportH - VIEWPORT_MARGIN * 2 : besideAnchor;
   const renderedHeight = Math.min(contentHeight, available);
 
-  const top = placeAbove ? anchor.top - offset - renderedHeight : anchor.bottom + offset;
+  const preferredTop = placeAbove ? anchor.top - offset - renderedHeight : anchor.bottom + offset;
+  const top = Math.max(
+    VIEWPORT_MARGIN,
+    Math.min(preferredTop, viewportH - VIEWPORT_MARGIN - renderedHeight)
+  );
 
   const effectiveWidth = width ?? anchor.width;
   let left = align === "end" ? anchor.right - effectiveWidth : anchor.left;
@@ -67,7 +72,8 @@ function computePlacement(
 
 /**
  * Anchored floating panel rendered in a portal, so it is never clipped by a scrolling
- * ancestor. Flips above the trigger when there is no room below, clamps to the viewport
+ * ancestor. Flips above the trigger when there is no room below, covers the trigger when
+ * there is no room on either side, clamps to the viewport
  * and closes on outside press or Escape.
  */
 export const ForgePopover: React.FC<ForgePopoverProps> = ({
@@ -96,7 +102,9 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
     if (!anchor || !panel) return;
     const rect = anchor.getBoundingClientRect();
     const requestedWidth = width === "anchor" ? rect.width : width;
-    const next = computePlacement(rect, panel.scrollHeight, requestedWidth, align, offset);
+    const borders = panel.offsetHeight - panel.clientHeight;
+    const contentHeight = panel.scrollHeight + borders;
+    const next = computePlacement(rect, contentHeight, requestedWidth, align, offset);
     setPlacement((prev) =>
       prev &&
       prev.top === next.top &&

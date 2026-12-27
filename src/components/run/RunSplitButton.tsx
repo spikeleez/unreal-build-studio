@@ -58,7 +58,7 @@ export const RunSplitButton: React.FC<RunSplitButtonProps> = ({
         type="button"
         title={title}
         onClick={onRun}
-        className={`min-w-0 rounded-l-[10px] pl-[12px] pr-[10px] inline-flex items-center gap-[8px] text-[13px] leading-[16px] cursor-pointer transition-colors duration-150 ${tone.half}`}
+        className={`min-w-0 rounded-l-[10px] pl-[11px] pr-[9px] inline-flex items-center gap-[7px] text-[13px] leading-[16px] cursor-pointer transition-colors duration-150 ${tone.half}`}
       >
         <span className="shrink-0 flex items-center">{icon}</span>
         <span className="shrink-0 font-semibold whitespace-nowrap">{label}</span>
@@ -75,7 +75,7 @@ export const RunSplitButton: React.FC<RunSplitButtonProps> = ({
         aria-haspopup="dialog"
         aria-expanded={optionsOpen}
         onClick={onOptions}
-        className={`w-[30px] shrink-0 rounded-r-[10px] flex items-center justify-center cursor-pointer transition-colors duration-150 ${tone.half}`}
+        className={`w-[27px] shrink-0 rounded-r-[10px] flex items-center justify-center cursor-pointer transition-colors duration-150 ${tone.half}`}
       >
         {optionsIcon ?? (
           <ChevronDown
