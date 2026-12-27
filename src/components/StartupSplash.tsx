@@ -6,8 +6,7 @@ import windowIconUrl from "../assets/window-icon.png";
 export const StartupSplash: React.FC<{
   progress: number;
   stageLabel: string;
-  countsLabel?: string;
-}> = ({ progress, stageLabel, countsLabel }) => {
+}> = ({ progress, stageLabel }) => {
   const clamped = Math.max(8, Math.min(100, progress));
 
   return (
@@ -36,7 +35,6 @@ export const StartupSplash: React.FC<{
             />
           </div>
         </div>
-
         {/* Brand & Animated Phase Text */}
         <div className="flex flex-col gap-[6px] min-h-[44px] justify-center">
           <h1 className="text-[17px] leading-[22px] font-bold tracking-[-0.01em] text-[var(--label-primary)] m-0">
@@ -57,19 +55,12 @@ export const StartupSplash: React.FC<{
             </AnimatePresence>
           </div>
         </div>
-
         {/* Progress Bar */}
-        <div className="w-full flex flex-col gap-[8px]">
-          <div className="h-[5px] w-full rounded-full bg-[var(--fill-tertiary)] border border-[var(--divider)]/60 overflow-hidden">
-            <div
-              className="h-full rounded-full forge-progress-gradient transition-[width] duration-300 ease-out"
-              style={{ width: `${clamped}%` }}
-            />
-          </div>
-          <div className="flex items-center justify-between text-[10.5px] font-mono text-[var(--label-secondary)]">
-            <span className="truncate">{countsLabel || " "}</span>
-            <span>{Math.round(clamped)}%</span>
-          </div>
+        <div className="h-[5px] w-full rounded-full bg-[var(--fill-tertiary)] border border-[var(--divider)]/60 overflow-hidden">
+          <div
+            className="h-full rounded-full forge-progress-gradient transition-[width] duration-300 ease-out"
+            style={{ width: `${clamped}%` }}
+          />
         </div>
       </motion.div>
     </div>

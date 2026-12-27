@@ -27,6 +27,12 @@ export interface MotionTokens {
   tooltip: PresenceMotion;
   toast: PresenceMotion;
   indicator: Transition;
+  /** Height of sections that open in place. */
+  disclosure: Transition;
+  /** Rows that swap in place, such as the run bar and the live panel of a card. */
+  swap: PresenceMotion;
+  /** Panel docked to the right edge. */
+  panel: PresenceMotion;
   press: DirectionalMotion;
   elasticScroll: boolean;
   themeReveal: boolean;
@@ -152,6 +158,9 @@ function createOffTokens(): MotionTokens {
     tooltip: still,
     toast: still,
     indicator: INSTANT,
+    disclosure: INSTANT,
+    swap: still,
+    panel: still,
     press: { variants: pressVariants(0), transition: INSTANT },
     elasticScroll: false,
     themeReveal: false,
@@ -179,6 +188,9 @@ function createAnimatedTokens(level: Exclude<ResolvedMotionLevel, "off">): Motio
     tooltip: presence({ x: -4 * d }, { x: -4 * d }, 1, fade(spec.fadeDuration * 0.7)),
     toast: presence({ y: 14 * d }, { y: 10 * d }, 1 - 0.03 * s, spring(spec.dialogSpring)),
     indicator: spring(spec.indicatorSpring),
+    disclosure: fade(spec.screenDuration * 1.2),
+    swap: presence({ y: 5 * d }, { y: -4 * d }, 1, fade(spec.fadeDuration)),
+    panel: presence({ x: 28 * d }, { x: 20 * d }, 1, fade(spec.screenDuration * 1.25)),
     press: { variants: pressVariants(s), transition: spring(spec.pressSpring) },
     elasticScroll: spec.elasticScroll,
     themeReveal: spec.themeReveal,
