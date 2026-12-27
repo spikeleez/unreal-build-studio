@@ -21,7 +21,7 @@ export const FOLDER_OUTPUT_TOKENS: OutputTokenMeta[] = [
   { token: "{Year}", key: "year", descPt: "Ano (AAAA)", descEn: "Year (YYYY)", sample: "2026" },
   { token: "{Time}", key: "time", descPt: "Hora-Minuto (HH-MM)", descEn: "Time (HH-MM)", sample: "18-50" },
   { token: "{Variant}", key: "variant", descPt: "Variant de config (Default sem Variant)", descEn: "Config variant (Default when none)", sample: "NoSteam" },
-  { token: "{Channel}", key: "channel", descPt: "Canal do perfil (steam, qa…)", descEn: "Profile channel (steam, qa…)", sample: "qa" },
+  { token: "{Channel}", key: "channel", descPt: "Canal do projeto (steam, qa…)", descEn: "Project channel (steam, qa…)", sample: "qa" },
   { token: "{SteamBranch}", key: "steambranch", descPt: "Branch de setlive da Steam (default sem branch)", descEn: "Steam setlive branch (default when none)", sample: "beta" },
   { token: "{Target}", key: "target", descPt: "Target do Unreal (ou nome do projeto)", descEn: "Unreal target (or project name)", sample: "MeuJogo" },
 ];
@@ -52,81 +52,6 @@ export const KNOWN_ZIP_TOKEN_KEYS = new Set(
     "time",
   ])
 );
-
-export interface ReadablePathInfo {
-  fullPath: string;
-  shortDisplay: string;
-  isGoogleDriveShortcut: boolean;
-  isLongPath: boolean;
-  providerLabel: string | null;
-  drivePrefix: string;
-  tailDisplay: string;
-}
-
-/**
- * Condenses giant Windows paths (especially Google Drive `.shortcut-targets-by-id\<id>\...`)
- * so users immediately read the drive & meaningful destination folders instead of opaque IDs.
- */
-export function formatReadablePath(rawPath: string): ReadablePathInfo {
-  const fullPath = rawPath.trim();
-  if (!fullPath) {
-    return {
-      fullPath: "",
-      shortDisplay: "",
-      isGoogleDriveShortcut: false,
-      isLongPath: false,
-      providerLabel: null,
-      drivePrefix: "",
-      tailDisplay: "",
-    };
-  }
-
-  const normalized = fullPath.replace(/\//g, "\\");
-  const gdriveMatch = normalized.match(
-    /^([A-Za-z]:)[\\/]\.shortcut-targets-by-id[\\/][^\\/]+(?:[\\/](.+))?$/i
-  );
-  if (gdriveMatch) {
-    const drive = gdriveMatch[1];
-    const rest = (gdriveMatch[2] || "").replace(/^\\+/, "");
-    const parts = rest ? rest.split("\\").filter(Boolean) : [];
-    const tail = parts.length > 4 ? `…\\${parts.slice(-4).join("\\")}` : parts.join("\\");
-    const shortDisplay = tail ? `${drive}\\Google Drive\\${tail}` : `${drive}\\Google Drive`;
-    return {
-      fullPath,
-      shortDisplay,
-      isGoogleDriveShortcut: true,
-      isLongPath: true,
-      providerLabel: "Google Drive",
-      drivePrefix: `${drive}\\Google Drive`,
-      tailDisplay: tail || rest,
-    };
-  }
-
-  const parts = normalized.split("\\").filter(Boolean);
-  if (normalized.length > 52 && parts.length > 4) {
-    const head = /^[A-Za-z]:$/.test(parts[0]) ? `${parts[0]}\\…` : `…`;
-    const tail = parts.slice(-3).join("\\");
-    return {
-      fullPath,
-      shortDisplay: `${head}\\${tail}`,
-      isGoogleDriveShortcut: false,
-      isLongPath: true,
-      providerLabel: null,
-      drivePrefix: parts[0],
-      tailDisplay: tail,
-    };
-  }
-
-  return {
-    fullPath,
-    shortDisplay: normalized,
-    isGoogleDriveShortcut: false,
-    isLongPath: false,
-    providerLabel: null,
-    drivePrefix: "",
-    tailDisplay: normalized,
-  };
-}
 
 export function extractRelativeSegments(fullPath: string, rootPath: string): string[] {
   const full = fullPath.trim().replace(/\//g, "\\");

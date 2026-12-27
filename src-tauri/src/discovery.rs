@@ -5,6 +5,7 @@ use crate::models::{
     UnrealTargetInfo,
 };
 use crate::repo_config;
+use crate::steam_session::SavedLogins;
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -613,8 +614,7 @@ fn read_uproject_basics(uproject_path: &str) -> Result<UprojectBasics, String> {
 
 pub fn inspect_hub_project_quick(uproject_path: &str) -> Result<HubProjectQuickInfo, String> {
     let basics = read_uproject_basics(uproject_path)?;
-    let (git_branch, git_dirty, github_owner_repo) =
-        git_ops::inspect_git_quick(&basics.project_dir).unwrap_or((String::new(), false, None));
+    let git = git_ops::inspect_git_quick(&basics.project_dir).unwrap_or_default();
 
     let repo_cfg_path = repo_config::locate_repo_config_path(uproject_path)
         .map(|p| p.to_string_lossy().to_string());
@@ -630,9 +630,10 @@ pub fn inspect_hub_project_quick(uproject_path: &str) -> Result<HubProjectQuickI
         ini_project_version: basics.ini_project_version,
         sln_path: basics.sln_path,
         git_repo_root: basics.git_repo_root,
-        git_branch,
-        git_dirty,
-        github_owner_repo,
+        git_branch: git.branch,
+        git_default_branch: git.default_branch,
+        git_dirty: git.is_dirty,
+        github_owner_repo: git.github_owner_repo,
         thumbnail_data_url: basics.thumbnail_data_url,
         has_repo_config: repo_cfg_path.is_some(),
         repo_config_path: repo_cfg_path,
@@ -785,35 +786,7 @@ pub fn inspect_steam_sdk(input_path: &str) -> SteamSdkInfo {
         }
     }
 
-    // Check builder/config/config.vdf for cached Steam login sessions
-    let mut cached_accounts = Vec::new();
-    let config_vdf = content_builder.join("builder").join("config").join("config.vdf");
-    if let Ok(raw) = fs::read_to_string(&config_vdf) {
-        if let Some(idx) = raw.find("\"Accounts\"") {
-            let slice = &raw[idx..];
-            let mut depth = 0i32;
-            let mut started = false;
-            for line in slice.lines() {
-                let t = line.trim();
-                if t.contains('{') {
-                    depth += 1;
-                    started = true;
-                }
-                if t.contains('}') {
-                    depth -= 1;
-                    if started && depth <= 0 {
-                        break;
-                    }
-                }
-                if depth == 1 && t.starts_with('"') && t.ends_with('"') && t.len() > 2 {
-                    let acct = t.trim_matches('"').to_string();
-                    if acct != "Accounts" {
-                        cached_accounts.push(acct);
-                    }
-                }
-            }
-        }
-    }
+    let saved_logins = SavedLogins::load(&content_builder);
 
     SteamSdkInfo {
         valid: steam_cmd.exists(),
@@ -824,8 +797,8 @@ pub fn inspect_steam_sdk(input_path: &str) -> SteamSdkInfo {
         scripts_path: scripts_path.to_string_lossy().to_string(),
         output_path: output_path.to_string_lossy().to_string(),
         sdk_version,
-        has_cached_session: !cached_accounts.is_empty(),
-        cached_accounts,
+        has_cached_session: saved_logins.has_session(),
+        cached_accounts: saved_logins.account_names(),
         error: None,
     }
 }

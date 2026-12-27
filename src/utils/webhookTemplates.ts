@@ -34,7 +34,7 @@ export interface WebhookFieldOption {
 }
 
 export const WEBHOOK_SUMMARY_FIELDS: WebhookFieldOption[] = [
-  { key: "profile", pt: "Perfil", en: "Profile", defaultOn: true },
+  { key: "profile", pt: "Projeto", en: "Project", defaultOn: true },
   { key: "version", pt: "Versão", en: "Version", defaultOn: true },
   { key: "platform", pt: "Plataforma", en: "Platform", defaultOn: true },
   { key: "git", pt: "Git", en: "Git", defaultOn: true },
@@ -82,7 +82,7 @@ export const WEBHOOK_TEMPLATE_TOKENS: WebhookTokenMeta[] = [
   { token: "{cloudProvider}", group: "cloud", pt: "Provedor (Drive/Dropbox)", en: "Provider (Drive/Dropbox)" },
   { token: "{cloudUrl}", group: "cloud", pt: "URL direta da pasta", en: "Direct folder URL" },
   { token: "{author}", group: "extra", pt: "Autor", en: "Author" },
-  { token: "{profile}", group: "extra", pt: "Perfil", en: "Profile" },
+  { token: "{profile}", group: "extra", pt: "Projeto", en: "Project" },
   { token: "{outputFolder}", group: "extra", pt: "Nome da pasta", en: "Folder name" },
   { token: "{zipName}", group: "extra", pt: "Nome do ZIP", en: "ZIP filename" },
   {

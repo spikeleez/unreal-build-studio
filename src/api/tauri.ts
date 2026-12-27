@@ -3,9 +3,11 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
   AppUpdaterSnapshot,
   ArtifactCleanupResult,
+  BuildCopyStatus,
   BuildHistoryEntry,
   BuildLogSummary,
   BuildProfile,
+  BuildSource,
   CloudAccount,
   CloudDriveRoot,
   CloudFolderBreadcrumb,
@@ -16,7 +18,6 @@ import type {
   DiscoveredUnrealProject,
   DiskVolumeInfo,
   EngineInstallation,
-  GitBranchPullResult,
   GitBranchesSnapshot,
   GitCommitInfo,
   GitHubRepoSummary,
@@ -40,6 +41,7 @@ import type {
   TrayNotificationPayload,
   TraySnapshot,
   SteamSdkInfo,
+  SteamSessionStatus,
   VdfPreview,
   WebhookMessagePreview,
   WebhookPreviewEvent,
@@ -67,6 +69,9 @@ export const api = {
 
   getGlobalSecretsStatus: () => invoke<GlobalSecretsStatus>("get_global_secrets_status"),
   setGithubPat: (pat: string) => invoke<GlobalSecretsStatus>("set_github_pat", { pat }),
+  /** Steam must confirm that the key covers the app before it is saved. An empty key removes it. */
+  setSteamPublisherKey: (key: string, appId: string) =>
+    invoke<GlobalSecretsStatus>("set_steam_publisher_key", { key, appId }),
 
   getProfileSecretsStatus: (profileId: string) =>
     invoke<ProfileSecretsStatus>("get_profile_secrets_status", { profileId }),
@@ -176,6 +181,9 @@ export const api = {
       presetName,
     }),
   inspectSteamSdk: (sdkPath: string) => invoke<SteamSdkInfo>("inspect_steam_sdk", { sdkPath }),
+  listSteamSessions: () => invoke<Record<string, SteamSessionStatus>>("list_steam_sessions"),
+  reuseSteamAccount: (profileId: string, sourceProfileId: string) =>
+    invoke<void>("reuse_steam_account", { profileId, sourceProfileId }),
 
   listProfiles: () => invoke<BuildProfile[]>("list_profiles"),
   createProfile: (name: string) => invoke<BuildProfile>("create_profile", { name }),
@@ -203,10 +211,12 @@ export const api = {
   gitFetch: (repoDir: string) => invoke<string>("git_fetch", { repoDir }),
   gitCheckoutBranch: (repoDir: string, branch: string) =>
     invoke<GitRepoStatus>("git_checkout_branch", { repoDir, branch }),
-  gitPullBranch: (repoDir: string, branch: string, checkout = false) =>
-    invoke<GitBranchPullResult>("git_pull_branch", { repoDir, branch, checkout }),
   gitSyncSubmodules: (repoDir: string) =>
     invoke<GitSubmoduleSyncResult>("git_sync_submodules", { repoDir }),
+  gitBuildCopyStatus: (profileId: string) =>
+    invoke<BuildCopyStatus>("git_build_copy_status", { profileId }),
+  gitRemoveBuildCopy: (profileId: string) =>
+    invoke<BuildCopyStatus>("git_remove_build_copy", { profileId }),
   gitListCommits: (repoDir: string, branchOrRef: string, limit = 50) =>
     invoke<GitCommitInfo[]>("git_list_commits", { repoDir, branchOrRef, limit }),
   githubFetchSummary: (ownerRepo: string) =>
@@ -298,16 +308,17 @@ export const api = {
   startPipeline: (
     profile: BuildProfile,
     mode: PipelineActionMode,
-    existingOutputOverride: string | null = null,
+    source: BuildSource | null = null,
     overrides: ScheduleBuildOverrides | null = null
   ) =>
     invoke<string>("start_pipeline", {
       profile,
       mode,
-      existingOutputOverride,
+      source,
       overrides,
     }),
-  cancelPipeline: () => invoke<void>("cancel_pipeline"),
+  /** Cancels the run and the builds left in its click. `onlyCurrent` goes on to the next one. */
+  cancelPipeline: (onlyCurrent = false) => invoke<void>("cancel_pipeline", { onlyCurrent }),
   sendSteamGuardInput: (code: string) => invoke<void>("send_steam_guard_input", { code }),
   isPipelineRunning: () => invoke<boolean>("is_pipeline_running"),
 
@@ -325,13 +336,8 @@ export const api = {
   runPreflightCheck: (
     profile: BuildProfile,
     mode: PipelineActionMode,
-    existingOutputOverride: string | null = null
-  ) =>
-    invoke<PreflightReport>("run_preflight_check", {
-      profile,
-      mode,
-      existingOutputOverride,
-    }),
+    source: BuildSource | null = null
+  ) => invoke<PreflightReport>("run_preflight_check", { profile, mode, source }),
   summarizeBuildLog: (logPath: string) =>
     invoke<BuildLogSummary>("summarize_build_log", { logPath }),
   getAppUpdateStatus: () => invoke<AppUpdateStatus>("get_app_update_status"),
@@ -362,12 +368,12 @@ export const api = {
     const res = await open({ directory: false, multiple: false, title, filters, defaultPath });
     return typeof res === "string" ? res : null;
   },
-  saveJsonFile: async (defaultPath: string) => {
-    const res = await save({
-      title: "Exportar Perfil de Build (JSON Seguro)",
-      defaultPath,
-      filters: [{ name: "JSON Profile", extensions: ["json"] }],
-    });
+  pickSavePath: async (
+    title: string,
+    defaultPath: string,
+    filter: { name: string; extensions: string[] }
+  ) => {
+    const res = await save({ title, defaultPath, filters: [filter] });
     return typeof res === "string" ? res : null;
   },
 

@@ -13,3 +13,19 @@ export function getParentDir(filePath: string): string {
   const idx = clean.lastIndexOf("\\");
   return idx >= 0 ? clean.slice(0, idx) : clean;
 }
+
+export function isSameOrInsidePath(path: string, folder: string): boolean {
+  const folderKey = normalizePathKey(folder);
+  const pathKey = normalizePathKey(path);
+  return folderKey.length > 0 && (pathKey === folderKey || pathKey.startsWith(`${folderKey}\\`));
+}
+
+/** Last part of a path. A drive root returns the drive itself. */
+export function baseName(path: string): string {
+  return path.trim().split(/[\\/]/).filter(Boolean).pop() ?? path.trim();
+}
+
+export function fileStem(filePath: string): string {
+  const name = baseName(filePath);
+  return name.replace(/\.[^.]+$/, "") || name;
+}

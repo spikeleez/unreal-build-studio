@@ -1,6 +1,6 @@
 use crate::models::{
-    BuildBatch, BuildQueueSnapshot, BuildTrigger, BuildVersionPin, PipelineActionMode,
-    QueueMoveDirection, QueuedBuild, QueuedBuildStatus, ScheduleBuildOverrides,
+    BuildBatch, BuildQueueSnapshot, BuildSource, BuildTrigger, BuildVersionPin, EnqueueBuildRequest,
+    QueueMoveDirection, QueuedBuild, QueuedBuildStatus,
 };
 use chrono::Utc;
 use uuid::Uuid;
@@ -11,6 +11,39 @@ pub enum QueueCompletion {
     PausedAfterFailure,
     PausedAfterCancel,
     NotTracked,
+}
+
+/// A build about to join the queue.
+#[derive(Debug, Clone)]
+pub struct NewQueuedBuild {
+    pub request: EnqueueBuildRequest,
+    pub profile_name: String,
+    pub trigger: BuildTrigger,
+    pub batch: Option<BuildBatch>,
+    pub immediate: bool,
+}
+
+impl From<NewQueuedBuild> for QueuedBuild {
+    fn from(new: NewQueuedBuild) -> Self {
+        Self {
+            id: Uuid::new_v4().to_string(),
+            profile_id: new.request.profile_id,
+            profile_name: new.profile_name,
+            mode: new.request.mode,
+            trigger: new.trigger,
+            overrides: new.request.overrides,
+            enqueued_at: Utc::now().to_rfc3339(),
+            status: QueuedBuildStatus::Pending,
+            run_id: None,
+            batch: new.batch,
+            source: new.request.source,
+            immediate: new.immediate,
+        }
+    }
+}
+
+fn batch_id(item: &QueuedBuild) -> Option<&str> {
+    item.batch.as_ref().map(|batch| batch.id.as_str())
 }
 
 /// Ordered list of pending builds plus the single build currently running from the queue.
@@ -31,6 +64,7 @@ impl BuildQueue {
         for item in items.iter_mut() {
             item.status = QueuedBuildStatus::Pending;
             item.run_id = None;
+            item.immediate = false;
         }
         let restored_pending = !items.is_empty();
         Self {
@@ -59,66 +93,19 @@ impl BuildQueue {
         self.paused
     }
 
-    #[cfg(test)]
-    pub fn enqueue(
-        &mut self,
-        profile_id: &str,
-        profile_name: &str,
-        mode: PipelineActionMode,
-        trigger: BuildTrigger,
-    ) -> QueuedBuild {
-        self.enqueue_with_overrides(
-            profile_id,
-            profile_name,
-            mode,
-            trigger,
-            ScheduleBuildOverrides::default(),
-            None,
-        )
+    pub fn enqueue(&mut self, new: NewQueuedBuild) {
+        self.items.push(new.into());
     }
 
-    pub fn enqueue_with_overrides(
-        &mut self,
-        profile_id: &str,
-        profile_name: &str,
-        mode: PipelineActionMode,
-        trigger: BuildTrigger,
-        overrides: ScheduleBuildOverrides,
-        batch: Option<BuildBatch>,
-    ) -> QueuedBuild {
-        let item = QueuedBuild {
-            id: Uuid::new_v4().to_string(),
-            profile_id: profile_id.to_string(),
-            profile_name: profile_name.to_string(),
-            mode,
-            trigger,
-            overrides,
-            enqueued_at: Utc::now().to_rfc3339(),
-            status: QueuedBuildStatus::Pending,
-            run_id: None,
-            batch,
-        };
-        self.items.push(item.clone());
-        item
-    }
-
-    pub fn has_pending_matching(
-        &self,
-        profile_id: &str,
-        mode: &PipelineActionMode,
-        overrides: &ScheduleBuildOverrides,
-    ) -> bool {
+    /// Whether the same build is already waiting.
+    pub fn has_pending(&self, request: &EnqueueBuildRequest) -> bool {
         self.items.iter().any(|item| {
             item.status == QueuedBuildStatus::Pending
-                && item.profile_id == profile_id
-                && &item.mode == mode
-                && &item.overrides == overrides
+                && item.profile_id == request.profile_id
+                && item.mode == request.mode
+                && item.overrides == request.overrides
+                && item.source == request.source
         })
-    }
-
-    #[cfg(test)]
-    pub fn has_pending(&self, profile_id: &str, mode: &PipelineActionMode) -> bool {
-        self.has_pending_matching(profile_id, mode, &ScheduleBuildOverrides::default())
     }
 
     pub fn remove_pending(&mut self, item_id: &str) -> bool {
@@ -179,17 +166,30 @@ impl BuildQueue {
             .find(|item| item.status == QueuedBuildStatus::Running)
     }
 
-    /// Marks the next pending build as running and returns it, unless the queue is paused or busy.
+    /// Marks the next pending build as running and returns it, unless the queue is busy.
+    /// While paused, only the builds started by hand run.
     pub fn take_next(&mut self) -> Option<QueuedBuild> {
-        if self.paused || self.running().is_some() {
+        if self.running().is_some() {
             return None;
         }
-        let item = self
-            .items
-            .iter_mut()
-            .find(|item| item.status == QueuedBuildStatus::Pending)?;
+        let index = self.next_index()?;
+        let item = self.items.get_mut(index)?;
         item.status = QueuedBuildStatus::Running;
         Some(item.clone())
+    }
+
+    fn next_index(&self) -> Option<usize> {
+        self.items.iter().position(|item| {
+            item.status == QueuedBuildStatus::Pending && (item.immediate || !self.paused)
+        })
+    }
+
+    /// Whether the next build to run belongs to the same click as a finished one.
+    pub fn continues_click_of(&self, finished: &QueuedBuild) -> bool {
+        finished.batch.is_some()
+            && self
+                .next_index()
+                .is_some_and(|index| batch_id(&self.items[index]) == batch_id(finished))
     }
 
     pub fn attach_run(&mut self, item_id: &str, run_id: &str) {
@@ -198,61 +198,53 @@ impl BuildQueue {
         }
     }
 
-    /// Inserts an explicit multi-build batch at the front of pending items, unpauses the queue,
-    /// and immediately marks the first item as running with `first_run_id`.
-    /// Returns the started item alongside all created item IDs (for rollback on launch failure).
-    pub fn enqueue_batch_and_take_first(
-        &mut self,
-        entries: Vec<(String, String, PipelineActionMode, BuildTrigger, ScheduleBuildOverrides)>,
-        batch: &BuildBatch,
-        first_run_id: &str,
-    ) -> Option<(QueuedBuild, Vec<String>)> {
-        if entries.is_empty() || self.running().is_some() {
+    /// Puts the builds of a click ahead of the pending ones and marks the first as running.
+    /// When another build is running they wait at the end instead, and nothing is returned.
+    pub fn start_now(&mut self, builds: Vec<NewQueuedBuild>, run_id: &str) -> Option<QueuedBuild> {
+        let mut items: Vec<QueuedBuild> = builds.into_iter().map(QueuedBuild::from).collect();
+        if self.running().is_some() {
+            self.items.append(&mut items);
             return None;
         }
-        self.paused = false;
-        self.paused_reason = None;
-
-        let insert_at = self
-            .items
-            .iter()
-            .position(|item| item.status == QueuedBuildStatus::Pending)
-            .unwrap_or(self.items.len());
-
-        let mut built = Vec::with_capacity(entries.len());
-        let mut ids = Vec::with_capacity(entries.len());
-        for (idx, (profile_id, profile_name, mode, trigger, overrides)) in
-            entries.into_iter().enumerate()
-        {
-            let id = Uuid::new_v4().to_string();
-            ids.push(id.clone());
-            built.push(QueuedBuild {
-                id,
-                profile_id,
-                profile_name,
-                mode,
-                trigger,
-                overrides,
-                enqueued_at: Utc::now().to_rfc3339(),
-                status: if idx == 0 {
-                    QueuedBuildStatus::Running
-                } else {
-                    QueuedBuildStatus::Pending
-                },
-                run_id: if idx == 0 {
-                    Some(first_run_id.to_string())
-                } else {
-                    None
-                },
-                batch: Some(batch.clone()),
-            });
-        }
-        let first = built[0].clone();
-        self.items.splice(insert_at..insert_at, built);
-        Some((first, ids))
+        let first = items.first_mut()?;
+        first.status = QueuedBuildStatus::Running;
+        first.run_id = Some(run_id.to_string());
+        let started = first.clone();
+        self.items.splice(0..0, items);
+        Some(started)
     }
 
-    /// Fixes the version of the configurations of a batch still in the queue. The first pin wins.
+    /// Removes a build that could not start, together with the others of its click.
+    pub fn drop_click(&mut self, item: &QueuedBuild) {
+        let batch = batch_id(item);
+        self.items
+            .retain(|other| other.id != item.id && (batch.is_none() || batch_id(other) != batch));
+    }
+
+    /// Removes the builds still waiting from the click that is running now.
+    pub fn drop_rest_of_running_click(&mut self) {
+        let Some(batch) = self.running().and_then(batch_id).map(str::to_string) else {
+            return;
+        };
+        self.items.retain(|item| {
+            item.status != QueuedBuildStatus::Pending || batch_id(item) != Some(batch.as_str())
+        });
+    }
+
+    /// Whether a later step of the same click uploads the package this build makes or sends.
+    pub fn is_package_needed_later(&self, item: &QueuedBuild) -> bool {
+        self.items.iter().any(|other| {
+            other.status == QueuedBuildStatus::Pending
+                && other.id != item.id
+                && other.source == Some(BuildSource::Batch)
+                && other.batch.is_some()
+                && batch_id(other) == batch_id(item)
+                && other.overrides.platform == item.overrides.platform
+                && other.overrides.configuration == item.overrides.configuration
+        })
+    }
+
+    /// Fixes the version of the builds of a batch still in the queue. The first pin wins.
     pub fn pin_batch_version(&mut self, batch_id: &str, version: &BuildVersionPin) {
         for batch in self.items.iter_mut().filter_map(|item| item.batch.as_mut()) {
             if batch.id == batch_id && batch.version.is_none() {
@@ -261,8 +253,13 @@ impl BuildQueue {
         }
     }
 
-    pub fn drop_items(&mut self, item_ids: &[String]) {
-        self.items.retain(|item| !item_ids.contains(&item.id));
+    /// Fixes the commit the rest of a click builds, so its builds never come from different sources.
+    pub fn pin_batch_commit(&mut self, batch_id: &str, commit: &str) {
+        for batch in self.items.iter_mut().filter_map(|item| item.batch.as_mut()) {
+            if batch.id == batch_id && batch.commit.is_none() {
+                batch.commit = Some(commit.to_string());
+            }
+        }
     }
 
     pub fn return_to_pending(&mut self, item_id: &str) {
@@ -284,34 +281,86 @@ impl BuildQueue {
         else {
             return QueueCompletion::NotTracked;
         };
-        self.items.remove(index);
+        let finished = self.items.remove(index);
+        let is_sibling = |item: &QueuedBuild| {
+            finished.batch.is_some() && batch_id(item) == batch_id(&finished)
+        };
 
-        let has_pending = self
-            .items
-            .iter()
-            .any(|item| item.status == QueuedBuildStatus::Pending);
-        if cancelled && has_pending {
-            self.paused = true;
-            self.paused_reason = Some("cancelled".to_string());
-            return QueueCompletion::PausedAfterCancel;
+        if cancelled {
+            let skips_to_sibling = self
+                .items
+                .iter()
+                .find(|item| item.status == QueuedBuildStatus::Pending)
+                .is_some_and(is_sibling);
+            if !skips_to_sibling && self.pause_waiting("cancelled") {
+                return QueueCompletion::PausedAfterCancel;
+            }
+            return QueueCompletion::Continue;
         }
-        if !ok && self.stop_on_failure && has_pending {
-            self.paused = true;
-            self.paused_reason = Some("failure".to_string());
-            return QueueCompletion::PausedAfterFailure;
+        if !ok && self.stop_on_failure {
+            for item in self.items.iter_mut().filter(|item| is_sibling(item)) {
+                item.immediate = false;
+            }
+            if self.pause_waiting("failure") {
+                return QueueCompletion::PausedAfterFailure;
+            }
         }
         QueueCompletion::Continue
+    }
+
+    /// Pauses the queue if any build in it would wait. Builds started by hand never do.
+    fn pause_waiting(&mut self, reason: &str) -> bool {
+        let has_waiting = self
+            .items
+            .iter()
+            .any(|item| item.status == QueuedBuildStatus::Pending && !item.immediate);
+        if has_waiting {
+            self.paused = true;
+            self.paused_reason = Some(reason.to_string());
+        }
+        has_waiting
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::models::{BuildConfiguration, PipelineActionMode, ScheduleBuildOverrides};
+
+    fn request(profile: &str) -> EnqueueBuildRequest {
+        EnqueueBuildRequest::new(
+            profile,
+            PipelineActionMode::FullPipeline,
+            ScheduleBuildOverrides::default(),
+        )
+    }
+
+    fn waiting(profile: &str, batch: Option<BuildBatch>) -> NewQueuedBuild {
+        NewQueuedBuild {
+            request: request(profile),
+            profile_name: profile.to_string(),
+            trigger: BuildTrigger::queue(),
+            batch,
+            immediate: false,
+        }
+    }
+
+    fn batch(id: &str) -> Option<BuildBatch> {
+        Some(BuildBatch { id: id.to_string(), ..Default::default() })
+    }
+
+    /// One click with a build per name, as if made by hand.
+    fn click(batch_id: &str, names: &[&str]) -> Vec<NewQueuedBuild> {
+        names
+            .iter()
+            .map(|name| NewQueuedBuild { immediate: true, ..waiting(name, batch(batch_id)) })
+            .collect()
+    }
 
     fn queue_with(profiles: &[&str]) -> BuildQueue {
         let mut queue = BuildQueue::default();
         for p in profiles {
-            queue.enqueue(p, p, PipelineActionMode::FullPipeline, BuildTrigger::queue());
+            queue.enqueue(waiting(p, None));
         }
         queue
     }
@@ -367,6 +416,21 @@ mod tests {
     }
 
     #[test]
+    fn knows_when_a_click_goes_on_after_a_run() {
+        let mut queue = BuildQueue::default();
+        queue.set_paused(true);
+        let first = queue.start_now(click("release", &["a", "b"]), "run-1").unwrap();
+        queue.complete("run-1", false, false);
+        assert!(queue.continues_click_of(&first));
+
+        let second = queue.take_next().unwrap();
+        queue.attach_run(&second.id, "run-2");
+        queue.enqueue(waiting("c", None));
+        queue.complete("run-2", true, false);
+        assert!(!queue.continues_click_of(&second));
+    }
+
+    #[test]
     fn cancel_pauses_remaining_items() {
         let mut queue = queue_with(&["a", "b"]);
         let first = queue.take_next().unwrap();
@@ -404,8 +468,13 @@ mod tests {
     fn deduplicates_and_clears_pending() {
         let mut queue = queue_with(&["a", "b"]);
         queue.take_next();
-        assert!(queue.has_pending("b", &PipelineActionMode::FullPipeline));
-        assert!(!queue.has_pending("a", &PipelineActionMode::FullPipeline));
+        assert!(queue.has_pending(&request("b")));
+        assert!(!queue.has_pending(&request("a")));
+        let other_package = EnqueueBuildRequest {
+            source: Some(BuildSource::Path { path: "D:\\Build.zip".to_string() }),
+            ..request("b")
+        };
+        assert!(!queue.has_pending(&other_package));
         queue.clear_pending();
         assert_eq!(order(&queue), vec!["a"]);
     }
@@ -421,86 +490,144 @@ mod tests {
     }
 
     #[test]
-    fn batch_starts_first_config_immediately_and_queues_rest_in_order() {
-        let mut queue = BuildQueue::default();
+    fn a_click_runs_ahead_of_the_queue_even_when_it_is_paused() {
+        let mut queue = queue_with(&["waiting"]);
         queue.set_paused(true);
-        let dev_ov = ScheduleBuildOverrides {
-            configuration: Some(crate::models::BuildConfiguration::Development),
-            ..Default::default()
-        };
-        let ship_ov = ScheduleBuildOverrides {
-            configuration: Some(crate::models::BuildConfiguration::Shipping),
-            ..Default::default()
-        };
-        let (first, ids) = queue
-            .enqueue_batch_and_take_first(
-                vec![
-                    (
-                        "p1".into(),
-                        "Egg Smash".into(),
-                        PipelineActionMode::UnrealOnly,
-                        BuildTrigger::manual(),
-                        dev_ov,
-                    ),
-                    (
-                        "p1".into(),
-                        "Egg Smash".into(),
-                        PipelineActionMode::UnrealOnly,
-                        BuildTrigger::queue(),
-                        ship_ov.clone(),
-                    ),
-                ],
-                &BuildBatch {
-                    id: "batch".into(),
-                    version: Some(pin(21)),
-                },
-                "run-dev",
-            )
-            .expect("batch should start");
 
-        assert_eq!(ids.len(), 2);
-        assert!(!queue.is_paused());
-        assert_eq!(first.run_id.as_deref(), Some("run-dev"));
-        assert_eq!(
-            first.overrides.configuration,
-            Some(crate::models::BuildConfiguration::Development)
-        );
-        assert_eq!(queue.complete("run-dev", true, false), QueueCompletion::Continue);
-        let second = queue.take_next().expect("second config should follow");
-        assert_eq!(second.overrides, ship_ov);
-        assert_eq!(second.batch.and_then(|b| b.version), Some(pin(21)));
+        let first = queue.start_now(click("click", &["shipping", "development"]), "run-1").unwrap();
+        assert_eq!(first.profile_id, "shipping");
+        assert_eq!(first.run_id.as_deref(), Some("run-1"));
+        assert_eq!(order(&queue), vec!["shipping", "development", "waiting"]);
+
+        assert_eq!(queue.complete("run-1", true, false), QueueCompletion::Continue);
+        let second = queue.take_next().unwrap();
+        assert_eq!(second.profile_id, "development");
+        queue.attach_run(&second.id, "run-2");
+        queue.complete("run-2", true, false);
+        assert!(queue.take_next().is_none());
+        assert!(queue.is_paused());
     }
 
     #[test]
-    fn version_pin_reaches_only_its_batch_and_survives_a_restart() {
-        let batch = |id: &str| {
-            Some(BuildBatch {
-                id: id.to_string(),
-                version: None,
-            })
+    fn a_click_waits_its_turn_when_something_is_running() {
+        let mut queue = queue_with(&["a", "b"]);
+        let running = queue.take_next().unwrap();
+        queue.attach_run(&running.id, "run-1");
+
+        assert!(queue.start_now(click("click", &["shipping"]), "run-2").is_none());
+        assert_eq!(order(&queue), vec!["a", "b", "shipping"]);
+        assert_eq!(queue.complete("run-1", false, true), QueueCompletion::PausedAfterCancel);
+        assert_eq!(queue.take_next().unwrap().profile_id, "shipping");
+    }
+
+    #[test]
+    fn one_failure_does_not_stop_the_rest_of_the_click() {
+        let mut queue = BuildQueue::default();
+        queue.start_now(click("click", &["shipping", "development"]), "run-1").unwrap();
+        assert_eq!(queue.complete("run-1", false, false), QueueCompletion::Continue);
+        assert_eq!(queue.take_next().unwrap().profile_id, "development");
+
+        let mut strict = BuildQueue::default();
+        strict.set_stop_on_failure(true);
+        strict.start_now(click("click", &["shipping", "development"]), "run-1").unwrap();
+        assert_eq!(strict.complete("run-1", false, false), QueueCompletion::PausedAfterFailure);
+        assert!(strict.take_next().is_none());
+    }
+
+    #[test]
+    fn cancelling_can_drop_the_click_or_skip_one_build() {
+        let start = || {
+            let mut queue = queue_with(&["waiting"]);
+            queue.start_now(click("click", &["shipping", "development"]), "run-1").unwrap();
+            queue
+        };
+
+        let mut skipped = start();
+        assert_eq!(skipped.complete("run-1", false, true), QueueCompletion::Continue);
+        assert_eq!(skipped.take_next().unwrap().profile_id, "development");
+
+        let mut dropped = start();
+        dropped.drop_rest_of_running_click();
+        assert_eq!(order(&dropped), vec!["shipping", "waiting"]);
+        assert_eq!(dropped.complete("run-1", false, true), QueueCompletion::PausedAfterCancel);
+        assert!(dropped.take_next().is_none());
+    }
+
+    #[test]
+    fn a_click_that_cannot_start_leaves_nothing_behind() {
+        let mut queue = queue_with(&["waiting"]);
+        let first = queue.start_now(click("click", &["shipping", "development"]), "run-1").unwrap();
+        queue.drop_click(&first);
+        assert_eq!(order(&queue), vec!["waiting"]);
+
+        let first = queue
+            .start_now(vec![NewQueuedBuild { immediate: true, ..waiting("single", None) }], "run-2")
+            .unwrap();
+        queue.drop_click(&first);
+        assert_eq!(order(&queue), vec!["waiting"]);
+    }
+
+    #[test]
+    fn a_package_is_kept_while_a_later_upload_needs_it() {
+        let of = |configuration: BuildConfiguration, source: Option<BuildSource>| {
+            let mut new = waiting("game", batch("click"));
+            new.request.overrides.configuration = Some(configuration);
+            new.request.source = source;
+            new
         };
         let mut queue = BuildQueue::default();
+        let built = queue
+            .start_now(
+                vec![
+                    of(BuildConfiguration::Shipping, None),
+                    of(BuildConfiguration::Development, None),
+                    of(BuildConfiguration::Shipping, Some(BuildSource::Batch)),
+                ],
+                "run-1",
+            )
+            .unwrap();
+        assert!(queue.is_package_needed_later(&built));
+
+        queue.complete("run-1", true, false);
+        let development = queue.take_next().unwrap();
+        assert!(!queue.is_package_needed_later(&development));
+        queue.drop_item(&development.id);
+        let upload = queue.take_next().unwrap();
+        assert!(!queue.is_package_needed_later(&upload));
+    }
+
+    #[test]
+    fn pins_reach_only_their_batch_and_survive_a_restart() {
+        let mut queue = BuildQueue::default();
         for (profile, group) in [("a", batch("one")), ("a", batch("one")), ("b", batch("two")), ("c", None)] {
-            queue.enqueue_with_overrides(
-                profile,
-                profile,
-                PipelineActionMode::UnrealOnly,
-                BuildTrigger::queue(),
-                ScheduleBuildOverrides::default(),
-                group,
-            );
+            queue.enqueue(waiting(profile, group));
         }
 
         queue.pin_batch_version("one", &pin(21));
         queue.pin_batch_version("one", &pin(22));
+        queue.pin_batch_commit("one", "abc");
+        queue.pin_batch_commit("one", "def");
 
-        let restored = BuildQueue::from_snapshot(queue.snapshot());
-        let versions: Vec<Option<u32>> = restored
+        let pinned: Vec<(Option<u32>, Option<String>)> = BuildQueue::from_snapshot(queue.snapshot())
             .snapshot()
             .items
             .into_iter()
-            .map(|item| item.batch.and_then(|b| b.version).map(|v| v.build_number))
+            .map(|item| {
+                let batch = item.batch.unwrap_or_default();
+                (batch.version.map(|v| v.build_number), batch.commit)
+            })
             .collect();
-        assert_eq!(versions, vec![Some(21), Some(21), None, None]);
+        let first = (Some(21), Some("abc".to_string()));
+        assert_eq!(pinned, vec![first.clone(), first, (None, None), (None, None)]);
+    }
+
+    #[test]
+    fn a_click_interrupted_by_a_restart_waits_for_the_user() {
+        let mut queue = BuildQueue::default();
+        queue.start_now(click("click", &["shipping", "development"]), "run-1").unwrap();
+        let mut restored = BuildQueue::from_snapshot(queue.snapshot());
+        assert!(restored.take_next().is_none());
+        restored.set_paused(false);
+        assert_eq!(restored.take_next().unwrap().profile_id, "shipping");
     }
 }

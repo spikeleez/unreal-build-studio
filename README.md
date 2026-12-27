@@ -4,12 +4,17 @@ Desktop App nativo em **Tauri 2.0 (Rust + React + TypeScript + Tailwind CSS)** p
 
 ## Funcionalidades Principais
 
+- **Hub**:
+  - Uma janela só. Cada projeto tem os botões **Build**, **Build + Steam** e **Só Steam**, e as listas de várias builds que rodam em um clique.
+  - Branch, pull e versão são escolhidos no próprio card. Unreal, Steam, Git, destino das builds, notificações e agendamento abrem cada um no seu lugar.
+  - **Atividade** reúne fila, agendamentos e histórico, e *Tentar de novo* continua da etapa que falhou.
 - **GitHub & Branches / Commits**:
   - Fetch remoto (`git fetch --all --prune --tags`), inspeção de working tree, lista de branches locais/remotas e histórico de commits.
   - Integração opcional com API do GitHub (Pull Requests abertos, último release e repositórios privados via PAT no cofre local).
-  - Dois modos de sincronização: **Checkout Seguro** (com aviso de alterações locais ou Auto-Stash + restauração) e **Git Worktree Isolada** (builda outra branch/commit sem mexer nos arquivos onde você está codando).
+  - Build de qualquer branch sem trocar a branch aberta: outra branch é gerada em uma cópia (`git worktree`), e a pasta onde você trabalha não muda. O pull antes da build é escolhido junto com a branch.
 - **Versionamento Avançado**:
-  - `Major.Minor.Patch` + `Build #` auto-incrementado + sufixo de pré-lançamento + sincronização opcional com `ProjectVersion` em `Config/DefaultGame.ini`.
+  - `Major.Minor.Patch` + `Build #` + sufixo de pré-lançamento + sincronização opcional com `ProjectVersion` em `Config/DefaultGame.ini`.
+  - A próxima versão considera as builds do time no Google Drive, e a mesma versão pode ser gerada de novo em outra configuração.
   - Templates personalizáveis de versão e descrição para a Steam.
 - **Unreal Engine (UBT / UAT)**:
   - Auto-detecção de instalações da Unreal Engine via Windows Registry / Epic Launcher + suporte a caminhos customizados.
@@ -18,7 +23,8 @@ Desktop App nativo em **Tauri 2.0 (Rust + React + TypeScript + Tailwind CSS)** p
   - Controle completo de flags do `BuildCookRun` (`-build`, `-cook`, `-stage`, `-package`, `-archive`, `-pak`, `-iostore`, `-compressed`, `-makebinaryconfig`, `-prereqs`, `-distribution`, `-clean`, `-cookincremental`, `-iterativedeploy`, `-nodebuginfo`, `-signpak`, `-UbtArgs`, etc.).
 - **Steamworks SDK (SteamPipe)**:
   - Leitura automática da estrutura `tools\ContentBuilder` do Steamworks SDK, geração automática de `app_<AppID>.vdf` e `depot_<DepotID>.vdf` (com múltiplos depots e preview em tempo real).
-  - Execução via ConPTY com suporte ao **Steam Guard (Código 2FA / Steam Mobile App)** e encerramento automático limpo pós-upload.
+  - **Steam Guard** (código ou app do celular) só ao conectar a conta: os envios seguintes usam a sessão salva. Detalhes em [docs/SESSAO-STEAM.md](docs/SESSAO-STEAM.md).
+  - Envio de builds prontas do histórico, do Google Drive, de uma pasta ou de um `.zip`.
   - Remoção automática opcional de `steam_appid.txt` e exclusão padrão de `.pdb` dos pacotes publicados.
 - **Bandeja do Windows & Fluxo Contínuo**:
   - Ícone permanente na bandeja do Windows com menu rápido adaptado aos temas Claro e Escuro (sincronizar Git, executar build, enviar para Steam, pipeline completa, trocar perfil e status ao vivo).
@@ -34,12 +40,12 @@ Desktop App nativo em **Tauri 2.0 (Rust + React + TypeScript + Tailwind CSS)** p
   - Abrir direto no Unreal Editor, Rider, Visual Studio, VS Code ou IDEs customizadas, além de `Generate Project Files` e `Compilar C++`.
 
 - **Idiomas & Tema**:
-  - Interface completa em **Português (BR)** e **Inglês** (incluindo janelas principais, notificações e bandeja do Windows), configurável em *Configurações → Idioma e preferências*.
-  - Alternância rápida entre modo **Claro** e **Escuro** diretamente na barra lateral de navegação.
+  - Interface completa em **Português (BR)** e **Inglês** (incluindo janelas principais, notificações e bandeja do Windows), configurável em *Ajustes → Geral*.
+  - Temas **Claro**, **Escuro** e **Preto**, com cor de destaque, em *Ajustes*.
 
 ## Integração com IA (MCP)
 
-O app tem um servidor MCP para Claude, Codex, Cursor, Gemini, VS Code e outros clientes. Ligue em **Configurações > MCP**. O guia de uso está em [docs/mcp/USO-MCP.md](docs/mcp/USO-MCP.md).
+O app tem um servidor MCP para Claude, Codex, Cursor, Gemini, VS Code e outros clientes. Ligue em **Ajustes > Assistentes de IA (MCP)**. O guia de uso está em [docs/mcp/USO-MCP.md](docs/mcp/USO-MCP.md).
 
 ## Instalação e Build
 

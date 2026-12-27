@@ -24,7 +24,7 @@ export const TrayIdleActions: React.FC<{
         label={
           pendingAction === "full"
             ? t("Iniciando…", "Starting…")
-            : t("Executar pipeline", "Run pipeline")
+            : "Build + Steam"
         }
         disabled={!canRun("full")}
         onClick={() => onAction("full")}
@@ -33,18 +33,18 @@ export const TrayIdleActions: React.FC<{
       <div className="grid grid-cols-2 gap-[6px]">
         <TrayButton
           icon={<Hammer className="w-[12px] h-[12px]" />}
-          label={pendingAction === "build" ? t("Iniciando…", "Starting…") : t("Só build", "Build only")}
-          title={t("Gera a build local sem publicar na Steam", "Creates a local build without Steam publish")}
+          label={pendingAction === "build" ? t("Iniciando…", "Starting…") : "Build"}
+          title={t("Gera a build sem enviar para a Steam", "Builds without uploading to Steam")}
           disabled={!canRun("build")}
           onClick={() => onAction("build")}
         />
         <TrayButton
           icon={<Upload className="w-[12px] h-[12px]" />}
-          label={pendingAction === "upload" ? t("Iniciando…", "Starting…") : t("Enviar à Steam", "Send to Steam")}
+          label={pendingAction === "upload" ? t("Iniciando…", "Starting…") : t("Só Steam", "Steam only")}
           title={
             isRunActionAvailable("upload", snapshot)
-              ? t("Envia a última build sem recompilar", "Uploads the latest build without recompiling")
-              : t("Configure o AppID ou gere uma build primeiro", "Configure AppID or generate a build first")
+              ? t("Envia a última build pronta, sem compilar", "Uploads the latest finished build, without compiling")
+              : t("Falta o App ID ou uma build pronta", "The App ID or a finished build is missing")
           }
           disabled={!canRun("upload")}
           onClick={() => onAction("upload")}
@@ -151,23 +151,21 @@ function useConfirmCopy(
   const { t } = useI18n();
   const liveBranch = profile?.steamBranchLabel ?? "";
   const steamTarget = liveBranch || t("sem ativar branch", "no branch set live");
-  const profileName = profile?.name || t("Perfil ativo", "Active profile");
+  const profileName = profile?.name || t("Projeto", "Project");
 
   if (action === "cancel") {
     return {
-      title: t("Cancelar a execução atual?", "Cancel the current run?"),
-      confirmLabel: t("Cancelar execução", "Cancel run"),
+      title: t("Cancelar esta build?", "Cancel this build?"),
+      confirmLabel: t("Cancelar build", "Cancel build"),
       variant: "danger",
       details: [
-        [t("Perfil", "Profile"), profileName],
+        [t("Projeto", "Project"), profileName],
         [t("Etapa", "Step"), snapshot?.stage || "—"],
       ],
     };
   }
 
   if (action === "upload") {
-    const build = snapshot?.latestBuildNumber ?? profile?.buildNumber ?? 1;
-    const version = snapshot?.latestBuildVersion || profile?.versionLabel || "v1.0.0";
     return {
       title: t("Enviar a última build para a Steam?", "Upload the latest build to Steam?"),
       confirmLabel: liveBranch
@@ -175,20 +173,19 @@ function useConfirmCopy(
         : t("Enviar para a Steam", "Upload to Steam"),
       variant: "primary",
       details: [
-        [t("Perfil", "Profile"), profileName],
-        [t("Artefato", "Artifact"), `#${build} · ${version}`],
+        [t("Projeto", "Project"), profileName],
+        [t("Versão", "Version"), snapshot?.readyBuildVersion || "—"],
         ["Steam", steamTarget],
       ],
     };
   }
 
   return {
-    title: t("Executar a pipeline completa?", "Run the full pipeline?"),
-    confirmLabel: t("Executar", "Run"),
+    title: t("Gerar a build e enviar para a Steam?", "Build and upload to Steam?"),
+    confirmLabel: "Build + Steam",
     variant: "primary",
     details: [
-      [t("Perfil", "Profile"), profileName],
-      [t("Versão", "Version"), `#${profile?.buildNumber ?? 1} · ${profile?.versionLabel || "v1.0.0"}`],
+      [t("Projeto", "Project"), profileName],
       ["Steam", steamTarget],
     ],
   };

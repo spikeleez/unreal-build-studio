@@ -65,7 +65,7 @@ pub fn engine_matches_association(engine: &EngineInstallation, association: &str
 /// User-facing error for a project whose engine could not be resolved.
 pub fn engine_not_found_message(project_association: &str) -> String {
     match crate::discovery::classify_engine_association(project_association) {
-        ProjectEngineKind::Source => "Este projeto usa uma Unreal Engine compilada da Source e não tem uma engine específica vinculada. Escolha a engine do projeto no Hub (Sem engine específica) ou em Build & Unreal.".to_string(),
+        ProjectEngineKind::Source => "Este projeto usa uma Unreal Engine compilada da Source e não tem uma engine específica vinculada. Escolha a engine em Configurar projeto.".to_string(),
         ProjectEngineKind::Launcher => format!(
             "A Unreal Engine {} usada por este projeto não está instalada ou não foi encontrada. Instale essa versão ou vincule outra engine ao projeto no Hub.",
             project_association.trim()

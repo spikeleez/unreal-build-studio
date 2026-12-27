@@ -15,7 +15,7 @@ export interface EnvironmentStatusState {
   diskInfo: DiskVolumeInfo | null;
   sdkInfo: SteamSdkInfo | null;
   rescanning: boolean;
-  discoverEnvironment: (isAlive: () => boolean) => Promise<void>;
+  discoverEnvironment: (isAlive?: () => boolean) => Promise<void>;
   rescanEnvironment: () => Promise<RescanResult>;
   refreshDiskAndSdk: (
     profile: BuildProfile | null,
@@ -31,7 +31,7 @@ export function useEnvironmentStatus(): EnvironmentStatusState {
   const [sdkInfo, setSdkInfo] = useState<SteamSdkInfo | null>(null);
   const [rescanning, setRescanning] = useState(false);
 
-  const discoverEnvironment = useCallback(async (isAlive: () => boolean) => {
+  const discoverEnvironment = useCallback(async (isAlive: () => boolean = () => true) => {
     await Promise.allSettled([
       api.discoverEngines().then((e) => isAlive() && setEngines(e)),
       api.discoverIdes().then((i) => isAlive() && setIdes(i)),

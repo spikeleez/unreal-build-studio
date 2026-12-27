@@ -20,8 +20,14 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 | `src-tauri/src/services/` | Use-case layer shared by Tauri commands and future integrations (MCP): profiles, settings, history, previews, runs, environment cache. |
 | `src-tauri/src/mcp/` | MCP server: per-user named pipe in the app, `--mcp` stdio bridge, tool registry (`tools/*`, one module per domain), resources and audit log. Tools call `services/`, never `storage` directly. |
 | `src-tauri/src/models.rs` | Serde models shared with the frontend (`src/types/*.ts` must mirror them). |
+| `src-tauri/src/steam.rs`, `steam_session/` | SteamPipe scripts and upload + sign-in to Steam. Every steamcmd run goes through `SteamSession`, which uses the login saved by steamcmd; the password only creates that login (`docs/SESSAO-STEAM.md`). |
 | `src-tauri/src/run_launcher.rs` | Single entry point to start a pipeline run. Never spawn `pipeline::execute_pipeline` elsewhere. |
 | `src-tauri/src/pipeline.rs` | Pipeline orchestration (git, version, Unreal, zip, Steam, hooks, notifications). |
+| `src-tauri/src/build_source/` | Which commit a run builds and in which folder. The project folder is never switched, stashed or reset (`docs/GIT-E-VERSOES.md`). |
+| `src-tauri/src/versioning/`, `version_history/`, `run_version.rs` | Pure version sequence, the builds known here and on Google Drive, and the version each run reserves and gives back. |
+| `src-tauri/src/build_sequences.rs` | Pure rules that turn the steps of one click (build, build + Steam, only Steam, sequences) into queued runs, and a history entry into a retry. `src/utils/buildSteps.ts` mirrors the defaults it applies. |
+| `src-tauri/src/build_packages.rs` | Builds that are ready to upload (history, folder, ZIP, Drive) and the folder each upload reads. |
+| `src-tauri/src/steam_live.rs` | Puts an upload live on the Steam default branch with the publisher key, which SteamPipe cannot do. |
 | `src-tauri/src/build_queue.rs`, `queue_dispatcher.rs` | Pure queue model + Tauri-side dispatcher. |
 | `src-tauri/src/schedule_triggers.rs`, `build_scheduler.rs` | Pure schedule evaluation + scheduler thread and commands. |
 | `src-tauri/src/notifications/` | Webhooks. One `WebhookFormatter` per provider, selected by `formatter_for`. |
@@ -32,10 +38,11 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 | `src/api/` | Thin typed wrappers over `invoke`. Components never call `invoke` directly. |
 | `src/types/` | TypeScript mirrors of the Rust models. |
 | `src/hooks/` | Reusable hooks (`useTauriEvent`, `useLatestRef`, queue/schedule controllers). |
-| `src/app/` | App shell: `useAppController` orchestration, `app/hooks/*` state slices, `app/screens/*` adapters, `app/services/*`. |
-| `src/app/projectSections.ts` | Sections and sub-pages of the project page (the single place to configure a project). |
-| `src/views/` | Screen UIs. `src/components/` shared UI (`ForgeUI`, `MotionPrimitives`, `TrayUI`). |
+| `src/app/` | App shell: `useAppController` orchestration, `app/hooks/*` state slices, `app/services/*`. |
+| `src/app/surfaces/` | The floating layers opened from the Hub: `surfaceTypes.ts` (ids and parameters), `surfaceRegistry.tsx` (component, title, size), `SurfaceHost.tsx`. |
+| `src/components/` | Shared primitives at the root (`ForgeUI`, `ForgePopover`, `ForgeMenu`). One folder per domain: `hub`, `run`, `git`, `version`, `steam`, `destination`, `unreal`, `notifications`, `schedule`, `activity`, `console`, `settings`, `surface`, `shell`, `tray`. |
 | `scripts/` | Node scripts: encoding check, hotfix, release info. |
+| `docs/UI-HUB.md` | Where each thing lives in the app: the Hub, the card, the surfaces. Read it before adding any UI. |
 | `docs/UI-STANDARDS.md` | Mandatory frontend patterns (popovers, dialogs, scroll, state). |
 | `CHANGELOG.md`, `PATCH_NOTES.md` | Portuguese release notes, parsed by the app and by CI. |
 
@@ -57,7 +64,7 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 
 ## Rust (src-tauri)
 
-- Tauri commands return `Result<T, String>`. Error messages are user-facing and written in Portuguese, e.g. `"Erro salvando perfil: {e}"`.
+- Tauri commands return `Result<T, String>`. Error messages are user-facing and written in Portuguese, e.g. `"Erro salvando o projeto: {e}"`.
 - Tauri commands are thin adapters. Logic that another entry point could need (profiles, settings, history, previews, runs) lives in `services/` and is reached through `AppState` (`state.profiles()`, `state.settings()`, `state.history()`, `state.environment`).
 - Any command that does file, process or network I/O is `async` and moves the work off the async runtime with `services::run_blocking`, which maps the join error to `"Erro interno: {e}"`.
 - New commands must be registered in `invoke_handler` in `lib.rs` and get a typed wrapper in `src/api/`.
@@ -77,7 +84,9 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 - Components are `export const Name: React.FC<Props> = (...) => { ... }`, named exports only, no default exports.
 - Every user-visible string is bilingual through `t("texto em português", "English text")` from `useI18n()` (or `tx(lang, pt, en)` outside React). Never ship a string in only one language.
 - Backend calls go through `src/api/*`. Backend events go through `useTauriEvent` (it handles subscription, cleanup and stale closures). Do not call `listen` directly in new code.
-- Keep `App.tsx` a shell. New app-wide state goes in a hook under `src/app/hooks/`, orchestration in `useAppController.ts`, and screens read it from `useWorkspace()`.
+- Keep `App.tsx` a shell. New app-wide state goes in a hook under `src/app/hooks/`, orchestration in `useAppController.ts`, and components read it from `useWorkspace()`.
+- The app has one page, the Hub, and one floating surface at a time. A new feature gets a slot on the card or a
+  surface in `src/app/surfaces/surfaceRegistry.tsx`, never a new screen, sidebar or tab row (`docs/UI-HUB.md`).
 - Types for backend data live in `src/types/` and must match the Rust models exactly (camelCase).
 - Reuse `ForgeUI` and `MotionPrimitives` components and existing Tailwind tokens before creating new primitives.
 - Follow `docs/UI-STANDARDS.md`. In short: menus and dropdowns use `ForgePopover` (never an

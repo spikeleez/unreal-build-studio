@@ -1,4 +1,5 @@
 import type { BuildProfile, EngineInstallation } from "../types/models";
+import { configuredProjects } from "./configuredProjects";
 import { classifyEngineAssociation, engineMatchesAssociation } from "./format";
 import { normalizePathKey } from "./paths";
 
@@ -65,9 +66,9 @@ export function auditHubProjects({
 }: ProjectAuditInput): ProjectIssue[] {
   const issues: ProjectIssue[] = [];
   const firstByPath = new Map<string, BuildProfile>();
-  const ordered = [...profiles]
-    .filter((p) => p.uprojectPath.trim())
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+  const ordered = configuredProjects(profiles).sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)
+  );
 
   for (const profile of ordered) {
     const association = associations.get(profile.id);
@@ -117,9 +118,4 @@ export function auditHubProjects({
   }
 
   return issues;
-}
-
-export function isSameFix(a: ProjectFix, b: ProjectFix): boolean {
-  if (a.kind !== b.kind) return false;
-  return a.kind !== "link" || (b.kind === "link" && a.engineId === b.engineId);
 }

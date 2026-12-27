@@ -1,8 +1,8 @@
 use crate::models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, DiskVolumeInfo,
-    GlobalSettings,
+    GlobalSettings, PackagedBuild,
 };
-use crate::{log_summary, output_mgr, storage};
+use crate::{build_packages, cloud_storage, log_summary, output_mgr, storage};
 use std::fs;
 use std::path::PathBuf;
 
@@ -18,6 +18,23 @@ impl HistoryService {
 
     pub(crate) fn list(&self) -> Result<Vec<BuildHistoryEntry>, String> {
         storage::load_history(&self.data_dir)
+    }
+
+    /// Builds of a project that can still be sent to Steam, newest first.
+    pub(crate) fn packages(&self, profile_id: &str) -> Result<Vec<PackagedBuild>, String> {
+        let history = self.list()?;
+        Ok(build_packages::list_packages(profile_id, &history, &|path| path.exists()))
+    }
+
+    /// Builds of a project that teammates left in the cloud. Empty when the project does not use it.
+    pub(crate) fn cloud_packages(&self, profile_id: &str) -> Result<Vec<PackagedBuild>, String> {
+        let profile = storage::get_profile(&self.data_dir, profile_id)?;
+        if !cloud_storage::is_cloud_upload_configured(&profile) {
+            return Ok(Vec::new());
+        }
+        let settings = storage::load_settings(&self.data_dir)?;
+        let archives = cloud_storage::build_archives::list_build_archives(&self.data_dir, &profile, &settings)?;
+        Ok(build_packages::packages_from_archives(archives, &self.list()?))
     }
 
     pub(crate) fn delete_entry(&self, id: &str) -> Result<Vec<BuildHistoryEntry>, String> {

@@ -4,7 +4,7 @@ use crate::models::{
     ExportedProfileEnvelope, GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode,
     GlobalSettings, MapSelectionMode, NotificationConfig, NotificationMode,
     NotificationSoundPreset, OutputConfig, OutputDateFormat, OutputPlatformFormat,
-    OutputRetentionPolicy, ProfileAccentColor, SidebarMode,
+    OutputRetentionPolicy, ProfileAccentColor, ProjectRunConfig, SidebarMode,
     SteamConfig, SteamDepotConfig, SteamFileMapping, ThemeMode, UnrealBuildConfig, UpdateChannel,
     VersionConfig,
 };
@@ -63,7 +63,7 @@ fn default_builds_root() -> String {
         .unwrap_or_else(|_| "C:\\UnrealSteamBuilds".to_string())
 }
 
-fn default_worktree_root() -> String {
+pub(crate) fn default_worktree_root() -> String {
     std::env::var("USERPROFILE")
         .map(|p| {
             PathBuf::from(p)
@@ -187,7 +187,7 @@ pub fn save_settings(data_dir: &Path, settings: &GlobalSettings) -> Result<(), S
     write_atomic(&path, json.as_bytes()).map_err(|e| format!("Erro salvando configurações: {e}"))
 }
 
-pub const CURRENT_PROFILE_REVISION: u32 = 2;
+pub const CURRENT_PROFILE_REVISION: u32 = 3;
 
 pub(crate) fn migrate_profile(profile: &mut BuildProfile) -> bool {
     if profile.profile_revision >= CURRENT_PROFILE_REVISION {
@@ -206,6 +206,9 @@ pub(crate) fn migrate_profile(profile: &mut BuildProfile) -> bool {
     }
     if profile.profile_revision < 2 {
         crate::output_mgr::split_stage_from_version_tokens(&mut profile.output_config);
+    }
+    if profile.profile_revision < 3 {
+        crate::build_sequences::seed_run_config(profile);
     }
     profile.profile_revision = CURRENT_PROFILE_REVISION;
     true
@@ -229,8 +232,9 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
         preferred_ide_id: None,
         git_config: GitProfileConfig {
             enabled_in_pipeline: true,
-            sync_mode: GitSyncMode::DirectSafe,
+            sync_mode: GitSyncMode::Automatic,
             worktree_path: String::new(),
+            follow_checkout: true,
             target_mode: GitTargetMode::DefaultBranch,
             target_branch: String::new(),
             target_commit: None,
@@ -253,7 +257,7 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             version_template: "{major}.{minor}.{patch}".to_string(),
             steam_desc_template: "v{version} (Build #{build}) | {branch}@{shortCommit}".to_string(),
             release_notes: String::new(),
-            smart_increment_mode: crate::models::SmartIncrementMode::AutoPatch,
+            smart_increment_mode: crate::models::SmartIncrementMode::BuildOnly,
             skip_failed_builds: true,
             version_ledger: None,
         },
@@ -356,14 +360,15 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
         },
         automation: AutomationConfig::default(),
         notification_config: NotificationConfig::default(),
+        run_config: ProjectRunConfig::default(),
     }
 }
 
 pub fn list_profiles(data_dir: &Path) -> Result<Vec<BuildProfile>, String> {
     let dir = get_profiles_dir(data_dir);
-    fs::create_dir_all(&dir).map_err(|e| format!("Erro criando pasta de perfis: {e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Erro criando a pasta dos projetos: {e}"))?;
     let mut profiles = Vec::new();
-    for entry in fs::read_dir(&dir).map_err(|e| format!("Erro listando perfis: {e}"))? {
+    for entry in fs::read_dir(&dir).map_err(|e| format!("Erro listando os projetos: {e}"))? {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
         if path.extension().and_then(|s| s.to_str()) == Some("json") {
@@ -385,7 +390,7 @@ pub fn list_profiles(data_dir: &Path) -> Result<Vec<BuildProfile>, String> {
 
 pub fn save_profile(data_dir: &Path, mut profile: BuildProfile) -> Result<BuildProfile, String> {
     let dir = get_profiles_dir(data_dir);
-    fs::create_dir_all(&dir).map_err(|e| format!("Erro criando pasta de perfis: {e}"))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("Erro criando a pasta dos projetos: {e}"))?;
     if profile.id.trim().is_empty() {
         profile.id = Uuid::new_v4().to_string();
     }
@@ -400,16 +405,16 @@ pub fn save_profile(data_dir: &Path, mut profile: BuildProfile) -> Result<BuildP
     }
     let path = dir.join(format!("{}.json", profile.id));
     let json = serde_json::to_string_pretty(&profile)
-        .map_err(|e| format!("Erro serializando perfil: {e}"))?;
-    write_atomic(&path, json.as_bytes()).map_err(|e| format!("Erro salvando perfil: {e}"))?;
+        .map_err(|e| format!("Erro serializando o projeto: {e}"))?;
+    write_atomic(&path, json.as_bytes()).map_err(|e| format!("Erro salvando o projeto: {e}"))?;
     Ok(profile)
 }
 
 pub fn get_profile(data_dir: &Path, profile_id: &str) -> Result<BuildProfile, String> {
     let path = get_profiles_dir(data_dir).join(format!("{profile_id}.json"));
-    let raw = fs::read_to_string(&path).map_err(|_| "Perfil não encontrado".to_string())?;
+    let raw = fs::read_to_string(&path).map_err(|_| "Projeto não encontrado".to_string())?;
     let mut profile =
-        serde_json::from_str::<BuildProfile>(&raw).map_err(|e| format!("Perfil inválido: {e}"))?;
+        serde_json::from_str::<BuildProfile>(&raw).map_err(|e| format!("Projeto inválido: {e}"))?;
     if migrate_profile(&mut profile) {
         if let Ok(updated_json) = serde_json::to_string_pretty(&profile) {
             let _ = write_atomic(&path, updated_json.as_bytes());
@@ -421,7 +426,7 @@ pub fn get_profile(data_dir: &Path, profile_id: &str) -> Result<BuildProfile, St
 pub fn delete_profile(data_dir: &Path, profile_id: &str) -> Result<(), String> {
     let path = get_profiles_dir(data_dir).join(format!("{profile_id}.json"));
     if path.exists() {
-        fs::remove_file(path).map_err(|e| format!("Erro removendo perfil: {e}"))?;
+        fs::remove_file(path).map_err(|e| format!("Erro removendo o projeto: {e}"))?;
     }
     Ok(())
 }
@@ -475,7 +480,7 @@ pub fn parse_imported_profile(raw_json: &str) -> Result<BuildProfile, String> {
         p
     } else {
         serde_json::from_str::<BuildProfile>(raw_json)
-            .map_err(|e| format!("JSON de perfil inválido: {e}"))?
+            .map_err(|e| format!("Arquivo de configuração inválido: {e}"))?
     };
 
     migrate_profile(&mut profile);
@@ -776,6 +781,11 @@ mod history_tests {
             config_variant: None,
             copies: Vec::new(),
             cloud_uploads: Vec::new(),
+            batch: None,
+            steam_target_branch: None,
+            steam_live: None,
+            source_entry_id: None,
+            request: None,
         }
     }
 

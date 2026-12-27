@@ -1,4 +1,8 @@
+pub mod build_archives;
+pub mod catalog;
 pub mod google_drive;
+mod google_drive_catalog;
+pub mod version_registry;
 
 use crate::models::{
     BuildProfile, CloudAccount, CloudAccountSecret, CloudDriveRoot, CloudFolderBreadcrumb,
@@ -17,6 +21,14 @@ pub struct CloudAccountProbe {
     pub shared_drives_count: usize,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct UploadFile<'a> {
+    pub local_path: &'a Path,
+    pub remote_name: &'a str,
+    /// File that receives the content in place of a new one.
+    pub replaced_id: Option<&'a str>,
+}
+
 /// Extensible strategy trait for cloud storage uploaders (Google Drive now; Dropbox, S3/R2, OneDrive next).
 pub trait CloudStorageProvider: Send + Sync {
     #[allow(dead_code)]
@@ -26,6 +38,13 @@ pub trait CloudStorageProvider: Send + Sync {
         account: &CloudAccount,
         secret: &CloudAccountSecret,
     ) -> Result<CloudAccountProbe, String>;
+    /// Signs in once to browse and annotate the folder builds are uploaded to.
+    fn open_catalog(
+        &self,
+        account: &CloudAccount,
+        secret: &CloudAccountSecret,
+        target: &CloudUploadTarget,
+    ) -> Result<Box<dyn catalog::RemoteCatalog>, String>;
     fn list_drives(
         &self,
         account: &CloudAccount,
@@ -119,10 +138,18 @@ pub trait CloudStorageProvider: Send + Sync {
         account: &CloudAccount,
         secret: &CloudAccountSecret,
         target: &CloudUploadTarget,
-        local_path: &Path,
-        remote_name: &str,
+        file: &UploadFile,
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<CloudUploadRecord, String>;
+    fn download_file(
+        &self,
+        account: &CloudAccount,
+        secret: &CloudAccountSecret,
+        file_id: &str,
+        local_path: &Path,
+        on_progress: &mut dyn FnMut(u64, u64),
+        is_cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), String>;
 }
 
 pub fn provider_for(kind: CloudProviderKind) -> Result<Box<dyn CloudStorageProvider>, String> {
@@ -181,12 +208,12 @@ pub(crate) fn resolve_cloud_account<'a>(
 
     if drive_accounts.is_empty() {
         Err(
-            "Nenhuma conta Google Drive conectada neste PC. Conecte na aba Nuvem antes de rodar a build."
+            "Nenhuma conta Google Drive conectada neste PC. Conecte em Destino das builds > Google Drive."
                 .to_string(),
         )
     } else {
         Err(
-            "A conta Google Drive salva neste perfil não existe neste PC e há mais de uma conta conectada. Selecione sua conta em Build & Unreal → Google Drive."
+            "A conta Google Drive deste projeto não existe neste PC e há mais de uma conta conectada. Escolha a conta em Destino das builds > Google Drive."
                 .to_string(),
         )
     }
@@ -238,6 +265,7 @@ pub fn run_cloud_upload_stage(
     output_dir: &Path,
     zip_path: Option<&Path>,
     fallback_zip_path: &Path,
+    replaces_same_name: bool,
     log: impl Fn(&str, &str),
     mut on_percent: impl FnMut(u8, String),
 ) -> Result<CloudUploadRecord, String> {
@@ -247,13 +275,13 @@ pub fn run_cloud_upload_stage(
         log(
             "info",
             &format!(
-                "Perfil portátil detectado: usando automaticamente a conta Google Drive conectada neste PC ({}).",
+                "Este projeto veio de outro PC: usando a conta Google Drive conectada aqui ({}).",
                 account.label
             ),
         );
     }
     let secret = vault::get_cloud_account_secret(data_dir, &account.id)?.ok_or_else(|| {
-        "Credenciais da conta de nuvem não encontradas no Cofre DPAPI. Reconecte na aba Nuvem."
+        "Credenciais da conta de nuvem não encontradas no Cofre DPAPI. Reconecte em Ajustes > Google Drive e GitHub."
             .to_string()
     })?;
 
@@ -317,6 +345,15 @@ pub fn run_cloud_upload_stage(
         };
     }
 
+    let replaced_file_id = if replaces_same_name {
+        find_file(data_dir, profile, settings, &effective_target, &remote_name)?
+    } else {
+        None
+    };
+    if replaced_file_id.is_some() {
+        log("info", &format!("{remote_name} já está no Google Drive e recebe o conteúdo da build nova, no mesmo link."));
+    }
+
     let drive_desc = if effective_target.is_shared_drive {
         format!(
             "{} (Drive Compartilhado · cota da empresa)",
@@ -351,8 +388,11 @@ pub fn run_cloud_upload_stage(
         account,
         &secret,
         &effective_target,
-        &upload_path,
-        &remote_name,
+        &UploadFile {
+            local_path: &upload_path,
+            remote_name: &remote_name,
+            replaced_id: replaced_file_id.as_deref(),
+        },
         &mut |sent, total| {
             let pct = if total > 0 {
                 ((sent as f64 / total as f64) * 100.0).round() as u8
@@ -389,6 +429,47 @@ pub fn run_cloud_upload_stage(
     }
 
     Ok(record)
+}
+
+/// The newest file with that name in the target folder.
+fn find_file(
+    data_dir: &Path,
+    profile: &BuildProfile,
+    settings: &GlobalSettings,
+    target: &CloudUploadTarget,
+    name: &str,
+) -> Result<Option<String>, String> {
+    let catalog = catalog::open_catalog(data_dir, profile, settings)?;
+    let entries = catalog.children(&[catalog::upload_root_id(target).to_string()])?;
+    Ok(entries
+        .into_iter()
+        .filter(|entry| !entry.is_folder && entry.name == name)
+        .max_by(|a, b| a.modified_at.cmp(&b.modified_at))
+        .map(|entry| entry.id))
+}
+
+/// Downloads a build archive with the account the project uses on this machine.
+pub fn download_build_archive(
+    data_dir: &Path,
+    profile: &BuildProfile,
+    settings: &GlobalSettings,
+    file_id: &str,
+    local_path: &Path,
+    on_progress: &mut dyn FnMut(u64, u64),
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    let (account, _) = resolve_cloud_account(settings, &profile.output_config.cloud_target)?;
+    let secret = vault::get_cloud_account_secret(data_dir, &account.id)?.ok_or_else(|| {
+        "Credenciais da conta de nuvem não encontradas neste PC. Conecte a conta de novo.".to_string()
+    })?;
+    provider_for(account.provider)?.download_file(
+        account,
+        &secret,
+        file_id,
+        local_path,
+        on_progress,
+        is_cancelled,
+    )
 }
 
 /// Removes local build artifacts (output folder, optional zip, and empty parent folders)

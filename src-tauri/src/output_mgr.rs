@@ -7,11 +7,11 @@ use crate::versioning::VersionParts;
 use chrono::{DateTime, Local};
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipWriter};
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 const DEFAULT_VARIANT_TOKEN_VALUE: &str = "Default";
 pub const DEFAULT_CHANNEL_TOKEN_VALUE: &str = "internal";
@@ -323,7 +323,54 @@ pub fn split_stage_from_version_tokens(cfg: &mut OutputConfig) {
 }
 
 fn pattern_has_config_token(template: &str) -> bool {
-    template.to_ascii_lowercase().contains("{config}")
+    pattern_has_token(template, "{Config}")
+}
+
+fn pattern_has_token(template: &str, token: &str) -> bool {
+    template.to_ascii_lowercase().contains(&token.to_ascii_lowercase())
+}
+
+/// Puts the platform in folder and archive names that several platforms would otherwise share.
+pub fn add_platform_to_names(cfg: &mut OutputConfig) {
+    const PLATFORM: &str = "{Platform}";
+    let organization = match cfg.organization_pattern.trim() {
+        "" => DEFAULT_ORGANIZATION_PATTERN,
+        pattern => pattern,
+    };
+    let group_has_platform = cfg.organize_builds && pattern_has_token(organization, PLATFORM);
+
+    let folder = folder_name_template(cfg).to_string();
+    let mut folder_has_platform = pattern_has_token(&folder, PLATFORM);
+    if !folder_has_platform && !group_has_platform {
+        cfg.folder_name_pattern = format!("{folder}_{PLATFORM}");
+        folder_has_platform = true;
+    }
+
+    let archive = zip_name_template(cfg).to_string();
+    let archive_has_platform = pattern_has_token(&archive, PLATFORM)
+        || (folder_has_platform && pattern_has_token(&archive, "{FolderName}"))
+        || (group_has_platform && pattern_has_token(&archive, "{GroupName}"));
+    let is_beside_the_group = cfg.zip_output_dir.trim().is_empty() && group_has_platform;
+    if !archive_has_platform && !is_beside_the_group {
+        let stem = archive.strip_suffix(".zip").unwrap_or(&archive);
+        cfg.zip_name_pattern = format!("{stem}_{PLATFORM}.zip");
+    }
+}
+
+fn folder_name_template(cfg: &OutputConfig) -> &str {
+    match cfg.folder_name_pattern.trim() {
+        "" if cfg.organize_builds => "{ProjectName}",
+        "" => "{ProjectName}_{Config}_v{Version}-{Stage}",
+        _ => cfg.folder_name_pattern.as_str(),
+    }
+}
+
+fn zip_name_template(cfg: &OutputConfig) -> &str {
+    if cfg.zip_name_pattern.trim().is_empty() {
+        "{FolderName}.zip"
+    } else {
+        cfg.zip_name_pattern.as_str()
+    }
 }
 
 fn append_config_suffix_to_path(path: &mut PathBuf, config_name: &str) {
@@ -375,15 +422,7 @@ pub fn resolve_output_layout_with_now(
     };
 
     let folder_base = group_dir.as_deref().unwrap_or(&root_dir);
-    let folder_tpl = if cfg.folder_name_pattern.trim().is_empty() {
-        if cfg.organize_builds {
-            "{ProjectName}"
-        } else {
-            "{ProjectName}_{Config}_v{Version}-{Stage}"
-        }
-    } else {
-        cfg.folder_name_pattern.as_str()
-    };
+    let folder_tpl = folder_name_template(cfg);
     let folder_has_config = pattern_has_config_token(folder_tpl);
     let rendered_folder = render_output_template(folder_tpl, cfg, ctx, now, None, None);
     let mut folder_sub = sanitize_relative_subpath(&rendered_folder);
@@ -446,11 +485,7 @@ pub fn resolve_zip_path_with_now(
             .to_path_buf()
     };
 
-    let tpl = if cfg.zip_name_pattern.trim().is_empty() {
-        "{FolderName}.zip"
-    } else {
-        cfg.zip_name_pattern.as_str()
-    };
+    let tpl = zip_name_template(cfg);
     let rendered = render_output_template(
         tpl,
         cfg,
@@ -498,6 +533,17 @@ pub fn resolve_zip_path_for_output(
     group_dir: Option<&Path>,
 ) -> PathBuf {
     resolve_zip_path_with_now(cfg, ctx, output_dir, group_dir, Local::now())
+}
+
+/// Folder that groups the builds of a version, for a build that is already in `output_dir`.
+pub fn existing_group_dir(root_dir: &Path, output_dir: &Path) -> Option<PathBuf> {
+    let group = output_dir.parent()?;
+    let root_key = normalize_path_key(&root_dir.to_string_lossy());
+    let group_key = normalize_path_key(&group.to_string_lossy());
+    let is_inside_root = group_key
+        .strip_prefix(&root_key)
+        .is_some_and(|rest| rest.starts_with('\\'));
+    (!root_key.is_empty() && is_inside_root).then(|| group.to_path_buf())
 }
 
 pub fn dir_size_bytes(dir: &Path) -> u64 {
@@ -579,26 +625,30 @@ fn remove_retained_artifact<F>(
     }
 }
 
-#[cfg(test)]
+/// Kind of build the disk retention compares, so a Shipping build never replaces a Development one.
+#[derive(Debug, Clone, Copy)]
+pub struct RetentionScope<'a> {
+    pub profile_id: &'a str,
+    pub configuration: &'a str,
+    pub platform: &'a str,
+}
+
+impl RetentionScope<'_> {
+    /// Entries that only sent another build to Steam, or that Unreal left halfway, are not builds to keep or replace.
+    fn covers(&self, entry: &BuildHistoryEntry) -> bool {
+        entry.profile_id == self.profile_id
+            && entry.configuration.eq_ignore_ascii_case(self.configuration)
+            && entry.platform.eq_ignore_ascii_case(self.platform)
+            && !entry.used_finished_build()
+            && !entry.has_partial_build()
+    }
+}
+
+/// Applies the disk retention of the project after a build of the given kind.
 pub fn enforce_retention_policy<F>(
     cfg: &OutputConfig,
     current_output: &Path,
-    profile_id: &str,
-    history: &[BuildHistoryEntry],
-    log: F,
-) where
-    F: FnMut(&str, &str),
-{
-    enforce_retention_policy_for_config(cfg, current_output, profile_id, None, history, log);
-}
-
-/// Applies disk retention, optionally scoped to a single `BuildConfiguration` so multi-config
-/// batches never prune a sibling configuration that just completed.
-pub fn enforce_retention_policy_for_config<F>(
-    cfg: &OutputConfig,
-    current_output: &Path,
-    profile_id: &str,
-    scope_configuration: Option<&str>,
+    scope: RetentionScope,
     history: &[BuildHistoryEntry],
     mut log: F,
 ) where
@@ -610,13 +660,8 @@ pub fn enforce_retention_policy_for_config<F>(
     let mut past_artifacts: Vec<RetainedArtifact> = Vec::new();
     let mut seen_keys = HashSet::new();
     for entry in history {
-        if entry.pinned || entry.profile_id != profile_id || entry.output_path.trim().is_empty() {
+        if entry.pinned || !scope.covers(entry) || entry.output_path.trim().is_empty() {
             continue;
-        }
-        if let Some(target_cfg) = scope_configuration {
-            if !entry.configuration.eq_ignore_ascii_case(target_cfg) {
-                continue;
-            }
         }
         let norm = normalize_path_key(&entry.output_path);
         if norm == cur_norm || !seen_keys.insert(norm) {
@@ -752,6 +797,98 @@ where
     Ok(size)
 }
 
+/// Folder every entry of the archive lives in, if there is a single one.
+fn archive_wrapper_dir<R: Read + std::io::Seek>(archive: &ZipArchive<R>) -> Option<PathBuf> {
+    let mut wrapper: Option<&str> = None;
+    for name in archive.file_names() {
+        let (first, rest) = name.split_once('/')?;
+        if rest.is_empty() && wrapper.is_none() {
+            wrapper = Some(first);
+            continue;
+        }
+        if *wrapper.get_or_insert(first) != first {
+            return None;
+        }
+    }
+    wrapper.map(PathBuf::from)
+}
+
+/// Extracts a build archive into `dest`, without the folder that wraps it, so paths stay short enough for steamcmd.
+pub fn extract_build_zip(
+    zip_path: &Path,
+    dest: &Path,
+    on_percent: &mut dyn FnMut(u8),
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    let file = File::open(zip_path)
+        .map_err(|e| format!("Erro abrindo {}: {e}", zip_path.display()))?;
+    let mut archive = ZipArchive::new(BufReader::new(file))
+        .map_err(|e| format!("{} não é um .zip válido: {e}", zip_path.display()))?;
+    let wrapper = archive_wrapper_dir(&archive);
+    let total_bytes: u64 = (0..archive.len())
+        .filter_map(|index| archive.by_index_raw(index).ok().map(|entry| entry.size()))
+        .sum();
+
+    fs::create_dir_all(dest).map_err(|e| format!("Erro criando {}: {e}", dest.display()))?;
+    let (free_bytes, volume_bytes) = get_volume_space(dest);
+    if volume_bytes > 0 && free_bytes < total_bytes {
+        return Err(format!(
+            "Espaço insuficiente em {} para extrair a build: precisa de {:.1} GB livres.",
+            dest.display(),
+            total_bytes as f64 / 1_073_741_824.0
+        ));
+    }
+
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut extracted_bytes = 0u64;
+    let mut last_percent = 0u8;
+    for index in 0..archive.len() {
+        let mut entry = archive
+            .by_index(index)
+            .map_err(|e| format!("Erro lendo {}: {e}", zip_path.display()))?;
+        let name = entry
+            .enclosed_name()
+            .ok_or_else(|| format!("O .zip tem um caminho inválido: {}", entry.name()))?;
+        let relative = match &wrapper {
+            Some(root) => name.strip_prefix(root).unwrap_or(&name).to_path_buf(),
+            None => name,
+        };
+        let target = dest.join(relative);
+        if entry.is_dir() {
+            fs::create_dir_all(&target)
+                .map_err(|e| format!("Erro criando {}: {e}", target.display()))?;
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Erro criando {}: {e}", parent.display()))?;
+        }
+        let mut output = File::create(&target)
+            .map_err(|e| format!("Erro criando {}: {e}", target.display()))?;
+        loop {
+            if is_cancelled() {
+                return Err("Execução cancelada pelo usuário.".to_string());
+            }
+            let read = entry
+                .read(&mut buf)
+                .map_err(|e| format!("Erro extraindo {}: {e}", target.display()))?;
+            if read == 0 {
+                break;
+            }
+            output
+                .write_all(&buf[..read])
+                .map_err(|e| format!("Erro gravando {}: {e}", target.display()))?;
+            extracted_bytes += read as u64;
+            let percent = (extracted_bytes * 100 / total_bytes.max(1)).min(100) as u8;
+            if percent > last_percent {
+                last_percent = percent;
+                on_percent(percent);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Removes the uncompressed build folder once the `.zip` exists and downstream stages
 /// (copies, cloud upload, SteamPipe, hooks) no longer need the loose files.
 pub fn cleanup_folder_after_zip<F>(
@@ -861,7 +998,7 @@ pub fn collect_disk_volume_info(root_path: &str, history: &[BuildHistoryEntry]) 
 
     for entry in history {
         let out_trimmed = entry.output_path.trim();
-        if out_trimmed.is_empty() {
+        if out_trimmed.is_empty() || entry.used_finished_build() {
             continue;
         }
         let norm = normalize_path_key(out_trimmed);
@@ -1002,7 +1139,9 @@ pub fn delete_artifacts_for_entries(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::models::{BuildStatus, BuildTrigger};
+    use crate::models::{
+        BuildSource, BuildStatus, BuildTrigger, EnqueueBuildRequest, PipelineActionMode, ScheduleBuildOverrides,
+    };
     use chrono::TimeZone;
     use uuid::Uuid;
 
@@ -1068,6 +1207,15 @@ mod tests {
             layout.zip_path,
             Path::new("C:\\Builds\\07-12-2026-PC-v1.0.11-dev\\MyGame.zip")
         );
+        assert_eq!(existing_group_dir(&layout.root_dir, &layout.output_dir), layout.group_dir);
+    }
+
+    #[test]
+    fn a_build_outside_a_version_folder_has_no_group() {
+        let root = Path::new("C:\\Builds");
+        assert_eq!(existing_group_dir(root, Path::new("C:\\Builds\\MyGame")), None);
+        assert_eq!(existing_group_dir(root, Path::new("C:\\BuildsOld\\v1\\MyGame")), None);
+        assert_eq!(existing_group_dir(Path::new(""), Path::new("C:\\Builds\\v1\\MyGame")), None);
     }
 
     #[test]
@@ -1265,9 +1413,19 @@ mod tests {
             config_variant: None,
             copies: Vec::new(),
             cloud_uploads: Vec::new(),
+            batch: None,
+            steam_target_branch: None,
+            steam_live: None,
+            source_entry_id: None,
+            request: None,
         }];
 
-        enforce_retention_policy(&cfg, &cur_build, "p1", &history, |_, _| {});
+        let scope = RetentionScope {
+            profile_id: "p1",
+            configuration: "Development",
+            platform: "Win64",
+        };
+        enforce_retention_policy(&cfg, &cur_build, scope, &history, |_, _| {});
         assert!(!old_build.exists());
         assert!(!old_zip.exists());
         assert!(!old_group.exists());
@@ -1418,24 +1576,67 @@ mod tests {
             config_variant: None,
             copies: Vec::new(),
             cloud_uploads: Vec::new(),
+            batch: None,
+            steam_target_branch: None,
+            steam_live: None,
+            source_entry_id: None,
+            request: None,
         };
 
+        let picked_dir = root.join("Picked by hand");
+        fs::create_dir_all(&picked_dir).unwrap();
+        let mut sent_folder = make_entry("h-sent", "Shipping", &picked_dir, &root.join("none.zip"));
+        let mut request = EnqueueBuildRequest::new(
+            "p1",
+            PipelineActionMode::SteamOnly,
+            ScheduleBuildOverrides::default(),
+        );
+        request.source = Some(BuildSource::Path { path: picked_dir.to_string_lossy().to_string() });
+        sent_folder.request = Some(request);
+
         let history = vec![
+            sent_folder,
             make_entry("h-dev", "Development", &root.join("MyGame_Development"), &dev_zip),
             make_entry("h-ship", "Shipping", &root.join("MyGame_Shipping_old"), &ship_old_zip),
         ];
 
-        enforce_retention_policy_for_config(
-            &cfg,
-            &ship_cur,
-            "p1",
-            Some("Shipping"),
-            &history,
-            |_, _| {},
-        );
+        let scope = RetentionScope {
+            profile_id: "p1",
+            configuration: "Shipping",
+            platform: "Win64",
+        };
+        enforce_retention_policy(&cfg, &ship_cur, scope, &history, |_, _| {});
 
         assert!(dev_zip.is_file(), "Sibling Development zip must stay untouched");
         assert!(!ship_old_zip.exists(), "Older Shipping zip should be replaced");
+        assert!(picked_dir.is_dir(), "A folder that was only sent to Steam is not a build to replace");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn platforms_never_share_folders_or_archives() {
+        let root = std::env::temp_dir();
+        let names = |cfg: &OutputConfig| {
+            let mut separated = cfg.clone();
+            add_platform_to_names(&mut separated);
+            (separated.folder_name_pattern, separated.zip_name_pattern)
+        };
+
+        let mut cfg = sample_output_config(&root);
+        cfg.folder_name_pattern = "{ProjectName}_{Config}".to_string();
+        assert_eq!(
+            names(&cfg),
+            ("{ProjectName}_{Config}_{Platform}".to_string(), "{FolderName}.zip".to_string())
+        );
+
+        cfg.zip_name_pattern = "{ProjectName}-latest.zip".to_string();
+        assert_eq!(names(&cfg).1, "{ProjectName}-latest_{Platform}.zip");
+
+        cfg.organize_builds = true;
+        cfg.organization_pattern = "{Date}-{platform}".to_string();
+        assert_eq!(names(&cfg), (cfg.folder_name_pattern.clone(), cfg.zip_name_pattern.clone()));
+
+        cfg.zip_output_dir = "D:\\Zips".to_string();
+        assert_eq!(names(&cfg).1, "{ProjectName}-latest_{Platform}.zip");
     }
 }

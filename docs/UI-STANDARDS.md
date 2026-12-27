@@ -2,26 +2,29 @@
 
 Rules every contributor and coding agent follows when touching the frontend (`src/`).
 They exist because each one fixed a real bug. `AGENTS.md` links here; read both.
+`docs/UI-HUB.md` says where each thing lives; this file says how to build it.
 
 ## 1. Primitives first
 
 Use the shared components before writing markup. A new primitive goes in `src/components/`
-only when no existing one fits, and then every screen uses it. Older screens still contain
-hand-styled controls; when you edit one of those blocks, move it to the primitives below.
+only when no existing one fits, and then every surface uses it.
 
 | Need | Use | Never |
 | --- | --- | --- |
 | Button | `ForgeButton` (`primary`, `secondary`, `ghost`, `danger`; `size="sm"`) | Raw `<button>` with hand-made button styles |
 | Text input | `ForgeTextField` inside `ForgeFieldLabel` | Raw `<input>` with local styles |
 | Native choice | `ForgeSelect` inside `ForgeFieldLabel` | Raw `<select>` |
-| Rich single choice | `ForgeOptionMenu` | A custom absolute dropdown |
-| Menu, dropdown, picker | `ForgePopover` | `absolute top-[calc(100%+6px)]` panels |
-| Dialog | `ForgeModal` with `footer` | A custom fixed overlay |
+| Two to four exclusive options | `ForgeSegmentedControl` | A row of tabs |
+| Text saved when the field loses focus | `DraftTextField` | Saving on every key |
+| Menu of actions | `ForgeMenu` | A list of buttons inside a popover |
+| Dropdown, picker | `ForgePopover` | `absolute top-[calc(100%+6px)]` panels |
+| Anything that configures or lists | A surface (`openSurface`) | A modal |
+| Row, section or closed block of a surface | `SurfaceRow`, `SurfaceToggleRow`, `SurfaceSection`, `SurfaceDisclosure` | Local cards and headings |
+| Short question from the Hub | `ForgeModal` with `label` and `footer` | A custom fixed overlay |
 | Destructive confirmation | `ForgeConfirmDialog` | Deleting on a single click |
-| Status chip | `ForgeStatusBadge` | Ad-hoc pill spans |
-| Page header | `ForgePageHeader` (breadcrumb + actions, no headline) | Big marketing titles |
-| Tab, segmented option, selectable chip | `ForgeChoiceButton` (same `indicatorId` per single-choice group) | Swapping `forge-tab-active` + `font-semibold` on the button itself |
-| Project page body | `ProjectPageBody` (centered column, `actions` on top) | A page footer with Back/Continue buttons |
+| Chip of a project card | `ForgeChip` | Ad-hoc pill spans |
+| Icon-only button | `ForgeIconButton` (`label` is its accessible name) | A button without a name |
+| Selectable chip | `ForgeChoiceButton` (same `indicatorId` per single-choice group) | Swapping `forge-tab-active` + `font-semibold` on the button itself |
 
 ## 2. Floating UI (menus, dropdowns, popovers)
 
@@ -33,12 +36,16 @@ hand-styled controls; when you edit one of those blocks, move it to the primitiv
   in the trigger's `onClick`.
 - Keep the component mounted and drive it with `open`; do not wrap it in
   `{open && ...}`. That keeps the exit animation and the outside-click handling.
-- Escape closes only the popover (capture phase), never the dialog behind it.
+- Everything that Escape closes registers with `useEscapeLayer`, which reaches only the layer
+  opened last. Never add a `keydown` listener for Escape.
+- When it closes with the focus inside, the focus goes back to the trigger, so a surface opened
+  from a menu gives it back to the button the user clicked.
 - Panel content that owns state (search text, async loading) lives in a child component
   so it resets every time the popover opens.
 
 ## 3. Dialogs
 
+- A dialog asks one short question. It never opens over a surface, except `ForgeConfirmDialog`.
 - `ForgeModal` already pads its body (`30px`). Do not add another padded wrapper inside.
 - Put the action buttons in `footer`. The body scrolls and the footer stays pinned, so the
   primary action is reachable with any amount of content. Do not nest `max-h` scroll
@@ -49,8 +56,8 @@ hand-styled controls; when you edit one of those blocks, move it to the primitiv
 
 ## 4. Scroll containers and lists
 
-- A screen has exactly one vertical scroll container: `flex-1 min-h-0 overflow-y-auto`
-  inside an `h-full flex flex-col` parent. Headers and footers are `shrink-0`.
+- The Hub and each surface have exactly one vertical scroll container, which `SurfaceHost` already
+  provides. Do not add another inside a surface, except for a long list with its own height.
 - Every flex child that may hold long text needs `min-w-0`, and the text needs `truncate`
   plus a `title` with the full value (paths, branch names, file names).
 - Lists that come from the user (projects, engines, branches, history) must stay usable
@@ -69,10 +76,10 @@ hand-styled controls; when you edit one of those blocks, move it to the primitiv
   captured by the closure, or earlier writes in the same flow are lost.
 - Compare Windows paths only with `normalizePathKey` / `isSamePath` from
   `src/utils/paths.ts`. Do not write another normalizer.
-- Screens unmount when the user navigates away. UI choices the user expects to find again
-  (filters, search, selected tab, chosen workflow) use `useRememberedState(key, initial)` from
-  `src/hooks/useRememberedState.ts`; scope the key per project when the choice is per project
-  (`platformBuild.workflow.${profile.id}`). Transient input (a text being typed in a dialog,
+- Surfaces unmount when they close. UI choices the user expects to find again
+  (filters, search) use `useRememberedState(key, initial)` from
+  `src/hooks/useRememberedState.ts`; scope the key per project when the choice is per project.
+  Transient input (a text being typed in a dialog,
   a password) stays in `useState`.
 
 ## 6. Engines and projects
@@ -95,32 +102,18 @@ hand-styled controls; when you edit one of those blocks, move it to the primitiv
 - Project health checks (duplicates, missing files, wrong or broken engine links) are rules in
   `src/utils/projectAudit.ts`; add a rule there instead of special-casing the Hub.
 
-### Project page
-
-- Everything about one project lives on the project page: `src/app/projectSections.ts` lists its
-  sections (Overview, Build, Unreal, Git, Steam, Versioning, Export) and the sub-pages of each.
-  A new project setting goes into an existing section's page, or becomes a new page in that list.
-  Never open a second place (modal, drawer, standalone screen) to edit the same settings.
-- Screens in `PROJECT_SCOPED_SCREENS` are rendered under `ProjectConfigHeader` (breadcrumb
-  `Hub › Project`, branch, build button) next to `ProjectNavRail`. The rail is the only project
-  navigation: every section is always listed and the sub-pages of the current one unfold under it.
-  Never add a second row of tabs, a "Back" button or a footer that chains pages like a wizard.
-- Project pages draw no `ForgePageHeader` or `ForgeFooterBar`. They render inside
-  `ProjectPageBody`, which centers them on the shared `PROJECT_PAGE_COLUMN`; page actions go in
-  its `actions` slot. Settings autosave, so there are no "Save and go back" buttons.
-- The build mode (build + Steam, build only, Steam only) comes from `useBuildWorkflow`, so the
-  Hub, the header button and the Build tab always show the same choice.
-
 ## 7. Text, language and copy
 
 - Every visible string goes through `t("pt-BR", "English")`.
 - No decorative or marketing copy, no emoji in labels, no explanations of how the app
-  works in page headers. Short labels, one-line hints where needed.
+  works. Short labels, one-line hints where needed.
+- Counts are written with `countOf(3, "build", "builds")`, never `build(s)`.
+- Versions of a project are shown without the `v` (`displayVersion`).
 - Error messages from the backend are user-facing Portuguese and say what to do next.
 
 ## 8. Motion
 
-- Use the tokens from `useMotionTokens()` (`popover`, `dialog`, `press`, ...).
+- Use the tokens from `useMotionTokens()` (`popover`, `dialog`, `disclosure`, `swap`, ...).
 - Do not put CSS `hover:scale-*` on bordered or rounded elements (WebView2 blurs and
   clips them). Animate the inner glyph with the `press` variants instead.
 - Selection never changes a control's size: keep the same `font-weight` in both states and use
@@ -131,7 +124,7 @@ hand-styled controls; when you edit one of those blocks, move it to the primitiv
 ## 9. Before opening a PR
 
 - `npx tsc --noEmit` and `npm run check:encoding` pass.
-- New floating UI uses `ForgePopover`, new dialogs use `ForgeModal` + `footer`.
+- New floating UI uses `ForgePopover`, new places to configure are surfaces.
 - No raw `<button>`, `<input>` or `<select>` styling where a Forge primitive exists.
 - Try the change with many items (20+ projects, long paths, long branch names) and
-  with the window at its minimum size.
+  with the window at its minimum size (900x600).

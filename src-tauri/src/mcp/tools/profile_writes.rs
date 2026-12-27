@@ -238,8 +238,8 @@ async fn diff_profiles(ctx: &ToolContext, args: ToolArgs) -> Result<Value, Strin
 async fn describe_delete(ctx: &ToolContext, args: ToolArgs) -> Result<ApprovalDraft, String> {
     let profile = load_profile(ctx, args.required_str("profileId")?).await?;
     Ok(ApprovalDraft {
-        title: format!("Apagar o perfil \"{}\"", profile.name),
-        summary: "O perfil e as credenciais salvas dele serão removidos. O perfil (sem credenciais) pode ser restaurado depois.".to_string(),
+        title: format!("Remover \"{}\" do Hub", profile.name),
+        summary: "O projeto sai do Hub e as credenciais salvas dele são apagadas. A configuração, sem credenciais, pode ser restaurada depois.".to_string(),
         details: vec![
             format!("Projeto: {}", profile.uproject_path),
             format!("Plataforma: {} · {}", profile.unreal_config.platform, profile.unreal_config.configuration.as_str()),

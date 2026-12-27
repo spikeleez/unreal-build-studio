@@ -1,57 +1,54 @@
 import React from "react";
-import { api } from "../../api/tauri";
-import { AutoDetectModal } from "../../components/AutoDetectModal";
-import { McpApprovalModal } from "../../components/McpApprovalModal";
-import { ProfileImportWizardModal } from "../../components/ProfileImportWizardModal";
-import { UpdateAvailableModal } from "../../components/UpdateAvailableModal";
-import { ActiveTaskExitModal, CloseAppModal } from "../../components/TrayUI";
-import type { ArtifactCleanupResult } from "../../types/models";
-import { formatBytes } from "../../utils/format";
-import { CleanupConfirmModal } from "../../views/OutputDiskView";
-import { CancelConfirmModal } from "../../views/PipelineExecutionViews";
-import { PatchNotesModal } from "../../views/WelcomeAndPatchNotesView";
+import { ForgeConfirmDialog } from "../../components/ForgeUI";
+import { DetectOnPcModal } from "../../components/hub/DetectOnPcModal";
+import { ImportProfileModal } from "../../components/hub/ImportProfileModal";
+import { CloseAppDialog } from "../../components/shell/CloseAppDialog";
+import { McpApprovalDialog } from "../../components/shell/McpApprovalDialog";
+import { UpdateDialog } from "../../components/shell/UpdateDialog";
+import { describeRunningTask } from "../../components/tray/runningTaskText";
+import { useElapsedSecs } from "../../hooks/useElapsedSecs";
 import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
 import { useMcpApprovals } from "../hooks/useMcpApprovals";
 
+const RunningExitDialog: React.FC = () => {
+  const { closeFlow } = useAppControllerContext();
+  const { profiles, progress, runningProfileId, runStartedAt, t } = useWorkspace();
+  const elapsedSecs = useElapsedSecs(closeFlow.activeTaskExitOpen ? runStartedAt : null);
+  const project = profiles.find((item) => item.id === runningProfileId);
+  return (
+    <ForgeConfirmDialog
+      open={closeFlow.activeTaskExitOpen}
+      title={t("Sair e cancelar a build?", "Quit and cancel the build?")}
+      message={describeRunningTask(
+        project?.name ?? t("Projeto", "Project"),
+        progress?.stage,
+        elapsedSecs,
+        t
+      )}
+      confirmLabel={t("Sair e cancelar", "Quit and cancel")}
+      cancelLabel={t("Deixar terminar", "Let it finish")}
+      onConfirm={() => void closeFlow.confirmCloseAnyway()}
+      onCancel={closeFlow.dismissActiveTaskExit}
+    />
+  );
+};
+
+/** Dialogs that can open at any moment, over the Hub or over a surface. */
 export const AppGlobalModals: React.FC = () => {
-  const { modals, closeFlow, traySnapshot, actions, autoDetect, profileImport, updates } =
-    useAppControllerContext();
+  const { closeFlow, autoDetect, profileImport, updates } = useAppControllerContext();
   const mcpApprovals = useMcpApprovals();
   const {
-    currentAppVersion,
-    diskInfo,
-    elapsedSecs,
     engines,
-    history,
     isRunning,
-    language,
-    profile,
     profiles,
-    refreshDiskAndSdk,
-    setHistory,
-    setScreen,
     settings,
     showToast,
-    t,
-    updateStatus,
     updaterSnapshot,
   } = useWorkspace();
 
-  const handleCleaned = (res: ArtifactCleanupResult) => {
-    void refreshDiskAndSdk(profile, settings);
-    api.listBuildHistory().then(setHistory).catch(() => {});
-    const freed = formatBytes(res.freedBytes, language);
-    showToast(
-      t(
-        `Limpeza concluída: ${res.deletedCount} build(s) removida(s), ${freed} liberados.`,
-        `Cleanup finished: ${res.deletedCount} build(s) removed, ${freed} freed.`
-      )
-    );
-  };
-
   return (
     <>
-      <ProfileImportWizardModal
+      <ImportProfileModal
         open={profileImport.open}
         applying={profileImport.applying}
         preview={profileImport.preview}
@@ -59,80 +56,41 @@ export const AppGlobalModals: React.FC = () => {
         defaultBuildsRoot={settings.defaultBuildsRoot}
         onClose={profileImport.dismiss}
         onApply={profileImport.apply}
-        onOpenCloudTab={() => {
-          profileImport.dismiss();
-          setScreen("cloud");
-        }}
       />
 
-      <AutoDetectModal
+      <DetectOnPcModal
         open={autoDetect.open}
-        isFirstRun={autoDetect.firstRun}
         scanning={autoDetect.scanning}
         applying={autoDetect.applying}
         engines={engines}
+        hiddenEngines={settings.hiddenEngines ?? []}
         discoveredProjects={autoDetect.discoveredProjects}
-        existingProfiles={profiles}
-        settings={settings}
+        profiles={profiles}
         onRescan={() => void autoDetect.rescan()}
         onClose={autoDetect.dismiss}
         onApply={autoDetect.apply}
       />
 
-      <McpApprovalModal
+      <McpApprovalDialog
         request={mcpApprovals.current}
         pendingCount={mcpApprovals.pendingCount}
         onRespond={(approved, remember) => void mcpApprovals.respond(approved, remember)}
       />
 
-      <CancelConfirmModal
-        open={modals.cancelModalOpen}
-        onClose={() => modals.setCancelModalOpen(false)}
-        buildNumber={profile.versionConfig.buildNumber}
-        onConfirmCancel={async () => {
-          modals.setCancelModalOpen(false);
-          await api.cancelPipeline().catch(() => {});
-        }}
-      />
-
-      <CleanupConfirmModal
-        open={modals.cleanupModalOpen}
-        onClose={() => modals.setCleanupModalOpen(false)}
-        profileName={profile.name}
-        diskInfo={diskInfo}
-        latestSuccessfulId={
-          history.find((h) => h.status === "success" && h.outputSizeBytes > 0)?.id ?? null
-        }
-        onCleaned={handleCleaned}
-      />
-
-      <CloseAppModal
+      <CloseAppDialog
         open={closeFlow.closeDialogOpen}
         onCancel={closeFlow.cancelCloseDialog}
         onConfirm={(choice, remember) => void closeFlow.confirmCloseChoice(choice, remember)}
       />
 
-      <ActiveTaskExitModal
-        open={closeFlow.activeTaskExitOpen}
-        snapshot={traySnapshot}
-        elapsedSecs={elapsedSecs}
-        onKeepRunning={closeFlow.dismissActiveTaskExit}
-        onInterruptAndExit={() => void closeFlow.confirmCloseAnyway()}
-      />
+      <RunningExitDialog />
 
-      <PatchNotesModal
-        open={modals.patchNotesOpen}
-        appVersion={currentAppVersion}
-        repoUrl={updaterSnapshot?.repoUrl || updateStatus?.repoUrl}
-        onDismiss={actions.dismissPatchNotes}
-      />
-
-      <UpdateAvailableModal
+      <UpdateDialog
         open={updates.updateModalOpen}
         snapshot={updaterSnapshot}
         isRunning={isRunning}
         onClose={updates.closeUpdateModal}
-        onError={(msg) => showToast(msg)}
+        onError={showToast}
       />
     </>
   );

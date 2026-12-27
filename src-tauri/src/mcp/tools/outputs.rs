@@ -69,6 +69,20 @@ Works like profiles_patch: needs expectedUpdatedAt, supports dryRun and can be u
     );
     registry.register(
         ToolSpec {
+            name: "outputs_list_packages",
+            title: "Builds prontas para enviar",
+            description: "Builds of a profile still available to send to Steam without building again, newest first, with where each one was already uploaded. Pass the source of one of them to pipeline_start or queue_enqueue with mode steam_only.",
+            input_schema: object_schema(json!({ "profileId": { "type": "string" } }), &["profileId"]),
+            risk: ToolRisk::Read,
+        },
+        |ctx, args| async move {
+            let profile_id = args.required_str("profileId")?;
+            let history = ctx.state().history();
+            to_value(&run_blocking(move || history.packages(&profile_id)).await?)
+        },
+    );
+    registry.register(
+        ToolSpec {
             name: "outputs_cleanup_plan",
             title: "Planejar limpeza de builds",
             description: "Lists old build folders/zips that could be deleted: everything still on disk except pinned builds and the newest keepLast per profile (default: the profile's own keep-last setting). Deletes nothing.",
@@ -233,7 +247,7 @@ async fn validate_channel(ctx: &ToolContext, channel: String) -> Result<String, 
         Ok(channel)
     } else {
         Err(format!(
-            "Canal desconhecido: {channel}. Canais configurados: {}. Novos canais são adicionados em Configurações (settings_patch outputChannels).",
+            "Canal desconhecido: {channel}. Canais configurados: {}. Novos canais são adicionados com settings_patch (outputChannels).",
             channels.join(", ")
         ))
     }

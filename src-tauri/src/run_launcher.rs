@@ -1,7 +1,9 @@
+use crate::build_sequences::{package_kinds, separate_package_names};
 use crate::models::{
-    BuildConfiguration, BuildProfile, BuildTrigger, BuildVersionPin, GlobalSettings,
-    PipelineActionMode, ScheduleBuildOverrides,
+    BuildBatch, BuildBatchInfo, BuildConfiguration, BuildProfile, BuildSource, BuildTrigger,
+    GlobalSettings, PipelineActionMode, ScheduleBuildOverrides,
 };
+use crate::pipeline::PipelineRun;
 use crate::runner::ActiveRunControl;
 use crate::{app_updater, pipeline, queue_dispatcher, storage, AppState};
 use serde::Serialize;
@@ -13,13 +15,15 @@ use uuid::Uuid;
 pub struct PipelineLaunchRequest {
     pub profile: BuildProfile,
     pub mode: PipelineActionMode,
-    pub existing_output_override: Option<String>,
+    /// Package a run that does not build sends to Steam. `None` is the newest one.
+    pub source: Option<BuildSource>,
+    pub batch: Option<BuildBatch>,
+    /// Leaves the build on disk after the cloud upload, because a later run of the same click sends it to Steam.
+    pub keep_local_files: bool,
     pub trigger: BuildTrigger,
     pub persist_profile: bool,
     /// Applied after the profile is persisted, so they affect this run only.
     pub overrides: ScheduleBuildOverrides,
-    /// Replaces the profile's version for this run only: the one its batch started with.
-    pub version: Option<BuildVersionPin>,
     pub run_id: Option<String>,
 }
 
@@ -57,6 +61,8 @@ struct PipelineStartedEvent {
     mode: PipelineActionMode,
     trigger: BuildTrigger,
     configuration: BuildConfiguration,
+    platform: String,
+    batch: Option<BuildBatchInfo>,
 }
 
 fn reserve_run_slot(
@@ -91,10 +97,12 @@ fn prepare_run(
     } else {
         request.profile.clone()
     };
+    let kinds = match &request.batch {
+        Some(batch) => (batch.configurations.clone(), batch.platforms.clone()),
+        None => package_kinds(&profile, &[]),
+    };
     queue_dispatcher::apply_schedule_overrides(&mut profile, &request.overrides);
-    if let Some(version) = &request.version {
-        version.apply_to(&mut profile.version_config);
-    }
+    separate_package_names(&mut profile, kinds);
     let settings = storage::load_settings(&state.data_dir)?;
     Ok((profile, settings))
 }
@@ -122,8 +130,11 @@ pub fn launch_pipeline(
     let app_clone = app.clone();
     let PipelineLaunchRequest {
         mode,
-        existing_output_override,
+        source,
+        batch,
+        keep_local_files,
         trigger,
+        overrides,
         ..
     } = request;
 
@@ -136,6 +147,8 @@ pub fn launch_pipeline(
             mode: mode.clone(),
             trigger: trigger.clone(),
             configuration: profile.unreal_config.configuration.clone(),
+            platform: profile.unreal_config.platform.clone(),
+            batch: batch.as_ref().map(BuildBatch::info),
         },
     );
 
@@ -146,12 +159,17 @@ pub fn launch_pipeline(
             pipeline::execute_pipeline(
                 app_clone.clone(),
                 data_dir,
-                profile,
-                settings,
-                mode,
-                existing_output_override,
+                PipelineRun {
+                    profile,
+                    settings,
+                    mode,
+                    source,
+                    batch,
+                    keep_local_files,
+                    trigger,
+                    overrides,
+                },
                 thread_control,
-                trigger,
             )
         })) {
             Ok(inner) => inner,
@@ -159,22 +177,23 @@ pub fn launch_pipeline(
         };
         release_run_slot(&app_clone);
 
-        let _ = app_clone.emit(
-            "pipeline-finished",
-            serde_json::json!({
-                "runId": thread_run_id,
-                "ok": res.is_ok(),
-                "error": res.as_ref().err(),
-                "historyEntry": res.as_ref().ok().and_then(|o| o.as_ref())
-            }),
-        );
-
         let outcome = RunOutcome {
             run_id: thread_run_id,
             ok: res.is_ok(),
             cancelled: control.cancelled.load(Ordering::SeqCst),
         };
-        queue_dispatcher::on_run_finished(&app_clone, &outcome);
+        let continues = queue_dispatcher::complete_run(&app_clone, &outcome);
+        let _ = app_clone.emit(
+            "pipeline-finished",
+            serde_json::json!({
+                "runId": outcome.run_id,
+                "ok": outcome.ok,
+                "error": res.as_ref().err(),
+                "historyEntry": res.as_ref().ok().and_then(|o| o.as_ref()),
+                "continues": continues
+            }),
+        );
+        queue_dispatcher::dispatch_next(&app_clone);
         app_updater::trigger_post_pipeline_download(app_clone);
     });
 

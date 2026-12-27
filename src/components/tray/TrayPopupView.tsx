@@ -33,7 +33,7 @@ function describeUpdate(updater: AppUpdaterSnapshot | null, isRunning: boolean, 
   const version = updater.availableVersion || "";
   if (updater.phase === "ready") {
     return isRunning
-      ? t(`${version} pronta · após a execução`, `${version} ready · after the run`)
+      ? t(`${version} pronta · depois da build`, `${version} ready · after the build`)
       : t(`Reiniciar e atualizar para ${version}`, `Restart and update to ${version}`);
   }
   if (updater.phase === "downloading") {
@@ -191,18 +191,18 @@ export const TrayPopupView: React.FC = () => {
             <div className="p-[4px] flex flex-col">
               <TrayMenuRow
                 icon={<History className="w-[13px] h-[13px]" />}
-                label={t("Histórico", "History")}
+                label={t("Atividade", "Activity")}
                 rightText={describeLatestBuild(snapshot?.latestBuildNumber ?? null, snapshot?.latestBuildStatus ?? null, t)}
                 onClick={() => void api.showMainWindow("history")}
               />
               <TrayMenuRow
                 icon={<AppWindow className="w-[13px] h-[13px]" />}
-                label={t("Abrir aplicativo", "Open app")}
+                label={t("Abrir o app", "Open the app")}
                 onClick={() => void api.showMainWindow(null)}
               />
               <TrayMenuRow
                 icon={<Settings className="w-[13px] h-[13px]" />}
-                label={t("Configurações", "Settings")}
+                label={t("Ajustes", "Settings")}
                 onClick={() => void api.showMainWindow("settings")}
               />
               {updateLabel && (

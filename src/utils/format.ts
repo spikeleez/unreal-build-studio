@@ -2,9 +2,6 @@ import type {
   AppLanguage,
   BuildProfile,
   EngineInstallation,
-  GitBranchInfo,
-  GitBranchPullResult,
-  GitHubRepoSummary,
   GitRepoStatus,
   GitSubmoduleSyncResult,
   ProfileAccentColor,
@@ -179,68 +176,6 @@ export function stripRemotePrefix(name: string, isRemote: boolean): string {
   return idx >= 0 ? name.slice(idx + 1) : name;
 }
 
-export function findLocalBranchInfo(
-  gitStatus: GitRepoStatus | null,
-  branchName: string
-): GitBranchInfo | null {
-  const clean = branchName.trim().replace(/^origin\//, "");
-  if (!clean || !gitStatus?.isGitRepo) return null;
-  return (
-    gitStatus.branches.find((b) => !b.isRemote && b.name === clean) ??
-    gitStatus.branches.find(
-      (b) => b.isRemote && stripRemotePrefix(b.name, true) === clean
-    ) ??
-    null
-  );
-}
-
-export function formatPullBranchMessage(
-  res: GitBranchPullResult,
-  t: (pt: string, en: string) => string
-): string {
-  let base: string;
-  if (res.createdLocal) {
-    base = t(
-      `Branch "${res.branch}" criada a partir de ${res.remote}/${res.branch} (${res.shortCommit}).`,
-      `Branch "${res.branch}" created from ${res.remote}/${res.branch} (${res.shortCommit}).`
-    );
-  } else if (!res.updated) {
-    base = t(
-      `Branch "${res.branch}" já está atualizada (${res.shortCommit}).`,
-      `Branch "${res.branch}" is already up to date (${res.shortCommit}).`
-    );
-  } else {
-    const prevShort = res.previousCommit ? res.previousCommit.slice(0, 7) : "";
-    const countLabel =
-      res.commitsPulled > 0
-        ? t(
-            ` · +${res.commitsPulled} commit(s)`,
-            ` · +${res.commitsPulled} commit(s)`
-          )
-        : "";
-    base = prevShort
-      ? t(
-          `Branch "${res.branch}" atualizada (${prevShort} → ${res.shortCommit}${countLabel}).`,
-          `Branch "${res.branch}" updated (${prevShort} → ${res.shortCommit}${countLabel}).`
-        )
-      : t(
-          `Branch "${res.branch}" atualizada para ${res.shortCommit}${countLabel}.`,
-          `Branch "${res.branch}" updated to ${res.shortCommit}${countLabel}.`
-        );
-  }
-
-  if (res.submoduleWarning) {
-    return `${base} ${t(
-      `Aviso nos submódulos: ${res.submoduleWarning}`,
-      `Submodule warning: ${res.submoduleWarning}`
-    )}`;
-  }
-  if (res.submodulesUpdated) {
-    return `${base} ${t("Submódulos sincronizados.", "Submodules synced.")}`;
-  }
-  return base;
-}
-
 export function formatCheckoutBranchMessage(
   branch: string,
   status: GitRepoStatus,
@@ -284,55 +219,6 @@ export function formatSubmoduleSyncMessage(
     `Submódulos atualizados (${res.totalSubmodules}).`,
     `Submodules updated (${res.totalSubmodules}).`
   );
-}
-
-export function gitBranchExists(
-  gitStatus: GitRepoStatus | null,
-  branchName: string
-): boolean {
-  const clean = branchName.trim().replace(/^origin\//, "");
-  if (!clean || !gitStatus?.isGitRepo) return false;
-  return gitStatus.branches.some(
-    (b) => b.name === clean || stripRemotePrefix(b.name, b.isRemote) === clean
-  );
-}
-
-export function resolveTargetBranchDisplay(
-  profile: BuildProfile,
-  gitStatus: GitRepoStatus | null,
-  ghSummary?: GitHubRepoSummary | null
-): string {
-  const detectedDefault =
-    ghSummary?.defaultBranch?.trim() ||
-    gitStatus?.defaultBranch?.trim() ||
-    gitStatus?.currentBranch?.trim() ||
-    "";
-  if (profile.gitConfig.targetMode === "default_branch") {
-    if (detectedDefault) return detectedDefault;
-    const saved = profile.gitConfig.targetBranch?.trim();
-    if (saved && (!gitStatus?.isGitRepo || gitBranchExists(gitStatus, saved))) {
-      return saved;
-    }
-    return "default";
-  }
-  const chosen = profile.gitConfig.targetBranch?.trim();
-  if (chosen) return chosen;
-  return gitStatus?.currentBranch || detectedDefault || "HEAD";
-}
-
-export function resolveTargetCommitDisplay(
-  profile: BuildProfile,
-  gitStatus: GitRepoStatus | null,
-  ghSummary?: GitHubRepoSummary | null
-): string {
-  if (profile.gitConfig.targetMode === "commit" && profile.gitConfig.targetCommit) {
-    return profile.gitConfig.targetCommit.slice(0, 7);
-  }
-  const targetBranch = resolveTargetBranchDisplay(profile, gitStatus, ghSummary);
-  const branchInfo = gitStatus?.branches.find(
-    (b) => b.name === targetBranch || stripRemotePrefix(b.name, b.isRemote) === targetBranch
-  );
-  return branchInfo?.lastCommitShort || gitStatus?.currentShortCommit || "HEAD";
 }
 
 export function buildSteamRecommendedUnrealConfig(
@@ -387,4 +273,9 @@ export function getEngineFolderLabel(engine: EngineInstallation): string {
     return `UE_${engine.majorVersion}.${engine.minorVersion}`;
   }
   return engine.id ? `UE_${engine.id}` : engine.name;
+}
+
+/** Without the `v` that older history entries carry. */
+export function displayVersion(version: string): string {
+  return version.trim().replace(/^v(?=\d)/i, "");
 }

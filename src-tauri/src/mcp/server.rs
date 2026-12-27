@@ -20,18 +20,19 @@ use std::time::Instant;
 use tauri::{AppHandle, Manager};
 
 const SERVER_NAME: &str = "unreal-build-studio";
-const DISABLED_MESSAGE: &str = "O servidor MCP do Unreal Build Studio está desativado. Ative em Configurações > MCP e tente de novo.";
+const DISABLED_MESSAGE: &str = "O servidor MCP do Unreal Build Studio está desativado. Ative em Ajustes > Assistentes de IA (MCP) e tente de novo.";
 const STALE_APPROVAL_MESSAGE: &str = "O alvo da ação mudou enquanto a aprovação estava aberta. Nada foi executado; leia o estado de novo e peça outra vez.";
 const INSTRUCTIONS: &str = "Unreal Build Studio builds, packages and ships Unreal Engine games (including Steam uploads) from build profiles. \
 Start with profiles_list and env_get_overview. Use profiles_get for the full profile JSON, history_list/history_get_log to diagnose builds and history_compare_runs to measure what changed between two builds (time per stage, size, new warnings), \
 outputs_preview_layout to see where builds land (outputs_list_presets/outputs_apply_preset for ready-made layouts, outputs_cleanup_plan before freeing disk), variants_list/variants_preview for project Config Variants and pipeline_preflight before suggesting a run. \
 profiles_patch edits a profile with a JSON Merge Patch (send expectedUpdatedAt from profiles_get); every change can be rolled back with profiles_undo_last_change. \
-pipeline_start returns a runId right away; follow it with pipeline_wait (sends progress notifications when you pass a progressToken) or pipeline_status. \
+pipeline_start runs one build or a saved sequence of builds (sequenceId) and returns a runId right away; follow it with pipeline_wait (sends progress notifications when you pass a progressToken) or pipeline_status. \
+outputs_list_packages lists the builds that mode steam_only can send to Steam without building again. \
 queue_* manages the build queue and schedules_* the automatic schedules. \
 variants_create/variants_set_entry/variants_remove_entry write Config Variants (only inside the project's Build/Variants) and variants_select picks the one a profile applies. \
 storage_targets_* registers other disks and Dropbox/Google Drive/OneDrive folders that profiles copy builds to (outputConfig.storageTargetIds); copying to a cloud folder counts as publishing. \
 Starting builds, uploads to Steam, schedules, deleting profiles and changing global settings wait for the user to approve in the app window; if they deny or do not answer, report it and do not retry in a loop. \
-Secrets (Steam password, GitHub PAT, webhook URLs) are never exposed.";
+Secrets (Steam password and publisher key, GitHub PAT, webhook URLs) are never exposed.";
 
 #[derive(Clone)]
 pub(crate) struct StudioMcpServer {

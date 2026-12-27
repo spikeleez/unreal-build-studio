@@ -7,7 +7,7 @@ const RETRY_DELAY: Duration = Duration::from_millis(250);
 const EXIT_OK: i32 = 0;
 const EXIT_FAILED: i32 = 1;
 const DISABLED_MESSAGE: &str =
-    "o servidor MCP está desativado. Ative em Configurações > MCP no Unreal Build Studio.";
+    "o servidor MCP está desativado. Ative em Ajustes > Assistentes de IA (MCP) no Unreal Build Studio.";
 
 /// Entry point of `--mcp`: relays the MCP client's stdio to the running app over the
 /// per-user named pipe, starting the app in the tray when it is not running yet.
@@ -80,7 +80,7 @@ async fn connect_or_launch(
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(
-                "o Unreal Build Studio não respondeu. Abra o app e confira Configurações > MCP."
+                "o Unreal Build Studio não respondeu. Abra o app e confira Ajustes > Assistentes de IA (MCP)."
                     .to_string(),
             );
         }

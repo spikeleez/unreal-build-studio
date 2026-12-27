@@ -47,7 +47,7 @@ export const TrayProfilePicker: React.FC<{
         onClick={onToggle}
         title={
           locked
-            ? t("Aguarde a execução terminar para trocar de perfil", "Wait for the run to finish to switch profiles")
+            ? t("Espere a build terminar para trocar de projeto", "Wait for the build to finish to switch projects")
             : undefined
         }
         className="w-full rounded-[9px] border border-solid forge-card-highlighted px-[10px] py-[7px] flex items-center gap-[8px] text-left cursor-pointer disabled:cursor-default"
@@ -55,19 +55,14 @@ export const TrayProfilePicker: React.FC<{
         {activeProfile && <AccentDot accent={activeProfile.accentColor} size={8} />}
         <span className="flex-1 min-w-0 flex flex-col gap-[1px]">
           <span className="text-[12px] leading-[15px] font-semibold text-[var(--label-primary)] truncate">
-            {activeProfile ? activeProfile.name : t("Nenhum perfil selecionado", "No profile selected")}
+            {activeProfile ? activeProfile.name : t("Nenhum projeto", "No project")}
           </span>
           <span className="text-[11px] leading-[13px] text-[var(--label-secondary)] truncate">
             {activeProfile
               ? describeProfile(activeProfile)
-              : t("Configure um projeto no aplicativo", "Configure a project in the app")}
+              : t("Adicione um jogo no app", "Add a game in the app")}
           </span>
         </span>
-        {activeProfile && (
-          <span className="text-[11px] leading-[14px] font-medium text-[var(--profile-ink)] tabular-nums shrink-0">
-            #{activeProfile.buildNumber}
-          </span>
-        )}
         {canSwitch && (
           <ChevronDown
             className={`w-[13px] h-[13px] text-[var(--label-secondary)] shrink-0 transition-transform ${

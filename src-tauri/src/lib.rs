@@ -2,6 +2,9 @@ mod app_updater;
 mod build_compare;
 mod build_queue;
 mod build_scheduler;
+mod build_packages;
+mod build_sequences;
+mod build_source;
 mod changelog;
 mod cloud_links;
 mod cloud_storage;
@@ -24,16 +27,22 @@ mod profile_import;
 mod queue_dispatcher;
 mod repo_config;
 mod run_launcher;
+mod run_version;
 mod schedule_triggers;
 mod services;
 mod runner;
 mod single_instance;
 mod steam;
+mod steam_live;
+mod steam_session;
 mod storage;
 mod storage_targets;
+#[cfg(test)]
+mod test_repos;
 mod tray_manager;
 mod unreal;
 mod vault;
+mod version_history;
 mod versioning;
 mod window_state;
 
@@ -41,21 +50,23 @@ use models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, CloudAccount,
     CloudAccountSecret, CloudAuthKind, CloudDriveRoot, CloudLinkInfo, CloudProviderKind,
     CloudRemoteFolder, DiscoveredUnrealProject, DiskVolumeInfo, EngineInstallation,
-    GitBranchPullResult, GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary,
+    GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary,
     GitRepoStatus, GitSubmoduleSyncResult, GlobalSecretsStatus, GlobalSettings,
     HubProjectQuickInfo, IdeInstallation,
     OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileImportPreview,
     ProfileSecretsInput, ProfileSecretsStatus, ProjectInspection, ProjectRepoConfigStatus,
-    SteamSdkInfo, VdfPreview,
+    SteamSdkInfo, SteamSessionStatus, VdfPreview, VersionChoice, VersionOutlook, VersionPreview,
     WebhookMessagePreview, WebhookSecretStatus, WebhookTarget, WebhookTestResult,
 };
 use runner::ActiveRunControl;
+use build_source::BuildCopyStatus;
 use services::{
-    run_blocking, EnvironmentCatalog, EnvironmentSnapshot, HistoryService, ProfileService,
-    SettingsService, SourceContext,
+    run_blocking, BuildCopyService, EnvironmentCatalog, EnvironmentSnapshot, HistoryService,
+    ProfileService, SettingsService, SourceContext, SteamReleaseService,
+    SteamSessionService, VersionService,
 };
 use serde::Serialize;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -82,8 +93,24 @@ impl AppState {
         SettingsService::new(self.data_dir.clone())
     }
 
+    pub(crate) fn steam_sessions(&self) -> SteamSessionService {
+        SteamSessionService::new(self.data_dir.clone())
+    }
+
+    pub(crate) fn steam_releases(&self) -> SteamReleaseService {
+        SteamReleaseService::new(self.data_dir.clone())
+    }
+
     pub(crate) fn history(&self) -> HistoryService {
         HistoryService::new(self.data_dir.clone())
+    }
+
+    pub(crate) fn build_copies(&self) -> BuildCopyService {
+        BuildCopyService::new(self.data_dir.clone())
+    }
+
+    pub(crate) fn versions(&self) -> VersionService {
+        VersionService::new(self.data_dir.clone())
     }
 
     pub(crate) fn has_active_run(&self) -> bool {
@@ -366,6 +393,24 @@ async fn inspect_steam_sdk(sdk_path: String) -> Result<SteamSdkInfo, String> {
 }
 
 #[tauri::command]
+async fn list_steam_sessions(
+    state: State<'_, AppState>,
+) -> Result<HashMap<String, SteamSessionStatus>, String> {
+    let sessions = state.steam_sessions();
+    run_blocking(move || sessions.statuses()).await
+}
+
+#[tauri::command]
+async fn reuse_steam_account(
+    state: State<'_, AppState>,
+    profile_id: String,
+    source_profile_id: String,
+) -> Result<(), String> {
+    let sessions = state.steam_sessions();
+    run_blocking(move || sessions.reuse_account(&profile_id, &source_profile_id)).await
+}
+
+#[tauri::command]
 async fn list_profiles(state: State<'_, AppState>) -> Result<Vec<BuildProfile>, String> {
     let profiles = state.profiles();
     run_blocking(move || profiles.list_or_seed()).await
@@ -511,24 +556,44 @@ async fn git_sync_submodules(
 }
 
 #[tauri::command]
-async fn git_pull_branch(
+async fn git_build_copy_status(
     state: State<'_, AppState>,
-    repo_dir: String,
-    branch: String,
-    checkout: Option<bool>,
-) -> Result<GitBranchPullResult, String> {
-    let data_dir = state.data_dir.clone();
-    let should_checkout = checkout.unwrap_or(false);
-    run_blocking(move || {
-        let pat = vault::get_github_pat(&data_dir).unwrap_or_default();
-        git_ops::pull_branch(
-            Path::new(&repo_dir),
-            &branch,
-            should_checkout,
-            optional_pat(&pat),
-        )
-    })
-    .await
+    profile_id: String,
+) -> Result<BuildCopyStatus, String> {
+    let build_copies = state.build_copies();
+    run_blocking(move || build_copies.status(&profile_id)).await
+}
+
+#[tauri::command]
+async fn git_remove_build_copy(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<BuildCopyStatus, String> {
+    if state.has_active_run() {
+        return Err("Espere a build atual terminar para apagar a pasta de build.".to_string());
+    }
+    let build_copies = state.build_copies();
+    run_blocking(move || build_copies.remove(&profile_id)).await
+}
+
+#[tauri::command]
+async fn get_version_outlook(
+    state: State<'_, AppState>,
+    profile: BuildProfile,
+    refresh: bool,
+) -> Result<VersionOutlook, String> {
+    let versions = state.versions();
+    run_blocking(move || versions.outlook(&profile, refresh)).await
+}
+
+#[tauri::command]
+async fn preview_version_choice(
+    state: State<'_, AppState>,
+    profile: BuildProfile,
+    choice: VersionChoice,
+) -> Result<VersionPreview, String> {
+    let versions = state.versions();
+    run_blocking(move || versions.preview(&profile, &choice)).await
 }
 
 #[tauri::command]
@@ -1073,7 +1138,7 @@ async fn start_pipeline(
     app: AppHandle,
     profile: BuildProfile,
     mode: PipelineActionMode,
-    existing_output_override: Option<String>,
+    source: Option<models::BuildSource>,
     overrides: Option<models::ScheduleBuildOverrides>,
 ) -> Result<String, String> {
     services::runs::start(
@@ -1081,7 +1146,7 @@ async fn start_pipeline(
         services::runs::RunRequest {
             profile,
             mode,
-            existing_output_override,
+            source,
             trigger: models::BuildTrigger::manual(),
             persist_profile: true,
             overrides: overrides.unwrap_or_default(),
@@ -1091,8 +1156,48 @@ async fn start_pipeline(
 }
 
 #[tauri::command]
-fn cancel_pipeline(state: State<AppState>) -> Result<(), String> {
-    services::runs::cancel(&state)
+async fn run_build_steps(
+    app: AppHandle,
+    profile_id: String,
+    steps: Vec<models::BuildStep>,
+    name: Option<String>,
+    overrides: Option<models::ScheduleBuildOverrides>,
+) -> Result<models::RunReceipt, String> {
+    services::runs::start_click(
+        app,
+        profile_id,
+        services::runs::ClickTarget::Steps { steps, name: name.unwrap_or_default() },
+        overrides.unwrap_or_default(),
+        models::BuildTrigger::manual(),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn run_build_sequence(
+    app: AppHandle,
+    profile_id: String,
+    sequence_id: String,
+    overrides: Option<models::ScheduleBuildOverrides>,
+) -> Result<models::RunReceipt, String> {
+    services::runs::start_click(
+        app,
+        profile_id,
+        services::runs::ClickTarget::Sequence { id: sequence_id },
+        overrides.unwrap_or_default(),
+        models::BuildTrigger::manual(),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn retry_build(app: AppHandle, entry_id: String) -> Result<models::RunReceipt, String> {
+    services::runs::retry(app, entry_id, models::BuildTrigger::manual()).await
+}
+
+#[tauri::command]
+fn cancel_pipeline(app: AppHandle, only_current: Option<bool>) -> Result<(), String> {
+    services::runs::cancel(&app, only_current.unwrap_or(false))
 }
 
 #[tauri::command]
@@ -1103,6 +1208,52 @@ fn send_steam_guard_input(state: State<AppState>, code: String) -> Result<(), St
 #[tauri::command]
 fn is_pipeline_running(state: State<AppState>) -> bool {
     state.has_active_run()
+}
+
+#[tauri::command]
+async fn list_packaged_builds(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<Vec<models::PackagedBuild>, String> {
+    let history = state.history();
+    run_blocking(move || history.packages(&profile_id)).await
+}
+
+#[tauri::command]
+async fn list_cloud_packages(
+    state: State<'_, AppState>,
+    profile_id: String,
+) -> Result<Vec<models::PackagedBuild>, String> {
+    let history = state.history();
+    run_blocking(move || history.cloud_packages(&profile_id)).await
+}
+
+#[tauri::command]
+async fn set_steam_publisher_key(
+    state: State<'_, AppState>,
+    key: String,
+    app_id: String,
+) -> Result<GlobalSecretsStatus, String> {
+    let releases = state.steam_releases();
+    run_blocking(move || releases.save_key(&key, &app_id)).await
+}
+
+#[tauri::command]
+async fn release_build_to_default(
+    state: State<'_, AppState>,
+    entry_id: String,
+) -> Result<Vec<BuildHistoryEntry>, String> {
+    let releases = state.steam_releases();
+    run_blocking(move || releases.release(&entry_id)).await
+}
+
+#[tauri::command]
+async fn confirm_build_on_default(
+    state: State<'_, AppState>,
+    entry_id: String,
+) -> Result<Vec<BuildHistoryEntry>, String> {
+    let releases = state.steam_releases();
+    run_blocking(move || releases.confirm(&entry_id)).await
 }
 
 #[tauri::command]
@@ -1164,9 +1315,9 @@ async fn run_preflight_check(
     state: State<'_, AppState>,
     profile: BuildProfile,
     mode: PipelineActionMode,
-    existing_output_override: Option<String>,
+    source: Option<models::BuildSource>,
 ) -> Result<PreflightReport, String> {
-    services::runs::preflight(state.data_dir.clone(), profile, mode, existing_output_override).await
+    services::runs::preflight(state.data_dir.clone(), profile, mode, source).await
 }
 
 #[tauri::command]
@@ -1264,6 +1415,8 @@ pub fn run() {
             save_project_repo_config,
             reset_project_to_repo_config,
             inspect_steam_sdk,
+            list_steam_sessions,
+            reuse_steam_account,
             list_profiles,
             create_profile,
             save_profile,
@@ -1279,8 +1432,11 @@ pub fn run() {
             git_sync_remote_head,
             git_fetch,
             git_checkout_branch,
-            git_pull_branch,
             git_sync_submodules,
+            git_build_copy_status,
+            git_remove_build_copy,
+            get_version_outlook,
+            preview_version_choice,
             git_list_commits,
             github_fetch_summary,
             preview_output_paths,
@@ -1294,6 +1450,14 @@ pub fn run() {
             open_git_bash,
             sync_version_ini_now,
             start_pipeline,
+            run_build_steps,
+            run_build_sequence,
+            retry_build,
+            list_packaged_builds,
+            list_cloud_packages,
+            set_steam_publisher_key,
+            release_build_to_default,
+            confirm_build_on_default,
             cancel_pipeline,
             send_steam_guard_input,
             is_pipeline_running,
@@ -1633,6 +1797,17 @@ mod tests {
         (root, bare_remote, seed_repo, clone_repo)
     }
 
+    #[derive(Default)]
+    struct RecordedLog {
+        lines: Vec<(String, String)>,
+    }
+
+    impl build_source::SyncObserver for RecordedLog {
+        fn log(&mut self, level: &str, message: &str) {
+            self.lines.push((level.to_string(), message.to_string()));
+        }
+    }
+
     #[test]
     fn git_default_branch_detection_handles_develop_and_dangling_head() {
         use crate::models::{GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode};
@@ -1671,8 +1846,9 @@ mod tests {
 
         let git_cfg = GitProfileConfig {
             enabled_in_pipeline: true,
-            sync_mode: GitSyncMode::DirectSafe,
+            sync_mode: GitSyncMode::Automatic,
             worktree_path: String::new(),
+            follow_checkout: false,
             target_mode: GitTargetMode::DefaultBranch,
             target_branch: String::new(),
             target_commit: None,
@@ -1685,17 +1861,19 @@ mod tests {
             push_tag: false,
         };
         assert_eq!(
-            git_ops::resolve_target_ref(&git_cfg, &remote_resolved.default_branch),
+            build_source::resolve_target_ref(&git_cfg, &remote_resolved.default_branch),
             "develop"
         );
 
-        let ws = git_ops::sync_repository_for_build(
-            &clone_repo.join("MyGame.uproject"),
-            &git_cfg,
-            "",
-            "test",
-            None,
-            |_, _| {},
+        let ws = build_source::sync_repository_for_build(
+            &build_source::BuildSourceRequest {
+                uproject_path: &clone_repo.join("MyGame.uproject"),
+                config: &git_cfg,
+                build_copy: build_source::BuildCopyLocation::resolve("", "", "MyGame", "test"),
+                pat: None,
+                pinned_commit: None,
+            },
+            &mut RecordedLog::default(),
         )
         .unwrap();
         assert_eq!(ws.branch_label, "develop");
@@ -1725,7 +1903,7 @@ mod tests {
     fn git_inspect_ignores_optional_locks_and_sync_logs_lock_hint() {
         use crate::models::{GitDirtyPolicy, GitProfileConfig, GitSyncMode, GitTargetMode};
 
-        let (root, _bare_remote, _seed_repo, clone_repo) =
+        let (root, _bare_remote, seed_repo, clone_repo) =
             setup_test_git_repo("git_optional_locks", "main");
 
         // Rewrite tracked file with identical bytes to change mtime without changing contents
@@ -1748,12 +1926,13 @@ mod tests {
 
         let git_cfg = GitProfileConfig {
             enabled_in_pipeline: true,
-            sync_mode: GitSyncMode::DirectSafe,
+            sync_mode: GitSyncMode::Automatic,
             worktree_path: String::new(),
+            follow_checkout: false,
             target_mode: GitTargetMode::DefaultBranch,
             target_branch: String::new(),
             target_commit: None,
-            auto_pull: false,
+            auto_pull: true,
             dirty_policy: GitDirtyPolicy::Abort,
             restore_branch_after_build: false,
             lfs_pull: false,
@@ -1761,17 +1940,24 @@ mod tests {
             tag_pattern: crate::models::default_tag_pattern(),
             push_tag: false,
         };
-        let mut logs: Vec<(String, String)> = Vec::new();
-        let sync_res = git_ops::sync_repository_for_build(
-            &clone_repo.join("MyGame.uproject"),
-            &git_cfg,
-            "",
-            "test",
-            None,
-            |lvl, msg| logs.push((lvl.to_string(), msg.to_string())),
+        fs::write(seed_repo.join("new.txt"), "newer").unwrap();
+        run_test_git(&seed_repo, &["add", "."]);
+        run_test_git(&seed_repo, &["commit", "-m", "Newer main commit"]);
+        run_test_git(&seed_repo, &["push", "origin", "main"]);
+        let mut logs = RecordedLog::default();
+        let sync_res = build_source::sync_repository_for_build(
+            &build_source::BuildSourceRequest {
+                uproject_path: &clone_repo.join("MyGame.uproject"),
+                config: &git_cfg,
+                build_copy: build_source::BuildCopyLocation::resolve("", "", "MyGame", "test"),
+                pat: None,
+                pinned_commit: None,
+            },
+            &mut logs,
         );
         assert!(sync_res.is_err());
         assert!(logs
+            .lines
             .iter()
             .any(|(lvl, msg)| lvl == "warn" && msg.contains("index.lock")));
 
@@ -1819,6 +2005,11 @@ mod tests {
             config_variant: None,
             copies: Vec::new(),
             cloud_uploads: Vec::new(),
+            batch: None,
+            steam_target_branch: None,
+            steam_live: None,
+            source_entry_id: None,
+            request: None,
         }
     }
 
@@ -1872,6 +2063,19 @@ mod tests {
         assert_eq!(generic["build"]["steamBuildId"], "17654321");
         assert_eq!(generic["build"]["buildNumber"], 57);
         assert!(generic["mention"].is_null());
+    }
+
+    #[test]
+    fn webhook_tells_when_the_default_branch_is_still_missing_the_build() {
+        let mut entry = sample_history_entry(models::BuildStatus::Success);
+        entry.steam_branch = None;
+        entry.steam_target_branch = Some("default".to_string());
+        entry.steam_live = Some(models::SteamLiveStatus::Manual);
+        let branch = |language| {
+            notifications::BuildNotification::finished(&entry, language).steam_branch.unwrap()
+        };
+        assert_eq!(branch(models::AppLanguage::PtBr), "default (falta publicar na Steam)");
+        assert_eq!(branch(models::AppLanguage::En), "default (not published on Steam yet)");
     }
 
     #[test]

@@ -1,4 +1,5 @@
-import type { BuildConfiguration, PipelineActionMode } from "./models";
+import type { BuildBatchInfo, BuildConfiguration, BuildSource, PipelineActionMode } from "./models";
+import type { VersionChoice } from "./versions";
 
 export type BuildTriggerKind = "manual" | "queue" | "schedule" | "git_commit" | "mcp";
 
@@ -20,6 +21,12 @@ export interface ScheduleBuildOverrides {
   steamPreviewOnly?: boolean | null;
   gitPull?: boolean | null;
   onlyIfNewCommits?: boolean;
+  platform?: string | null;
+  /** Ids of the depots to upload, in place of the ones enabled in the project. */
+  steamDepotIds?: string[] | null;
+  /** Forces the Steam stage of a full pipeline on or off. */
+  steamUpload?: boolean | null;
+  version?: VersionChoice | null;
 }
 
 export interface ScheduleBranchCatalog {
@@ -42,6 +49,9 @@ export interface QueuedBuild {
   status: QueuedBuildStatus;
   runId?: string | null;
   batch?: BuildBatch | null;
+  source?: BuildSource | null;
+  /** Started by hand, so it runs even with the queue paused. */
+  immediate?: boolean;
 }
 
 export interface BuildVersionPin {
@@ -53,10 +63,12 @@ export interface BuildVersionPin {
   versionTemplate: string;
 }
 
-/** Links the configurations queued by a single build request, all built with the same version. */
-export interface BuildBatch {
-  id: string;
+/** Links the builds started by a single click, all built with the same version and commit. */
+export interface BuildBatch extends BuildBatchInfo {
   version?: BuildVersionPin | null;
+  configurations: BuildConfiguration[];
+  platforms: string[];
+  commit?: string | null;
 }
 
 export type QueuePausedReason = "user" | "failure" | "cancelled" | "restored";
@@ -72,6 +84,18 @@ export interface EnqueueBuildRequest {
   profileId: string;
   mode: PipelineActionMode;
   overrides?: ScheduleBuildOverrides;
+  /** Package that `steam_only` sends. Null is the newest one. */
+  source?: BuildSource | null;
+  /** Saved sequence of the project to run in place of `mode`. */
+  sequenceId?: string | null;
+}
+
+/** What a click did: started right away or joined the queue. */
+export interface RunReceipt {
+  queued: boolean;
+  runId: string | null;
+  batchId: string | null;
+  total: number;
 }
 
 export type QueueMoveDirection = "up" | "down" | "top";
@@ -100,6 +124,8 @@ export interface BuildSchedule {
   mode: PipelineActionMode;
   trigger: ScheduleTrigger;
   overrides?: ScheduleBuildOverrides;
+  /** Saved sequence to run in place of `mode`. Needs exactly one project. */
+  sequenceId?: string | null;
   createdAt: string;
   updatedAt: string;
   state: ScheduleRuntimeState;
@@ -112,6 +138,8 @@ export interface PipelineStartedEvent {
   mode: PipelineActionMode;
   trigger: BuildTrigger;
   configuration?: BuildConfiguration;
+  platform?: string;
+  batch?: BuildBatchInfo | null;
 }
 
 export interface QueueDispatchFailedEvent {

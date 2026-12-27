@@ -1,4 +1,6 @@
-use crate::cloud_storage::{CloudAccountProbe, CloudStorageProvider};
+use crate::cloud_storage::catalog::RemoteCatalog;
+use crate::cloud_storage::google_drive_catalog::GoogleDriveCatalog;
+use crate::cloud_storage::{CloudAccountProbe, CloudStorageProvider, UploadFile};
 use crate::http_client::build_http_client;
 use crate::models::{
     CloudAccount, CloudAccountSecret, CloudAuthKind, CloudDriveRoot, CloudFolderBreadcrumb,
@@ -20,10 +22,12 @@ use url::Url;
 
 const GOOGLE_AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
-const GOOGLE_DRIVE_API: &str = "https://www.googleapis.com/drive/v3";
+pub(super) const GOOGLE_DRIVE_API: &str = "https://www.googleapis.com/drive/v3";
 const GOOGLE_DRIVE_UPLOAD_API: &str = "https://www.googleapis.com/upload/drive/v3/files";
 const GOOGLE_DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive";
 const CHUNK_SIZE_BYTES: usize = 8 * 1024 * 1024; // 8 MiB (multiple of 256 KiB required by Google resumable upload)
+const DOWNLOAD_RANGE_BYTES: u64 = 64 * 1024 * 1024;
+const DOWNLOAD_ATTEMPTS: u32 = 5;
 
 pub struct GoogleDriveStorageProvider;
 
@@ -221,7 +225,7 @@ pub(crate) fn parse_oauth_callback_request(
         .ok_or_else(|| "Código de autorização não recebido do Google.".to_string())
 }
 
-fn escape_drive_query_literal(value: &str) -> String {
+pub(super) fn escape_drive_query_literal(value: &str) -> String {
     value.replace('\\', "\\\\").replace('\'', "\\'")
 }
 
@@ -246,7 +250,7 @@ fn fetch_access_token_blocking(
     rt.block_on(fetch_access_token_async(auth_kind, secret))
 }
 
-async fn fetch_access_token_async(
+pub(super) async fn fetch_access_token_async(
     auth_kind: CloudAuthKind,
     secret: &CloudAccountSecret,
 ) -> Result<String, String> {
@@ -256,7 +260,7 @@ async fn fetch_access_token_async(
         CloudAuthKind::GoogleOAuth => {
             if secret.client_id.trim().is_empty() || secret.refresh_token.trim().is_empty() {
                 return Err(
-                    "Credenciais OAuth da conta Google estão incompletas. Reconecte na aba Nuvem."
+                    "Credenciais OAuth da conta Google estão incompletas. Reconecte em Ajustes > Google Drive e GitHub."
                         .to_string(),
                 );
             }
@@ -558,6 +562,15 @@ impl CloudStorageProvider for GoogleDriveStorageProvider {
         secret: &CloudAccountSecret,
     ) -> Result<CloudAccountProbe, String> {
         self.probe_with_kind(account.auth_kind, secret)
+    }
+
+    fn open_catalog(
+        &self,
+        account: &CloudAccount,
+        secret: &CloudAccountSecret,
+        target: &CloudUploadTarget,
+    ) -> Result<Box<dyn RemoteCatalog>, String> {
+        Ok(Box::new(GoogleDriveCatalog::open(account, secret, target)?))
     }
 
     fn list_drives(
@@ -995,10 +1008,10 @@ impl CloudStorageProvider for GoogleDriveStorageProvider {
         account: &CloudAccount,
         secret: &CloudAccountSecret,
         target: &CloudUploadTarget,
-        local_path: &Path,
-        remote_name: &str,
+        file: &UploadFile,
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<CloudUploadRecord, String> {
+        let UploadFile { local_path, remote_name, replaced_id } = *file;
         let meta = std::fs::metadata(local_path)
             .map_err(|e| format!("Arquivo local não encontrado para upload: {e}"))?;
         let total_bytes = meta.len();
@@ -1024,29 +1037,40 @@ impl CloudStorageProvider for GoogleDriveStorageProvider {
             let client = build_http_client(Duration::from_secs(600))?;
 
             // 1. Initiate Resumable Upload Session
-            let init_body = serde_json::json!({
-                "name": remote_name,
-                "parents": [parent_id],
-            });
-            let init_resp = client
-                .post(GOOGLE_DRIVE_UPLOAD_API)
-                .query(&[
-                    ("uploadType", "resumable"),
-                    ("supportsAllDrives", "true"),
-                    ("fields", "id,name,webViewLink,size"),
-                ])
-                .bearer_auth(&token)
-                .header("X-Upload-Content-Type", "application/octet-stream")
-                .header("X-Upload-Content-Length", total_bytes.to_string())
-                .json(&init_body)
-                .send()
-                .await
-                .map_err(|e| {
-                    format!(
-                        "Erro iniciando sessão de upload no Google Drive: {}",
-                        e.without_url()
-                    )
-                })?;
+            let new_file = || {
+                client.post(GOOGLE_DRIVE_UPLOAD_API).json(&serde_json::json!({
+                    "name": remote_name,
+                    "parents": [parent_id],
+                }))
+            };
+            let start_session = |request: reqwest::RequestBuilder| {
+                request
+                    .query(&[
+                        ("uploadType", "resumable"),
+                        ("supportsAllDrives", "true"),
+                        ("fields", "id,name,webViewLink,size"),
+                    ])
+                    .bearer_auth(&token)
+                    .header("X-Upload-Content-Type", "application/octet-stream")
+                    .header("X-Upload-Content-Length", total_bytes.to_string())
+                    .send()
+            };
+            let describe_error = |e: reqwest::Error| {
+                format!("Erro iniciando sessão de upload no Google Drive: {}", e.without_url())
+            };
+            let mut init_resp = match replaced_id {
+                Some(id) => {
+                    let request = client
+                        .patch(format!("{GOOGLE_DRIVE_UPLOAD_API}/{id}"))
+                        .json(&serde_json::json!({}));
+                    start_session(request).await.map_err(describe_error)?
+                }
+                None => start_session(new_file()).await.map_err(describe_error)?,
+            };
+            // Someone else's file may be read-only for this account, or gone since it was found.
+            if replaced_id.is_some() && matches!(init_resp.status().as_u16(), 403 | 404) {
+                init_resp = start_session(new_file()).await.map_err(describe_error)?;
+            }
 
             if !init_resp.status().is_success() {
                 let st = init_resp.status();
@@ -1171,6 +1195,145 @@ impl CloudStorageProvider for GoogleDriveStorageProvider {
             })
         })
     }
+
+    fn download_file(
+        &self,
+        account: &CloudAccount,
+        secret: &CloudAccountSecret,
+        file_id: &str,
+        local_path: &Path,
+        on_progress: &mut dyn FnMut(u64, u64),
+        is_cancelled: &dyn Fn() -> bool,
+    ) -> Result<(), String> {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| format!("Erro iniciando runtime HTTP: {e}"))?;
+
+        rt.block_on(async {
+            let client = build_http_client(Duration::from_secs(600))?;
+            let url = format!("{GOOGLE_DRIVE_API}/files/{file_id}");
+            let mut token = fetch_access_token_async(account.auth_kind, secret).await?;
+
+            let meta = client
+                .get(&url)
+                .query(&[("supportsAllDrives", "true"), ("fields", "id,name,size")])
+                .bearer_auth(&token)
+                .send()
+                .await
+                .map_err(|e| format!("Erro consultando a build no Google Drive: {}", e.without_url()))?;
+            if !meta.status().is_success() {
+                return Err(format!(
+                    "Build não encontrada no Google Drive (HTTP {}). Ela pode ter sido apagada ou a conta não tem acesso.",
+                    meta.status()
+                ));
+            }
+            let item: GoogleFileItem = meta
+                .json()
+                .await
+                .map_err(|e| format!("Erro lendo os dados da build no Google Drive: {}", e.without_url()))?;
+            let total_bytes = item
+                .size
+                .as_deref()
+                .and_then(|size| size.parse::<u64>().ok())
+                .filter(|size| *size > 0)
+                .ok_or_else(|| format!("{} está vazio no Google Drive.", item.name))?;
+
+            let mut file = File::create(local_path)
+                .map_err(|e| format!("Erro criando {}: {e}", local_path.display()))?;
+            let mut offset = 0u64;
+            let mut failures = 0u32;
+            while offset < total_bytes {
+                let end = (offset + DOWNLOAD_RANGE_BYTES).min(total_bytes) - 1;
+                let started_at = offset;
+                let result = download_range(
+                    &client,
+                    &url,
+                    &token,
+                    (offset, end),
+                    &mut |bytes| {
+                        file.write_all(bytes)
+                            .map_err(|e| DownloadError::Fatal(format!("Erro gravando {}: {e}", local_path.display())))?;
+                        offset += bytes.len() as u64;
+                        on_progress(offset, total_bytes);
+                        if is_cancelled() {
+                            return Err(DownloadError::Fatal("Execução cancelada pelo usuário.".to_string()));
+                        }
+                        Ok(())
+                    },
+                )
+                .await;
+                if offset > started_at {
+                    failures = 0;
+                }
+                match result {
+                    Ok(()) => continue,
+                    Err(DownloadError::Fatal(message)) => return Err(message),
+                    Err(DownloadError::ExpiredToken) if failures < DOWNLOAD_ATTEMPTS => {
+                        token = fetch_access_token_async(account.auth_kind, secret).await?;
+                    }
+                    Err(DownloadError::Retry(_)) if failures < DOWNLOAD_ATTEMPTS => {
+                        tokio::time::sleep(Duration::from_secs(1 << failures)).await;
+                    }
+                    Err(DownloadError::ExpiredToken) => {
+                        return Err("O Google Drive recusou a sessão durante o download.".to_string());
+                    }
+                    Err(DownloadError::Retry(message)) => {
+                        return Err(format!("Download do Google Drive interrompido: {message}"));
+                    }
+                }
+                failures += 1;
+            }
+            Ok(())
+        })
+    }
+}
+
+enum DownloadError {
+    Retry(String),
+    ExpiredToken,
+    Fatal(String),
+}
+
+/// Reads one byte range, handing over what arrives so an interrupted range resumes from where it stopped.
+async fn download_range(
+    client: &reqwest::Client,
+    url: &str,
+    token: &str,
+    (start, end): (u64, u64),
+    on_bytes: &mut dyn FnMut(&[u8]) -> Result<(), DownloadError>,
+) -> Result<(), DownloadError> {
+    let mut resp = client
+        .get(url)
+        .query(&[("supportsAllDrives", "true"), ("alt", "media")])
+        .bearer_auth(token)
+        .header("Range", format!("bytes={start}-{end}"))
+        .send()
+        .await
+        .map_err(|e| DownloadError::Retry(e.without_url().to_string()))?;
+
+    match resp.status().as_u16() {
+        206 => {}
+        200 if start == 0 => {}
+        401 => return Err(DownloadError::ExpiredToken),
+        code @ (408 | 429 | 500..=599) => return Err(DownloadError::Retry(format!("HTTP {code}"))),
+        code => {
+            let body = resp.text().await.unwrap_or_default();
+            return Err(DownloadError::Fatal(format!(
+                "Google Drive recusou o download (HTTP {code}): {}",
+                body.chars().take(200).collect::<String>()
+            )));
+        }
+    }
+
+    while let Some(bytes) = resp
+        .chunk()
+        .await
+        .map_err(|e| DownloadError::Retry(e.without_url().to_string()))?
+    {
+        on_bytes(&bytes)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

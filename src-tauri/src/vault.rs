@@ -1,6 +1,6 @@
 use crate::models::{
     CloudAccountSecret, GlobalSecretsStatus, ProfileSecrets, ProfileSecretsInput,
-    ProfileSecretsStatus, WebhookSecretStatus,
+    ProfileSecretsStatus, SteamSessionRecord, WebhookSecretStatus,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -16,9 +16,13 @@ const ENTROPY_BYTES: &[u8] = b"UnrealSteamStudio-DPAPI-Vault-v1";
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct VaultPayload {
     github_pat: String,
+    #[serde(default)]
+    steam_publisher_key: String,
     profiles: HashMap<String, ProfileSecrets>,
     #[serde(default)]
     cloud_accounts: HashMap<String, CloudAccountSecret>,
+    #[serde(default)]
+    steam_sessions: HashMap<String, SteamSessionRecord>,
 }
 
 fn dpapi_encrypt(plaintext: &[u8]) -> Result<Vec<u8>, String> {
@@ -187,6 +191,40 @@ pub fn update_profile_secrets(
     get_profile_secrets_status(data_dir, profile_id)
 }
 
+/// Gives a project the Steam account another project already uses.
+pub fn copy_steam_account(
+    data_dir: &Path,
+    source_profile_id: &str,
+    target_profile_id: &str,
+) -> Result<(), String> {
+    let mut payload = load_vault(data_dir)?;
+    let source = payload
+        .profiles
+        .get(source_profile_id)
+        .filter(|secrets| !secrets.steam_username.trim().is_empty())
+        .cloned()
+        .ok_or_else(|| "O projeto escolhido não tem conta Steam.".to_string())?;
+    let target = payload.profiles.entry(target_profile_id.to_string()).or_default();
+    target.steam_username = source.steam_username;
+    target.steam_password = source.steam_password;
+    save_vault(data_dir, &payload)
+}
+
+pub fn get_steam_session(data_dir: &Path, key: &str) -> Result<SteamSessionRecord, String> {
+    let payload = load_vault(data_dir)?;
+    Ok(payload.steam_sessions.get(key).cloned().unwrap_or_default())
+}
+
+pub fn set_steam_session(
+    data_dir: &Path,
+    key: &str,
+    record: SteamSessionRecord,
+) -> Result<(), String> {
+    let mut payload = load_vault(data_dir)?;
+    payload.steam_sessions.insert(key.to_string(), record);
+    save_vault(data_dir, &payload)
+}
+
 pub fn delete_profile_secrets(data_dir: &Path, profile_id: &str) -> Result<(), String> {
     let mut payload = load_vault(data_dir)?;
     payload.profiles.remove(profile_id);
@@ -277,20 +315,35 @@ pub fn get_github_pat(data_dir: &Path) -> Result<String, String> {
     Ok(payload.github_pat)
 }
 
-pub fn get_global_secrets_status(data_dir: &Path) -> Result<GlobalSecretsStatus, String> {
-    let payload = load_vault(data_dir)?;
-    Ok(GlobalSecretsStatus {
+fn global_secrets_status(payload: &VaultPayload) -> GlobalSecretsStatus {
+    GlobalSecretsStatus {
         has_github_pat: !payload.github_pat.trim().is_empty(),
-    })
+        has_steam_publisher_key: !payload.steam_publisher_key.trim().is_empty(),
+    }
+}
+
+pub fn get_global_secrets_status(data_dir: &Path) -> Result<GlobalSecretsStatus, String> {
+    Ok(global_secrets_status(&load_vault(data_dir)?))
+}
+
+/// Steamworks Web API key of the publisher, used to put builds on the default branch.
+pub fn get_steam_publisher_key(data_dir: &Path) -> Result<Option<String>, String> {
+    let key = load_vault(data_dir)?.steam_publisher_key;
+    Ok(Some(key).filter(|key| !key.trim().is_empty()))
+}
+
+pub fn set_steam_publisher_key(data_dir: &Path, key: &str) -> Result<GlobalSecretsStatus, String> {
+    let mut payload = load_vault(data_dir)?;
+    payload.steam_publisher_key = key.trim().to_string();
+    save_vault(data_dir, &payload)?;
+    Ok(global_secrets_status(&payload))
 }
 
 pub fn set_github_pat(data_dir: &Path, pat: String) -> Result<GlobalSecretsStatus, String> {
     let mut payload = load_vault(data_dir)?;
     payload.github_pat = pat.trim().to_string();
     save_vault(data_dir, &payload)?;
-    Ok(GlobalSecretsStatus {
-        has_github_pat: !payload.github_pat.is_empty(),
-    })
+    Ok(global_secrets_status(&payload))
 }
 
 pub fn get_cloud_account_secret(
@@ -319,4 +372,29 @@ pub fn delete_cloud_account_secret(data_dir: &Path, account_id: &str) -> Result<
         save_vault(data_dir, &payload)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_project_can_use_the_steam_account_of_another() {
+        let dir = std::env::temp_dir().join(format!("ubs_vault_steam_{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let account = ProfileSecretsInput {
+            steam_username: Some("builder".to_string()),
+            steam_password: Some("s3cret".to_string()),
+            pak_sign_password: Some("pak".to_string()),
+        };
+        update_profile_secrets(&dir, "first", account).unwrap();
+
+        copy_steam_account(&dir, "first", "second").unwrap();
+        let copied = get_profile_secrets(&dir, "second").unwrap();
+        assert_eq!(copied.steam_username, "builder");
+        assert_eq!(copied.steam_password, "s3cret");
+        assert!(copied.pak_sign_password.is_empty());
+        assert!(copy_steam_account(&dir, "unknown", "second").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

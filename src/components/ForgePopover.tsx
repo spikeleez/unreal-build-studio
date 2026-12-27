@@ -1,7 +1,9 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
+import { useEscapeLayer } from "../hooks/useEscapeLayer";
 import { useLatestRef } from "../hooks/useLatestRef";
+import { useProjectAccentProps } from "./ProjectAccent";
 import { useMotionTokens } from "./motion/MotionPreference";
 
 export type ForgePopoverAlign = "start" | "end";
@@ -31,7 +33,7 @@ interface PopoverPlacement {
 }
 
 const VIEWPORT_MARGIN = 12;
-const MIN_USABLE_HEIGHT = 160;
+const COMFORTABLE_HEIGHT = 320;
 
 function computePlacement(
   anchor: DOMRect,
@@ -48,12 +50,17 @@ function computePlacement(
 
   const spaceBelow = viewportH - anchor.bottom - offset - VIEWPORT_MARGIN;
   const spaceAbove = anchor.top - offset - VIEWPORT_MARGIN;
-  const placeAbove =
-    contentHeight > spaceBelow && spaceAbove > spaceBelow && spaceBelow < Math.max(contentHeight, MIN_USABLE_HEIGHT);
-  const available = Math.max(MIN_USABLE_HEIGHT, placeAbove ? spaceAbove : spaceBelow);
+  const placeAbove = contentHeight > spaceBelow && spaceAbove > spaceBelow;
+  const besideAnchor = placeAbove ? spaceAbove : spaceBelow;
+  const coversAnchor = besideAnchor < Math.min(contentHeight, COMFORTABLE_HEIGHT);
+  const available = coversAnchor ? viewportH - VIEWPORT_MARGIN * 2 : besideAnchor;
   const renderedHeight = Math.min(contentHeight, available);
 
-  const top = placeAbove ? anchor.top - offset - renderedHeight : anchor.bottom + offset;
+  const preferredTop = placeAbove ? anchor.top - offset - renderedHeight : anchor.bottom + offset;
+  const top = Math.max(
+    VIEWPORT_MARGIN,
+    Math.min(preferredTop, viewportH - VIEWPORT_MARGIN - renderedHeight)
+  );
 
   const effectiveWidth = width ?? anchor.width;
   let left = align === "end" ? anchor.right - effectiveWidth : anchor.left;
@@ -65,7 +72,8 @@ function computePlacement(
 
 /**
  * Anchored floating panel rendered in a portal, so it is never clipped by a scrolling
- * ancestor. Flips above the trigger when there is no room below, clamps to the viewport
+ * ancestor. Flips above the trigger when there is no room below, covers the trigger when
+ * there is no room on either side, clamps to the viewport
  * and closes on outside press or Escape.
  */
 export const ForgePopover: React.FC<ForgePopoverProps> = ({
@@ -83,6 +91,7 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
   ariaMultiselectable,
 }) => {
   const motionTokens = useMotionTokens();
+  const accent = useProjectAccentProps();
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useLatestRef(onClose);
   const [placement, setPlacement] = useState<PopoverPlacement | null>(null);
@@ -93,7 +102,9 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
     if (!anchor || !panel) return;
     const rect = anchor.getBoundingClientRect();
     const requestedWidth = width === "anchor" ? rect.width : width;
-    const next = computePlacement(rect, panel.scrollHeight, requestedWidth, align, offset);
+    const borders = panel.offsetHeight - panel.clientHeight;
+    const contentHeight = panel.scrollHeight + borders;
+    const next = computePlacement(rect, contentHeight, requestedWidth, align, offset);
     setPlacement((prev) =>
       prev &&
       prev.top === next.top &&
@@ -108,6 +119,10 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
   useLayoutEffect(() => {
     if (!open) {
       setPlacement(null);
+      // Before a dialog opened from here looks for the element to give focus back to.
+      if (panelRef.current?.contains(document.activeElement)) {
+        anchorRef.current?.focus({ preventScroll: true });
+      }
       return;
     }
     updatePlacement();
@@ -132,19 +147,14 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
       if (anchorRef.current?.contains(target)) return;
       onCloseRef.current();
     };
-    // Capture phase so Escape closes only the popover and not the dialog hosting it.
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation();
-      onCloseRef.current();
-    };
     document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown, true);
-    };
+    return () => document.removeEventListener("mousedown", onPointerDown);
   }, [anchorRef, onCloseRef, open]);
+
+  useEscapeLayer(open, () => {
+    onClose();
+    anchorRef.current?.focus({ preventScroll: true });
+  });
 
   if (typeof document === "undefined") return null;
 
@@ -157,14 +167,14 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
           role={role}
           aria-multiselectable={ariaMultiselectable}
           {...motionTokens.popover}
-          className={`fixed z-[60] overflow-y-auto overscroll-contain rounded-[13px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] ${className}`}
+          className={`fixed z-[60] overflow-y-auto overscroll-contain rounded-[13px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] ${accent.className} ${className}`}
           style={{
+            ...accent.style,
             top: placement?.top ?? -9999,
             left: placement?.left ?? -9999,
             width: placement?.width,
             minWidth,
             maxHeight: placement?.maxHeight,
-            visibility: placement ? "visible" : "hidden",
             transformOrigin: placement?.placeAbove ? "bottom center" : "top center",
             backdropFilter: "blur(10px)",
           }}

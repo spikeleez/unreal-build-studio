@@ -59,22 +59,14 @@ function stableHash(str: string): number {
   return h >>> 0;
 }
 
-export function getProjectCoverShortName(name: string): string {
-  const clean = name.trim();
-  if (!clean) return "UEPROJ";
-
-  // Match Figma pattern: "Kukoos Overflow" -> "KUKOOS", "Orbit" -> "ORBIT", "Ember Arena" -> "EMBER"
-  const words = clean.split(/[\s_\-]+/).filter(Boolean);
-  if (words.length >= 2) {
-    const first = words[0].replace(/[^A-Za-z0-9]/g, "");
-    if (first.length >= 3) {
-      return first.slice(0, 8).toUpperCase();
-    }
-    const combined = `${first}${words[1].replace(/[^A-Za-z0-9]/g, "")}`;
-    return (combined || clean).slice(0, 8).toUpperCase();
-  }
-  const single = clean.replace(/[^A-Za-z0-9]/g, "");
-  return (single || clean).slice(0, 8).toUpperCase();
+/** `Lost Beacon`, `LostBeacon` and `lost_beacon` are all `LB`; a single word gives its first two letters. */
+export function getProjectInitials(name: string): string {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+  const initials = words.length > 1 ? words[0][0] + words[1][0] : (words[0] ?? "UE").slice(0, 2);
+  return initials.toUpperCase();
 }
 
 function projectCoverStorageKey(profile: Pick<BuildProfile, "id" | "uprojectPath">): string {
