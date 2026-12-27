@@ -1,4 +1,4 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useRef, type Dispatch, type SetStateAction } from "react";
 import { api } from "../../api/tauri";
 import { useTauriEvent } from "../../hooks/useTauriEvent";
 import type {
@@ -10,7 +10,7 @@ import type {
   PipelineStageCompletedEvent,
 } from "../../types/models";
 import { normalizeThemeMode } from "../../utils/format";
-import { getAutoLiveBranch } from "../../utils/steamBranch";
+import { describeSteamResult, getAutoLiveBranch } from "../../utils/steamBranch";
 import {
   describePipelineSuccess,
   notifyPipelineFailed,
@@ -26,6 +26,8 @@ interface PipelineFinishedEvent {
   ok: boolean;
   error?: string;
   historyEntry?: BuildHistoryEntry | null;
+  /** Another build of the same click starts right after this one. */
+  continues?: boolean;
 }
 
 export interface RunOutcomeDeps {
@@ -70,6 +72,7 @@ export function useRunOutcome({
   t,
 }: RunOutcomeDeps): void {
   const { activeProfileId, profilesRef, setProfiles } = profilesState;
+  const earlierFailureRef = useRef<string | null>(null);
 
   const handlePipelineFinished = async (payload: PipelineFinishedEvent) => {
     const entry = payload.historyEntry ?? null;
@@ -77,8 +80,24 @@ export function useRunOutcome({
     const stageAtEnd = pipeline.progress?.stage || "build";
     const finishedProfileId = entry?.profileId ?? runningProfileId ?? activeProfileId;
 
-    pipeline.markStopped();
-    onFinished();
+    const error = payload.ok
+      ? null
+      : payload.error || t("Execução encerrada.", "Execution ended.");
+    const cancelled = error !== null && isCancellation(error, entry);
+
+    // Settled before any await: the next run of the queue can start while the history is read.
+    if (payload.continues) {
+      if (error && !cancelled) earlierFailureRef.current = error;
+    } else {
+      const failure = cancelled ? null : error ?? earlierFailureRef.current;
+      earlierFailureRef.current = null;
+      pipeline.markStopped();
+      setRunningProfileId(null);
+      if (failure) pipeline.markFailed(failure, stageAtEnd);
+      else if (cancelled) pipeline.markCancelled();
+      else pipeline.markSucceeded(mode);
+      onFinished();
+    }
 
     const [nextProfiles, nextHistory] = await Promise.all([
       api.listProfiles().catch(() => null),
@@ -86,7 +105,6 @@ export function useRunOutcome({
     ]);
     if (nextProfiles) setProfiles(nextProfiles);
     if (nextHistory) setHistory(nextHistory);
-    setRunningProfileId(null);
 
     const profile =
       (nextProfiles ?? profilesRef.current).find((p) => p.id === finishedProfileId) ?? null;
@@ -101,28 +119,34 @@ export function useRunOutcome({
       language,
     };
 
-    if (payload.ok) {
-      pipeline.markSucceeded(mode);
-      const steamBranch = entry?.steamBranch || getAutoLiveBranch(profile?.steamConfig);
+    if (cancelled) return;
+    if (error === null) {
+      const steamBranch = entry
+        ? entry.steamBranch ?? ""
+        : getAutoLiveBranch(profile?.steamConfig);
       const { title, body } = describePipelineSuccess(mode, steamBranch, t);
+      const isWaitingToGoLive = Boolean(entry?.steamLive && entry.steamLive !== "live");
       if (MODES_WITHOUT_CARD_RESULT.has(mode)) showToast(title);
       await notifyPipelineSucceeded(settings, {
         ...bannerBase,
         kind: "success",
         title,
-        body,
+        body: entry && isWaitingToGoLive ? describeSteamResult(entry, t) : body,
         screenTarget: "history",
       });
       return;
     }
 
-    const error = payload.error || t("Execução encerrada.", "Execution ended.");
-    if (isCancellation(error, entry)) {
-      pipeline.markCancelled();
-      return;
+    if (payload.continues) {
+      showToast(
+        t(
+          `Uma build falhou, a próxima segue: ${error}`,
+          `One build failed, the next one goes on: ${error}`
+        )
+      );
+    } else if (MODES_WITHOUT_CARD_RESULT.has(mode)) {
+      showToast(error);
     }
-    pipeline.markFailed(error, stageAtEnd);
-    if (MODES_WITHOUT_CARD_RESULT.has(mode) || !entry) showToast(error);
     await notifyPipelineFailed(settings, {
       ...bannerBase,
       kind: "failed",

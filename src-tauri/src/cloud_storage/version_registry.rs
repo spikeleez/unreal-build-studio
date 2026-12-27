@@ -11,7 +11,7 @@ const MAX_PROPERTY_BYTES: usize = 124;
 /// A build that never reported back stops holding its version after this long.
 const CLAIM_LIFETIME_HOURS: i64 = 12;
 /// Gives a claim made at the same moment on another machine time to show up in the listing.
-const SETTLE_DELAY: Duration = Duration::from_millis(1200);
+const SETTLE_DELAY: Duration = if cfg!(test) { Duration::ZERO } else { Duration::from_millis(1200) };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecordStatus {
@@ -166,7 +166,6 @@ pub struct VersionRegistry<'a> {
     upload_root: String,
     folder_id: Option<String>,
     project: String,
-    settle_delay: Duration,
 }
 
 impl<'a> VersionRegistry<'a> {
@@ -182,7 +181,6 @@ impl<'a> VersionRegistry<'a> {
             upload_root: upload_root.to_string(),
             folder_id: registry_folder_in(top_entries),
             project: project.to_string(),
-            settle_delay: SETTLE_DELAY,
         }
     }
 
@@ -220,7 +218,7 @@ impl<'a> VersionRegistry<'a> {
     /// Writes the claim down and tells whether it holds: whoever claimed a version first keeps it.
     pub fn claim(&mut self, draft: &VersionRecord) -> Result<Option<VersionRecord>, String> {
         let mine = self.create(draft)?;
-        std::thread::sleep(self.settle_delay);
+        std::thread::sleep(SETTLE_DELAY);
         let taken = self.records()?.iter().any(|other| {
             other.id != mine.id
                 && (other.number == mine.number || other.label == mine.label)
@@ -333,10 +331,7 @@ pub(crate) mod tests {
 
     pub(crate) fn registry<'a>(catalog: &'a FakeCatalog, project: &str) -> VersionRegistry<'a> {
         let top_entries = catalog.children(&["root".to_string()]).unwrap();
-        VersionRegistry {
-            settle_delay: Duration::ZERO,
-            ..VersionRegistry::new(catalog, "root", &top_entries, project)
-        }
+        VersionRegistry::new(catalog, "root", &top_entries, project)
     }
 
     pub(crate) fn draft(build: u32, machine: &str) -> VersionRecord {

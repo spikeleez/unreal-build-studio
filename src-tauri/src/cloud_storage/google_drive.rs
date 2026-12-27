@@ -1,6 +1,6 @@
 use crate::cloud_storage::catalog::RemoteCatalog;
 use crate::cloud_storage::google_drive_catalog::GoogleDriveCatalog;
-use crate::cloud_storage::{CloudAccountProbe, CloudStorageProvider};
+use crate::cloud_storage::{CloudAccountProbe, CloudStorageProvider, UploadFile};
 use crate::http_client::build_http_client;
 use crate::models::{
     CloudAccount, CloudAccountSecret, CloudAuthKind, CloudDriveRoot, CloudFolderBreadcrumb,
@@ -1008,10 +1008,10 @@ impl CloudStorageProvider for GoogleDriveStorageProvider {
         account: &CloudAccount,
         secret: &CloudAccountSecret,
         target: &CloudUploadTarget,
-        local_path: &Path,
-        remote_name: &str,
+        file: &UploadFile,
         on_progress: &mut dyn FnMut(u64, u64),
     ) -> Result<CloudUploadRecord, String> {
+        let UploadFile { local_path, remote_name, replaced_id } = *file;
         let meta = std::fs::metadata(local_path)
             .map_err(|e| format!("Arquivo local não encontrado para upload: {e}"))?;
         let total_bytes = meta.len();
@@ -1037,29 +1037,40 @@ impl CloudStorageProvider for GoogleDriveStorageProvider {
             let client = build_http_client(Duration::from_secs(600))?;
 
             // 1. Initiate Resumable Upload Session
-            let init_body = serde_json::json!({
-                "name": remote_name,
-                "parents": [parent_id],
-            });
-            let init_resp = client
-                .post(GOOGLE_DRIVE_UPLOAD_API)
-                .query(&[
-                    ("uploadType", "resumable"),
-                    ("supportsAllDrives", "true"),
-                    ("fields", "id,name,webViewLink,size"),
-                ])
-                .bearer_auth(&token)
-                .header("X-Upload-Content-Type", "application/octet-stream")
-                .header("X-Upload-Content-Length", total_bytes.to_string())
-                .json(&init_body)
-                .send()
-                .await
-                .map_err(|e| {
-                    format!(
-                        "Erro iniciando sessão de upload no Google Drive: {}",
-                        e.without_url()
-                    )
-                })?;
+            let new_file = || {
+                client.post(GOOGLE_DRIVE_UPLOAD_API).json(&serde_json::json!({
+                    "name": remote_name,
+                    "parents": [parent_id],
+                }))
+            };
+            let start_session = |request: reqwest::RequestBuilder| {
+                request
+                    .query(&[
+                        ("uploadType", "resumable"),
+                        ("supportsAllDrives", "true"),
+                        ("fields", "id,name,webViewLink,size"),
+                    ])
+                    .bearer_auth(&token)
+                    .header("X-Upload-Content-Type", "application/octet-stream")
+                    .header("X-Upload-Content-Length", total_bytes.to_string())
+                    .send()
+            };
+            let describe_error = |e: reqwest::Error| {
+                format!("Erro iniciando sessão de upload no Google Drive: {}", e.without_url())
+            };
+            let mut init_resp = match replaced_id {
+                Some(id) => {
+                    let request = client
+                        .patch(format!("{GOOGLE_DRIVE_UPLOAD_API}/{id}"))
+                        .json(&serde_json::json!({}));
+                    start_session(request).await.map_err(describe_error)?
+                }
+                None => start_session(new_file()).await.map_err(describe_error)?,
+            };
+            // Someone else's file may be read-only for this account, or gone since it was found.
+            if replaced_id.is_some() && matches!(init_resp.status().as_u16(), 403 | 404) {
+                init_resp = start_session(new_file()).await.map_err(describe_error)?;
+            }
 
             if !init_resp.status().is_success() {
                 let st = init_resp.status();

@@ -27,6 +27,7 @@ mod profile_import;
 mod queue_dispatcher;
 mod repo_config;
 mod run_launcher;
+mod run_version;
 mod schedule_triggers;
 mod services;
 mod runner;
@@ -41,6 +42,7 @@ mod test_repos;
 mod tray_manager;
 mod unreal;
 mod vault;
+mod version_history;
 mod versioning;
 mod window_state;
 
@@ -53,7 +55,7 @@ use models::{
     HubProjectQuickInfo, IdeInstallation,
     OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileImportPreview,
     ProfileSecretsInput, ProfileSecretsStatus, ProjectInspection, ProjectRepoConfigStatus,
-    SteamSdkInfo, SteamSessionStatus, VdfPreview,
+    SteamSdkInfo, SteamSessionStatus, VdfPreview, VersionChoice, VersionOutlook, VersionPreview,
     WebhookMessagePreview, WebhookSecretStatus, WebhookTarget, WebhookTestResult,
 };
 use runner::ActiveRunControl;
@@ -61,7 +63,7 @@ use build_source::BuildCopyStatus;
 use services::{
     run_blocking, BuildCopyService, EnvironmentCatalog, EnvironmentSnapshot, HistoryService,
     ProfileService, SettingsService, SourceContext, SteamReleaseService,
-    SteamSessionService,
+    SteamSessionService, VersionService,
 };
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -105,6 +107,10 @@ impl AppState {
 
     pub(crate) fn build_copies(&self) -> BuildCopyService {
         BuildCopyService::new(self.data_dir.clone())
+    }
+
+    pub(crate) fn versions(&self) -> VersionService {
+        VersionService::new(self.data_dir.clone())
     }
 
     pub(crate) fn has_active_run(&self) -> bool {
@@ -589,6 +595,26 @@ async fn git_remove_build_copy(
     }
     let build_copies = state.build_copies();
     run_blocking(move || build_copies.remove(&profile_id)).await
+}
+
+#[tauri::command]
+async fn get_version_outlook(
+    state: State<'_, AppState>,
+    profile_id: String,
+    refresh: bool,
+) -> Result<VersionOutlook, String> {
+    let versions = state.versions();
+    run_blocking(move || versions.outlook(&profile_id, refresh)).await
+}
+
+#[tauri::command]
+async fn preview_version_choice(
+    state: State<'_, AppState>,
+    profile_id: String,
+    choice: VersionChoice,
+) -> Result<VersionPreview, String> {
+    let versions = state.versions();
+    run_blocking(move || versions.preview(&profile_id, &choice)).await
 }
 
 #[tauri::command]
@@ -1243,6 +1269,15 @@ async fn release_build_to_default(
 }
 
 #[tauri::command]
+async fn confirm_build_on_default(
+    state: State<'_, AppState>,
+    entry_id: String,
+) -> Result<Vec<BuildHistoryEntry>, String> {
+    let releases = state.steam_releases();
+    run_blocking(move || releases.confirm(&entry_id)).await
+}
+
+#[tauri::command]
 async fn list_build_history(state: State<'_, AppState>) -> Result<Vec<BuildHistoryEntry>, String> {
     let history = state.history();
     run_blocking(move || history.list()).await
@@ -1422,6 +1457,8 @@ pub fn run() {
             git_sync_submodules,
             git_build_copy_status,
             git_remove_build_copy,
+            get_version_outlook,
+            preview_version_choice,
             git_list_commits,
             github_fetch_summary,
             preview_output_paths,
@@ -1442,6 +1479,7 @@ pub fn run() {
             list_cloud_packages,
             set_steam_publisher_key,
             release_build_to_default,
+            confirm_build_on_default,
             cancel_pipeline,
             send_steam_guard_input,
             is_pipeline_running,

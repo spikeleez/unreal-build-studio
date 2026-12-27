@@ -245,6 +245,13 @@ pub fn pin_batch_commit(app: &AppHandle, batch: &BuildBatch, commit: &str) {
     }
 }
 
+/// Makes the builds left in a click use the version one of them already has.
+pub fn pin_batch_version(app: &AppHandle, batch: &BuildBatch, version: &BuildVersionPin) {
+    if batch.version.is_none() {
+        let _ = with_queue(app, |queue| queue.pin_batch_version(&batch.id, version));
+    }
+}
+
 pub fn apply_schedule_overrides(profile: &mut BuildProfile, overrides: &ScheduleBuildOverrides) {
     if let Some(branch) = overrides
         .branch
@@ -300,12 +307,6 @@ pub fn apply_schedule_overrides(profile: &mut BuildProfile, overrides: &Schedule
 fn launch_item(app: &AppHandle, item: &QueuedBuild, run_id: &str) -> Result<(), LaunchError> {
     let data_dir = app.state::<BuildQueueState>().data_dir.clone();
     let profile = storage::get_profile(&data_dir, &item.profile_id).map_err(LaunchError::Failed)?;
-    let version = item.batch.as_ref().map(|batch| {
-        batch
-            .version
-            .clone()
-            .unwrap_or_else(|| BuildVersionPin::from_config(&profile.version_config))
-    });
     let keep_local_files =
         with_queue(app, |queue| queue.is_package_needed_later(item)).map_err(LaunchError::Failed)?;
     launch_pipeline(
@@ -319,14 +320,10 @@ fn launch_item(app: &AppHandle, item: &QueuedBuild, run_id: &str) -> Result<(), 
             trigger: item.trigger.clone(),
             persist_profile: false,
             overrides: item.overrides.clone(),
-            version: version.clone(),
             run_id: Some(run_id.to_string()),
         },
-    )?;
-    if let (Some(batch), Some(version)) = (&item.batch, version) {
-        let _ = with_queue(app, |queue| queue.pin_batch_version(&batch.id, &version));
-    }
-    Ok(())
+    )
+    .map(|_| ())
 }
 
 /// Starts the next queued build when no pipeline is running. Blocking: call from a worker thread.

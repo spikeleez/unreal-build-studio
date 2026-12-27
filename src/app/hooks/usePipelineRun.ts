@@ -38,7 +38,6 @@ export interface PipelineRunState {
   lastRunActionMode: PipelineActionMode;
   stageTrack: PipelineStageTrack;
   beginRun: (mode: PipelineActionMode, t: Translate) => void;
-  beginAutomatedRun: (mode: PipelineActionMode) => void;
   markStopped: () => void;
   markSucceeded: (mode: PipelineActionMode) => void;
   markCancelled: () => void;
@@ -86,7 +85,8 @@ export function usePipelineRun(): PipelineRunState {
 
   useTauriEvent<PipelineProgressEvent>("pipeline-progress", (payload) => {
     setProgress(payload);
-    setIsRunning(payload.running);
+    // Only the end of the run stops it: between two builds of a click the card stays live.
+    if (payload.running) setIsRunning(true);
     setStageTrack((prev) => advanceStageTrack(prev, payload.stage));
   });
 
@@ -123,14 +123,6 @@ export function usePipelineRun(): PipelineRunState {
     setLastRunActionMode(mode);
     setStageTrack(EMPTY_STAGE_TRACK);
   }, []);
-
-  const beginAutomatedRun = useCallback(
-    (mode: PipelineActionMode) => {
-      resetForRun(mode);
-      setIsRunning(true);
-    },
-    [resetForRun]
-  );
 
   const beginRun = useCallback((mode: PipelineActionMode, t: Translate) => {
     resetForRun(mode);
@@ -193,7 +185,6 @@ export function usePipelineRun(): PipelineRunState {
     lastRunActionMode,
     stageTrack,
     beginRun,
-    beginAutomatedRun,
     markStopped,
     markSucceeded,
     markCancelled,

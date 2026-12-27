@@ -756,6 +756,48 @@ pub struct KnownBuild {
     pub run_id: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SharedVersionsState {
+    /// The project does not send its builds to a cloud folder.
+    #[default]
+    Unlinked,
+    Synced,
+    /// Read from the last visit to the cloud, without going there now.
+    Cached,
+    /// The cloud did not answer; the last visit is used in its place.
+    Offline,
+}
+
+/// How much of the team's builds a version was decided with.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedVersionsStatus {
+    pub state: SharedVersionsState,
+    pub checked_at: Option<String>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionOutlook {
+    pub next: String,
+    pub next_build_number: u32,
+    pub last: Option<KnownBuild>,
+    /// The newest known builds, highest version first.
+    pub builds: Vec<KnownBuild>,
+    pub shared: SharedVersionsStatus,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionPreview {
+    pub version: String,
+    pub build_number: u32,
+    /// Builds that already have this version.
+    pub existing: Vec<KnownBuild>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct VersionConfig {
@@ -2044,7 +2086,7 @@ pub struct BuildVersionPin {
 #[serde(rename_all = "camelCase")]
 pub struct BuildBatch {
     pub id: String,
-    /// Set when the first build starts, not when queued: builds ahead of it may still advance the version.
+    /// Set when the first build of the click is ready. Until then its version may still go to someone else.
     #[serde(default)]
     pub version: Option<BuildVersionPin>,
     #[serde(default)]

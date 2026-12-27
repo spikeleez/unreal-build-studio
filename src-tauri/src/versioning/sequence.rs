@@ -106,7 +106,8 @@ pub struct VersionSequence<'a> {
 
 impl<'a> VersionSequence<'a> {
     pub fn new(cfg: &'a VersionConfig, mut builds: Vec<KnownBuild>) -> Self {
-        builds.extend(cfg.version_ledger.as_ref().and_then(|ledger| known_from_ledger(cfg, ledger)));
+        let recorded = cfg.version_ledger.as_ref().and_then(|ledger| known_from_ledger(cfg, ledger));
+        builds.extend(recorded.filter(|ledger| !builds.iter().any(|build| build.number == ledger.number)));
         Self { cfg, format: VersionFormat::from_template(&cfg.version_template), builds }
     }
 
@@ -115,15 +116,18 @@ impl<'a> VersionSequence<'a> {
         self.highest(|build| !build.in_progress)
     }
 
-    pub fn builds(&self) -> &[KnownBuild] {
-        &self.builds
+    /// The highest versions, and the latest builds of each first.
+    pub fn newest(&self, limit: usize) -> Vec<KnownBuild> {
+        let mut builds = self.builds.clone();
+        builds.sort_by(|a, b| self.by_version_then_date(b, a));
+        builds.truncate(limit);
+        builds
     }
 
-    pub fn builds_of(&self, version: &BuildVersionPin) -> Vec<&KnownBuild> {
-        let number = version.number();
+    pub fn builds_with(&self, number: &VersionNumber) -> Vec<&KnownBuild> {
         self.builds
             .iter()
-            .filter(|build| self.format.compare(&build.number, &number) == Ordering::Equal)
+            .filter(|build| self.format.compare(&build.number, number) == Ordering::Equal)
             .collect()
     }
 
@@ -191,7 +195,11 @@ impl<'a> VersionSequence<'a> {
         self.builds
             .iter()
             .filter(|build| accepts(build))
-            .max_by(|a, b| self.format.compare(&a.number, &b.number).then_with(|| a.built_at.cmp(&b.built_at)))
+            .max_by(|a, b| self.by_version_then_date(a, b))
+    }
+
+    fn by_version_then_date(&self, a: &KnownBuild, b: &KnownBuild) -> Ordering {
+        self.format.compare(&a.number, &b.number).then_with(|| a.built_at.cmp(&b.built_at))
     }
 }
 
@@ -273,8 +281,8 @@ mod tests {
             assert!(err.contains("0.1.0.22-dev"), "{invalid}: {err}");
         }
         let repeated = sequence.resolve(&exact("0.1.0.21")).unwrap();
-        assert_eq!(sequence.builds_of(&repeated).len(), 1);
-        assert!(sequence.builds_of(&sequence.next()).is_empty());
+        assert_eq!(sequence.builds_with(&repeated.number()).len(), 1);
+        assert!(sequence.builds_with(&sequence.next().number()).is_empty());
     }
 
     #[test]

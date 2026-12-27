@@ -187,7 +187,7 @@ pub fn short_sha(commit: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::models::{BuildHistoryEntry, BuildStatus, VersionLedger};
     use crate::storage;
@@ -210,7 +210,7 @@ mod tests {
         }
     }
 
-    pub(super) fn history_entry(profile_id: &str, build_number: u32, version: &str, status: BuildStatus) -> BuildHistoryEntry {
+    pub(crate) fn history_entry(profile_id: &str, build_number: u32, version: &str, status: BuildStatus) -> BuildHistoryEntry {
         BuildHistoryEntry {
             id: format!("h-{build_number}"),
             profile_id: profile_id.to_string(),

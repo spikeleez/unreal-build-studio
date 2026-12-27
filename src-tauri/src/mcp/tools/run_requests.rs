@@ -42,6 +42,15 @@ pub(super) fn overrides_schema() -> Value {
             "steamPreviewOnly": { "type": "boolean" },
             "steamUpload": { "type": "boolean", "description": "Turns the Steam stage of full_pipeline on or off." },
             "steamDepotIds": { "type": "array", "items": { "type": "string" }, "description": "Depots to upload, by their `id` in the profile (not the Steam depotId)." },
+            "version": {
+                "type": "object",
+                "description": "Which version the build gets. Default: next. repeat builds the last version again (another configuration, or replacing it); exact takes the version as written by versions_get, e.g. {\"kind\":\"exact\",\"version\":\"0.1.0.22-dev\"}.",
+                "properties": {
+                    "kind": { "type": "string", "enum": ["next", "repeat", "exact"] },
+                    "version": { "type": "string" }
+                },
+                "required": ["kind"]
+            },
             "gitPull": { "type": "boolean", "description": "false builds the branch as it is locally, without pulling from the remote." }
         },
         "additionalProperties": false
