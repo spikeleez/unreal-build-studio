@@ -1243,6 +1243,15 @@ async fn release_build_to_default(
 }
 
 #[tauri::command]
+async fn confirm_build_on_default(
+    state: State<'_, AppState>,
+    entry_id: String,
+) -> Result<Vec<BuildHistoryEntry>, String> {
+    let releases = state.steam_releases();
+    run_blocking(move || releases.confirm(&entry_id)).await
+}
+
+#[tauri::command]
 async fn list_build_history(state: State<'_, AppState>) -> Result<Vec<BuildHistoryEntry>, String> {
     let history = state.history();
     run_blocking(move || history.list()).await
@@ -1442,6 +1451,7 @@ pub fn run() {
             list_cloud_packages,
             set_steam_publisher_key,
             release_build_to_default,
+            confirm_build_on_default,
             cancel_pipeline,
             send_steam_guard_input,
             is_pipeline_running,
