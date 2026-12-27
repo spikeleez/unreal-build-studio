@@ -7,6 +7,7 @@ import type { SurfaceProps } from "../../app/surfaces/surfaceTypes";
 import { useI18n } from "../../i18n";
 import type { ReleasePatchNotes } from "../../types/models";
 import { formatDateShortDay } from "../../utils/format";
+import { splitReleaseNotes } from "../../utils/releaseNotes";
 import { ForgeMarkdown } from "../ForgeMarkdown";
 import { ForgeButton } from "../ForgeUI";
 import { SurfaceBody, SurfaceSection } from "../surface/ForgeSurface";
@@ -45,6 +46,7 @@ export const ReleaseNotesSurface: React.FC<SurfaceProps<"release_notes">> = () =
   const releasesUrl = useReleasesUrl();
   const notes = useReleaseNotes(currentAppVersion);
   const release = notes?.release ?? null;
+  const content = release ? splitReleaseNotes(release) : null;
   const shownTag = release ? versionTag(release.version) : "";
   const hotfixes = (notes?.hotfixes ?? []).filter((fix) => versionTag(fix.version) !== shownTag);
 
@@ -62,8 +64,13 @@ export const ReleaseNotesSurface: React.FC<SurfaceProps<"release_notes">> = () =
         </div>
       ) : (
         <SurfaceSection
-          title={release?.title || t(`Versão ${currentAppVersion}`, `Version ${currentAppVersion}`)}
-          hint={release?.publishedAt ? formatDateShortDay(release.publishedAt, lang) : undefined}
+          title={content?.title || t(`Versão ${currentAppVersion}`, `Version ${currentAppVersion}`)}
+          hint={[
+            currentAppVersion,
+            release?.publishedAt && formatDateShortDay(release.publishedAt, lang),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
           action={
             <ForgeButton
               size="sm"
@@ -75,8 +82,8 @@ export const ReleaseNotesSurface: React.FC<SurfaceProps<"release_notes">> = () =
             </ForgeButton>
           }
         >
-          {release ? (
-            <ForgeMarkdown markdown={release.markdown} />
+          {content ? (
+            <ForgeMarkdown markdown={content.body} />
           ) : (
             <p className="m-0 text-[13px] leading-[19px] text-[var(--label-secondary)]">
               {t(
