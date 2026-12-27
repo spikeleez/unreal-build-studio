@@ -154,7 +154,7 @@ export const WebhookTargetSection: React.FC<WebhookTargetSectionProps> = ({
       {feedback && <ForgeCallout tone={feedback.tone}>{feedback.text}</ForgeCallout>}
       <div className="flex items-center justify-between gap-[12px]">
         <ForgeSwitch
-          label={t("Ligado", "On")}
+          ariaLabel={t("Ligado", "On")}
           checked={target.enabled}
           onChange={(v) => patch({ enabled: v })}
         />

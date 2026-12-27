@@ -62,7 +62,7 @@ const CopyTargetRow: React.FC<{
           <Settings2 className="w-[14px] h-[14px]" />
         </ForgeIconButton>
         <ForgeSwitch
-          label={t(`Copiar para ${target.label}`, `Copy to ${target.label}`)}
+          ariaLabel={t(`Copiar para ${target.label}`, `Copy to ${target.label}`)}
           checked={selected}
           onChange={onSelect}
           showStateText={false}

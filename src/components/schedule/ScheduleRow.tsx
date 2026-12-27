@@ -80,7 +80,7 @@ export const ScheduleRow: React.FC<{
       </ForgeIconButton>
       <ForgeSwitch
         showStateText={false}
-        label={t(`Ligar ${schedule.name}`, `Turn on ${schedule.name}`)}
+        ariaLabel={t(`Ligar ${schedule.name}`, `Turn on ${schedule.name}`)}
         checked={schedule.enabled}
         onChange={(enabled) =>
           void attempt(() => buildSchedules.setEnabled(schedule.id, enabled))

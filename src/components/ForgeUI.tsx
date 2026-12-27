@@ -287,8 +287,8 @@ export const ForgeSwitchTrack: React.FC<{ checked: boolean }> = ({ checked }) =>
 export const ForgeSwitch: React.FC<{
   checked: boolean;
   onChange: (checked: boolean) => void;
-  /** Accessible name. */
-  label?: string;
+  /** Accessible name, for switches whose visible label is somewhere else. */
+  ariaLabel?: string;
   showStateText?: boolean;
   onText?: string;
   offText?: string;
@@ -296,7 +296,7 @@ export const ForgeSwitch: React.FC<{
 }> = ({
   checked,
   onChange,
-  label,
+  ariaLabel,
   showStateText = true,
   onText,
   offText,
@@ -316,7 +316,7 @@ export const ForgeSwitch: React.FC<{
         type="button"
         role="switch"
         aria-checked={checked}
-        aria-label={label}
+        aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => onChange(!checked)}
         className="inline-flex rounded-full cursor-pointer active:scale-[0.96] transition-transform disabled:opacity-45 disabled:cursor-not-allowed"

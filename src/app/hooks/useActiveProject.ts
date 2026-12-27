@@ -17,7 +17,7 @@ export interface ActiveProjectActions {
   /** Makes a project the one surfaces edit, and loads its details. */
   selectProfile: (id: string) => void;
   /** Adds or updates the project in the list and selects it. */
-  activateProfile: (profile: BuildProfile, loadCommits?: boolean) => Promise<void>;
+  activateProfile: (profile: BuildProfile, askRemote?: boolean) => Promise<void>;
   /** Saves right away, for any project and not only the active one. */
   saveSpecificProfile: (updated: BuildProfile) => Promise<BuildProfile>;
 }
@@ -42,7 +42,7 @@ export function useActiveProject({
   const { refreshDiskAndSdk } = environment;
 
   const loadProjectDetails = useCallback(
-    (profile: BuildProfile, loadCommits: boolean) => {
+    (profile: BuildProfile, askRemote: boolean) => {
       const current = settingsRef.current;
       setActiveProfileId(profile.id);
       if (current && current.activeProfileId !== profile.id) {
@@ -52,7 +52,7 @@ export function useActiveProject({
         .getProfileSecretsStatus(profile.id)
         .then(setProfileSecrets)
         .catch(() => setProfileSecrets(EMPTY_PROFILE_SECRETS));
-      void refreshProjectAndGit(profile, loadCommits);
+      void refreshProjectAndGit(profile, askRemote);
       void refreshDiskAndSdk(profile, current);
     },
     [
@@ -74,9 +74,9 @@ export function useActiveProject({
   );
 
   const activateProfile = useCallback(
-    async (profile: BuildProfile, loadCommits = true) => {
+    async (profile: BuildProfile, askRemote = true) => {
       upsertProfile(profile);
-      loadProjectDetails(profile, loadCommits);
+      loadProjectDetails(profile, askRemote);
     },
     [loadProjectDetails, upsertProfile]
   );

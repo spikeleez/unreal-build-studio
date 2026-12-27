@@ -1,6 +1,6 @@
 use super::super::args::ToolArgs;
 use super::super::registry::{object_schema, ToolContext, ToolRegistry, ToolRisk, ToolSpec};
-use super::to_value;
+use super::{load_profile, to_value};
 use crate::services::run_blocking;
 use serde_json::{json, Value};
 
@@ -18,7 +18,7 @@ pub(super) fn register(registry: &mut ToolRegistry) {
 }
 
 async fn get_versions(ctx: &ToolContext, args: ToolArgs) -> Result<Value, String> {
-    let profile_id = args.required_str("profileId")?;
+    let profile = load_profile(ctx, args.required_str("profileId")?).await?;
     let versions = ctx.state().versions();
-    to_value(&run_blocking(move || versions.outlook(&profile_id, true)).await?)
+    to_value(&run_blocking(move || versions.outlook(&profile, true)).await?)
 }
