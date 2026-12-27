@@ -57,7 +57,6 @@ export function buildTraySnapshot({
       engines,
       p.id === activeProfile?.id ? engineAssociation : ""
     );
-    const ver = p.versionConfig;
     return {
       id: p.id,
       name: p.name,
@@ -65,8 +64,7 @@ export function buildTraySnapshot({
       configuration: p.unrealConfig.configuration,
       engineLabel: eng ? `UE ${eng.version}` : "UE",
       steamBranchLabel: getAutoLiveBranch(p.steamConfig),
-      buildNumber: ver.buildNumber,
-      versionLabel: `v${ver.major}.${ver.minor}.${ver.patch}`,
+      buildNumber: p.versionConfig.buildNumber,
     };
   });
 
@@ -111,9 +109,7 @@ export function buildTraySnapshot({
     activeProfile: activeSummary,
     profiles: profSummaries,
     latestBuildNumber: latestForProfile?.buildNumber ?? null,
-    latestBuildVersion: latestForProfile?.version
-      ? `v${latestForProfile.version.replace(/^v/, "")}`
-      : null,
+    readyBuildVersion: latestSuccessForProfile?.version ?? null,
     latestBuildStatus: latestForProfile?.status ?? null,
     steamStageDone: stageTrack.steamStageDone,
     activeRunMode: isRunning ? lastRunActionMode : null,
