@@ -38,4 +38,11 @@ Set-Location C:\fake\EggSmash
 git fetch -q
 Set-Content Content\rascunho.txt "arquivo local sem commit"
 git status --short --branch
+
+# WebView2 ignores the environment variable in some elevated processes; the policy key always applies.
+foreach ($hive in 'HKLM:', 'HKCU:') {
+  $key = "$hive\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments"
+  New-Item $key -Force | Out-Null
+  Set-ItemProperty $key 'unreal-build-studio.exe' '--remote-debugging-port=9222'
+}
 exit 0

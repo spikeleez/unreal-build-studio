@@ -16,25 +16,34 @@ jobs:
   target:
     runs-on: ubuntu-latest
     outputs:
-      matrix: ${{ steps.read.outputs.matrix }}
+      app: ${{ steps.read.outputs.app }}
+      rust: ${{ steps.read.outputs.rust }}
     steps:
       - uses: actions/checkout@v4
       - id: read
         run: |
-          echo "matrix=$(jq -Rnc '[inputs|select(length>0)|split(" ")|{ref:.[0],specs:(.[1:]|join(" ")),slug:(.[0]|gsub("/";"-"))}]' e2e/target.txt)" >> "$GITHUB_OUTPUT"
+          for entry in $(jq -Rnrc '[inputs|select(length>0)|split(" ")|.[0]]|unique|.[]' e2e/target.txt); do
+            echo "$entry $(git ls-remote "https://github.com/$GITHUB_REPOSITORY" "$entry" | head -1 | cut -f1)"
+          done > shas.txt
+          jq -Rnc --rawfile shas shas.txt '($shas|split("\n")|map(select(length>0)|split(" ")|{key:.[0],value:.[1]})|from_entries) as $s
+            | [inputs|select(length>0)|split(" ")|{ref:.[0],sha:(($s[.[0]] // "")|if .=="" then null else . end),specs:.[1:]}|.sha=(.sha // .ref)|.slug=((.ref|gsub("/";"-"))+"-"+(.specs|join("-")))]' e2e/target.txt > all.json
+          echo "app=$(jq -c '[.[]|.specs-=["rust"]|select(.specs|length>0)|.specs|=join(" ")]' all.json)" >> "$GITHUB_OUTPUT"
+          echo "rust=$(jq -c '[.[]|select(.specs|index("rust"))|{ref,sha}]' all.json)" >> "$GITHUB_OUTPUT"
+          cat all.json
 
   rust-tests:
     needs: target
+    if: needs.target.outputs.rust != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.target.outputs.matrix) }}
+        include: ${{ fromJSON(needs.target.outputs.rust) }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.ref }}
+          ref: ${{ matrix.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -56,10 +65,11 @@ jobs:
 
   app:
     needs: target
+    if: needs.target.outputs.app != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.target.outputs.matrix) }}
+        include: ${{ fromJSON(needs.target.outputs.app) }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -68,19 +78,26 @@ jobs:
           path: harness
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.ref }}
+          ref: ${{ matrix.sha }}
           path: app
+      - id: exe
+        uses: actions/cache@v4
+        with:
+          path: app/src-tauri/target/debug/unreal-build-studio.exe
+          key: e2e-exe-${{ matrix.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: app/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
+      - if: steps.exe.outputs.cache-hit != 'true'
+        uses: swatinem/rust-cache@v2
         with:
           workspaces: "./app/src-tauri -> target"
           shared-key: e2e-app
       - name: Build the real app
+        if: steps.exe.outputs.cache-hit != 'true'
         working-directory: app
         run: |
           npm ci
