@@ -3,10 +3,19 @@ use crate::path_keys::normalize_path_key;
 use crate::services::BuildCopyService;
 use crate::storage;
 use crate::vault;
+use serde::Serialize;
 use std::path::PathBuf;
 use uuid::Uuid;
 
 pub(crate) const DEFAULT_PROFILE_NAME: &str = "Perfil Padrão";
+
+/// What the Hub lists after a removal, and why any project stayed.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProfilesRemoval {
+    pub(crate) profiles: Vec<BuildProfile>,
+    pub(crate) errors: Vec<String>,
+}
 
 /// Profile persistence plus the side effects that must follow it (vault cleanup, signing).
 #[derive(Debug, Clone)]
@@ -60,15 +69,49 @@ impl ProfileService {
     }
 
     pub(crate) fn delete(&self, profile_id: &str) -> Result<(), String> {
-        let removed = self.get(profile_id).ok();
-        storage::delete_profile(&self.data_dir, profile_id)?;
-        let _ = vault::delete_profile_secrets(&self.data_dir, profile_id);
-        if let Some(profile) = removed {
+        match self.erase(&[profile_id.to_string()]).pop() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    /// Removes several projects at once. One that fails does not stop the others.
+    pub(crate) fn delete_many(&self, profile_ids: &[String]) -> Result<ProfilesRemoval, String> {
+        let errors = self.erase(profile_ids);
+        Ok(ProfilesRemoval {
+            profiles: self.list_or_seed()?,
+            errors,
+        })
+    }
+
+    /// Returns the errors of the profiles that could not be deleted.
+    fn erase(&self, profile_ids: &[String]) -> Vec<String> {
+        let mut erased_ids = Vec::new();
+        let mut erased_profiles = Vec::new();
+        let mut errors = Vec::new();
+        for profile_id in profile_ids {
+            let profile = self.get(profile_id).ok();
+            match storage::delete_profile(&self.data_dir, profile_id) {
+                Ok(()) => {
+                    erased_ids.push(profile_id.clone());
+                    erased_profiles.extend(profile);
+                }
+                Err(e) => errors.push(e),
+            }
+        }
+        if !erased_ids.is_empty() {
+            let _ = vault::delete_profile_secrets(&self.data_dir, &erased_ids);
+        }
+        if !erased_profiles.is_empty() {
             // Tens of gigabytes may take a while to erase, and nobody has to wait for it.
             let build_copies = BuildCopyService::new(self.data_dir.clone());
-            std::thread::spawn(move || build_copies.discard(&profile));
+            std::thread::spawn(move || {
+                for profile in &erased_profiles {
+                    let _ = build_copies.discard(profile);
+                }
+            });
         }
-        Ok(())
+        errors
     }
 
     pub(crate) fn export_json(&self, profile_id: &str) -> Result<String, String> {
@@ -197,6 +240,34 @@ mod tests {
         let profile = service.create("Temp").unwrap();
         service.delete(&profile.id).unwrap();
         assert!(service.get(&profile.id).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn delete_many_keeps_the_other_profiles() {
+        let (service, dir) = temp_service("delete_many");
+        let first = service.create("First").unwrap();
+        let second = service.create("Second").unwrap();
+        let kept = service.create("Kept").unwrap();
+
+        let result = service.delete_many(&[first.id, second.id]).unwrap();
+        assert!(result.errors.is_empty());
+        assert_eq!(result.profiles.len(), 1);
+        assert_eq!(result.profiles[0].id, kept.id);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn deleting_every_profile_leaves_a_blank_one() {
+        let (service, dir) = temp_service("delete_all");
+        let mut only = service.create("Only").unwrap();
+        only.uproject_path = "D:\\Projects\\Only\\Only.uproject".to_string();
+        let only = service.save(only).unwrap();
+
+        let result = service.delete_many(std::slice::from_ref(&only.id)).unwrap();
+        assert_eq!(result.profiles.len(), 1);
+        assert_ne!(result.profiles[0].id, only.id);
+        assert!(result.profiles[0].uproject_path.is_empty());
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -4,6 +4,7 @@ import { SurfaceBody } from "../surface/ForgeSurface";
 import { AccountsSection } from "./AccountsSection";
 import { AlertsSection } from "./AlertsSection";
 import { AppearanceSection } from "./AppearanceSection";
+import { DataSection } from "./DataSection";
 import { EnvironmentSection } from "./EnvironmentSection";
 import { GeneralSection } from "./GeneralSection";
 import { McpSection } from "./McpSection";
@@ -19,6 +20,7 @@ const SECTIONS: readonly { id: SettingsSectionId; component: React.FC<SettingsSe
   { id: "environment", component: EnvironmentSection },
   { id: "mcp", component: McpSection },
   { id: "updates", component: UpdatesSection },
+  { id: "data", component: DataSection },
 ];
 
 export const SettingsSurface: React.FC<SurfaceProps<"settings">> = ({ params }) => (

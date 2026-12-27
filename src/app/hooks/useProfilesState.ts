@@ -41,7 +41,8 @@ export interface ProfilesState {
   changeProfile: (updated: BuildProfile) => void;
   replaceProfile: (saved: BuildProfile) => void;
   upsertProfile: (saved: BuildProfile) => void;
-  removeProfile: (profileId: string) => void;
+  /** Deletes the projects in one step and returns the reason of each one that stayed. */
+  removeProfiles: (profileIds: readonly string[]) => Promise<string[]>;
 }
 
 export function useProfilesState(onAutosaveError: (error: unknown) => void): ProfilesState {
@@ -80,11 +81,19 @@ export function useProfilesState(onAutosaveError: (error: unknown) => void): Pro
   }, []);
 
   // A pending autosave would recreate the file of a profile that was just deleted.
-  const removeProfile = useCallback(
-    (profileId: string) => {
-      cancelPendingAutosave(profileId);
-      profilesRef.current = profilesRef.current.filter((p) => p.id !== profileId);
-      setProfiles((prev) => prev.filter((p) => p.id !== profileId));
+  const removeProfiles = useCallback(
+    async (profileIds: readonly string[]) => {
+      profileIds.forEach(cancelPendingAutosave);
+      const { profiles: left, errors } = await api.deleteProfiles([...profileIds]);
+      const leftIds = new Set(left.map((p) => p.id));
+      const removed = new Set(profileIds.filter((id) => !leftIds.has(id)));
+      const withoutRemoved = (list: BuildProfile[]) => {
+        const kept = list.filter((p) => !removed.has(p.id));
+        return kept.length > 0 ? kept : left;
+      };
+      profilesRef.current = withoutRemoved(profilesRef.current);
+      setProfiles(withoutRemoved);
+      return errors;
     },
     [cancelPendingAutosave]
   );
@@ -123,6 +132,6 @@ export function useProfilesState(onAutosaveError: (error: unknown) => void): Pro
     changeProfile,
     replaceProfile,
     upsertProfile,
-    removeProfile,
+    removeProfiles,
   };
 }

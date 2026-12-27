@@ -4,8 +4,7 @@ import type { BuildProfile, EngineInstallation } from "../../types/models";
 export type HubDialog =
   | { kind: "add_engine" }
   | { kind: "audit" }
-  /** `engine` is set when the projects leave because their engine is being removed. */
-  | { kind: "remove"; profiles: BuildProfile[]; engine: EngineInstallation | null };
+  | { kind: "remove"; profiles: BuildProfile[]; engines: EngineInstallation[] };
 
 export interface HubDialogsState {
   dialog: HubDialog | null;

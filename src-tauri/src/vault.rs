@@ -225,9 +225,9 @@ pub fn set_steam_session(
     save_vault(data_dir, &payload)
 }
 
-pub fn delete_profile_secrets(data_dir: &Path, profile_id: &str) -> Result<(), String> {
+pub fn delete_profile_secrets(data_dir: &Path, profile_ids: &[String]) -> Result<(), String> {
     let mut payload = load_vault(data_dir)?;
-    payload.profiles.remove(profile_id);
+    payload.profiles.retain(|id, _| !profile_ids.contains(id));
     save_vault(data_dir, &payload)
 }
 

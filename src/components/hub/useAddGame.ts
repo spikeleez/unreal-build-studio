@@ -3,6 +3,7 @@ import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
 import type { EngineInstallation } from "../../types/models";
 import { engineMatchesAssociation } from "../../utils/format";
+import { findEnclosingEngine } from "../../utils/missingEngine";
 
 export interface AddGameState {
   adding: boolean;
@@ -11,7 +12,7 @@ export interface AddGameState {
 }
 
 export function useAddGame(): AddGameState {
-  const { createHubGameProfile, refreshHubProjects, showToast, t } = useWorkspace();
+  const { createHubGameProfile, engines, refreshHubProjects, showToast, t } = useWorkspace();
   const [adding, setAdding] = useState(false);
 
   const addGame = useCallback<AddGameState["addGame"]>(
@@ -24,10 +25,13 @@ export function useAddGame(): AddGameState {
       setAdding(true);
       try {
         const quickInfo = await api.inspectHubProjectQuick(uprojectPath);
-        const matches = engine && engineMatchesAssociation(engine, quickInfo.engineAssociation);
+        const { engineAssociation } = quickInfo;
+        const chosen =
+          engine ?? (engineAssociation.trim() ? null : findEnclosingEngine(engines, uprojectPath));
+        const matches = chosen && engineMatchesAssociation(chosen, engineAssociation);
         await createHubGameProfile({
           uprojectPath,
-          engineId: engine && !matches ? engine.id : "",
+          engineId: chosen && !matches ? chosen.id : "",
           steamAppId: "",
           quickInfo,
         });
@@ -38,7 +42,7 @@ export function useAddGame(): AddGameState {
         setAdding(false);
       }
     },
-    [createHubGameProfile, refreshHubProjects, showToast, t]
+    [createHubGameProfile, engines, refreshHubProjects, showToast, t]
   );
 
   return { adding, addGame };

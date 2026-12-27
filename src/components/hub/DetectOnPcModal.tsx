@@ -6,50 +6,22 @@ import type {
   DiscoveredUnrealProject,
   EngineInstallation,
 } from "../../types/models";
-import { enginesNotInHub, projectsNotInHub } from "../../utils/detectedItems";
-import { getEngineFolderLabel } from "../../utils/format";
-import { normalizePathKey } from "../../utils/paths";
-import { countOf } from "../../utils/plural";
-import { ForgeButton, ForgeCheckboxMark, ForgeModal } from "../ForgeUI";
+import {
+  groupDetectedItems,
+  type DetectedEngine,
+  type DetectedProject,
+} from "../../utils/detectedItems";
+import { engineTitle } from "../../utils/format";
+import { describeMissingEngine } from "../../utils/missingEngine";
+import { BrandIconUnreal } from "../BrandIcons";
+import { ForgeCheckRow } from "../ForgeCheckRow";
+import { ForgeButton, ForgeModal } from "../ForgeUI";
+import { SurfaceRows, SurfaceSection } from "../surface/ForgeSurface";
 
-interface DetectedItem {
-  key: string;
-  title: string;
-  tag: string;
-  path: string;
-  /** Starts checked. Not for engines, which were removed on purpose, nor projects without a known engine. */
-  suggested: boolean;
+/** Starts checked, unless its engine is unknown or was removed from the Hub on purpose. */
+function isSuggested(item: DetectedProject): boolean {
+  return !item.inHub && Boolean(item.engine?.inHub);
 }
-
-const DetectedRow: React.FC<{
-  item: DetectedItem;
-  checked: boolean;
-  onToggle: () => void;
-}> = ({ item, checked, onToggle }) => (
-  <button
-    type="button"
-    role="checkbox"
-    aria-checked={checked}
-    onClick={onToggle}
-    className="w-full min-h-[52px] px-[14px] py-[8px] flex items-center gap-[12px] text-left cursor-pointer first:rounded-t-[12px] last:rounded-b-[12px] hover:bg-[var(--fill-primary)] transition-colors group"
-  >
-    <ForgeCheckboxMark checked={checked} />
-    <span className="min-w-0 flex-1 flex flex-col gap-[2px]">
-      <span className="truncate text-[13px] leading-[17px] font-medium text-[var(--label-primary)]">
-        {item.title}
-      </span>
-      <span
-        title={item.path}
-        className="truncate text-[11.5px] leading-[15px] text-[var(--label-secondary)]"
-      >
-        {item.path}
-      </span>
-    </span>
-    <span className="shrink-0 text-[11.5px] leading-[15px] text-[var(--label-secondary)]">
-      {item.tag}
-    </span>
-  </button>
-);
 
 export interface DetectOnPcModalProps {
   open: boolean;
@@ -64,7 +36,7 @@ export interface DetectOnPcModalProps {
   onApply: (engineDirs: string[], projects: DiscoveredUnrealProject[]) => Promise<void>;
 }
 
-/** Projects and engines found on the PC that are not in the Hub, to add several at once. */
+/** Projects and engines found on the PC. What the Hub already has is listed but cannot be picked. */
 export const DetectOnPcModal: React.FC<DetectOnPcModalProps> = ({
   open,
   scanning,
@@ -80,58 +52,115 @@ export const DetectOnPcModal: React.FC<DetectOnPcModalProps> = ({
   const { t } = useI18n();
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
 
-  const newProjects = useMemo(
-    () => projectsNotInHub(discoveredProjects, profiles),
-    [discoveredProjects, profiles]
+  const items = useMemo(
+    () => groupDetectedItems(engines, hiddenEngines, discoveredProjects, profiles),
+    [engines, hiddenEngines, discoveredProjects, profiles]
   );
-  const newEngines = useMemo(
-    () => enginesNotInHub(engines, hiddenEngines),
-    [engines, hiddenEngines]
+  const allProjects = useMemo(
+    () => [...items.projects, ...items.projectsWithoutEngine],
+    [items]
   );
-  const items = useMemo<DetectedItem[]>(
-    () => [
-      ...newProjects.map((project) => ({
-        key: normalizePathKey(project.uprojectPath),
-        title: project.displayName,
-        tag:
-          project.engineKind === "launcher"
-            ? `UE ${project.engineAssociation}`
-            : t("Engine compilada", "Source engine"),
-        path: project.uprojectPath,
-        suggested: project.engineKind === "launcher",
-      })),
-      ...newEngines.map((engine) => ({
-        key: normalizePathKey(engine.installDir),
-        title: getEngineFolderLabel(engine).replace("_", " "),
-        tag: "Engine",
-        path: engine.installDir,
-        suggested: false,
-      })),
-    ],
-    [newProjects, newEngines, t]
-  );
+  const addableCount = [...items.engines, ...allProjects].filter((item) => !item.inHub).length;
+  const isEmpty = items.engines.length === 0 && allProjects.length === 0;
 
   useEffect(() => {
     if (!open || scanning) return;
-    setSelected(new Set(items.filter((item) => item.suggested).map((item) => item.key)));
+    setSelected(new Set(items.projects.filter(isSuggested).map((item) => item.key)));
   }, [open, scanning, items]);
 
-  const toggle = (key: string) =>
+  const select = (changed: readonly (DetectedEngine | DetectedProject)[], checked: boolean) =>
     setSelected((current) => {
       const next = new Set(current);
-      if (!next.delete(key)) next.add(key);
+      for (const item of changed) {
+        if (item.inHub) continue;
+        if (!checked) {
+          next.delete(item.key);
+          continue;
+        }
+        next.add(item.key);
+        // Without its engine the project would land in the Hub unable to build.
+        if ("project" in item && item.engine && !item.engine.inHub) next.add(item.engine.key);
+      }
       return next;
     });
 
   const confirm = () =>
     void onApply(
-      newEngines
-        .map((engine) => engine.installDir)
-        .filter((dir) => selected.has(normalizePathKey(dir))),
-      newProjects.filter((project) => selected.has(normalizePathKey(project.uprojectPath)))
+      items.engines
+        .filter((item) => selected.has(item.key))
+        .map((item) => item.engine.installDir),
+      allProjects.filter((item) => selected.has(item.key)).map((item) => item.project)
     );
 
-  const alreadyInHub = discoveredProjects.length - newProjects.length;
+  const inHubTag = t("Já no Hub", "In the Hub");
+
+  const projectTag = ({ project, engine, inHub }: DetectedProject): string => {
+    if (inHub) return inHubTag;
+    if (engine) return engineTitle(engine.engine);
+    const missing = describeMissingEngine(project.engineAssociation, null);
+    return missing.kind === "not_installed"
+      ? t(`Pede UE ${missing.version}`, `Needs UE ${missing.version}`)
+      : t("Engine compilada", "Source engine");
+  };
+
+  const renderSection = <T extends DetectedEngine | DetectedProject>(
+    title: string,
+    sectionItems: T[],
+    renderRow: (item: T) => React.ReactNode,
+    hint?: string
+  ) => {
+    if (sectionItems.length === 0) return null;
+    const addable = sectionItems.filter((item) => !item.inHub);
+    const allSelected = addable.every((item) => selected.has(item.key));
+    return (
+      <SurfaceSection
+        title={`${title} (${sectionItems.length})`}
+        hint={hint}
+        action={
+          addable.length > 1 && (
+            <ForgeButton
+              size="sm"
+              variant="ghost"
+              aria-label={
+                allSelected ? t(`Limpar ${title}`, `Clear ${title}`) : t(`Selecionar todos: ${title}`, `Select all: ${title}`)
+              }
+              onClick={() => select(addable, !allSelected)}
+            >
+              {allSelected ? t("Limpar", "Clear") : t("Selecionar todos", "Select all")}
+            </ForgeButton>
+          )
+        }
+      >
+        <SurfaceRows>{sectionItems.map(renderRow)}</SurfaceRows>
+      </SurfaceSection>
+    );
+  };
+
+  const renderEngine = (item: DetectedEngine) => (
+    <ForgeCheckRow
+      key={item.key}
+      title={engineTitle(item.engine)}
+      detail={item.engine.installDir}
+      tag={item.inHub ? inHubTag : undefined}
+      icon={<BrandIconUnreal className="w-[15px] h-[15px]" />}
+      checked={item.inHub || selected.has(item.key)}
+      disabled={item.inHub || applying}
+      onChange={(checked) => select([item], checked)}
+    />
+  );
+
+  const renderProject = (item: DetectedProject) => (
+    <ForgeCheckRow
+      key={item.key}
+      title={item.project.displayName}
+      detail={item.project.uprojectPath}
+      tag={projectTag(item)}
+      checked={item.inHub || selected.has(item.key)}
+      disabled={item.inHub || applying}
+      onChange={(checked) => select([item], checked)}
+    />
+  );
+
   const title = t("Encontrados neste PC", "Found on this PC");
 
   return (
@@ -140,13 +169,13 @@ export const DetectOnPcModal: React.FC<DetectOnPcModalProps> = ({
       onClose={onClose}
       dismissible={!applying}
       label={title}
-      maxWidth="max-w-[600px]"
+      maxWidth="max-w-[640px]"
       footer={
         <>
           <ForgeButton variant="ghost" onClick={onClose} disabled={applying}>
             {t("Fechar", "Close")}
           </ForgeButton>
-          {items.length > 0 && (
+          {addableCount > 0 && (
             <ForgeButton
               variant="primary"
               disabled={scanning || applying || selected.size === 0}
@@ -175,32 +204,23 @@ export const DetectOnPcModal: React.FC<DetectOnPcModalProps> = ({
         </ForgeButton>
       </div>
 
-      {items.length > 0 ? (
-        <div className="rounded-[13px] border border-[var(--divider)] bg-[var(--fill-tertiary)] divide-y divide-[var(--divider)]">
-          {items.map((item) => (
-            <DetectedRow
-              key={item.key}
-              item={item}
-              checked={selected.has(item.key)}
-              onToggle={() => toggle(item.key)}
-            />
-          ))}
-        </div>
-      ) : (
+      {isEmpty && (
         <p className="m-0 py-[26px] text-center text-[13px] leading-[18px] text-[var(--label-secondary)]">
           {scanning
             ? t("Procurando engines e projetos…", "Looking for engines and projects…")
-            : t("Nada novo para adicionar.", "Nothing new to add.")}
+            : t("Nenhuma engine ou projeto encontrado.", "No engine or project found.")}
         </p>
       )}
-
-      {!scanning && alreadyInHub > 0 && (
-        <p className="m-0 text-[12px] leading-[16px] text-[var(--label-secondary)]">
-          {t(
-            `${countOf(alreadyInHub, "projeto já está", "projetos já estão")} no Hub.`,
-            `${countOf(alreadyInHub, "project is", "projects are")} already in the Hub.`
-          )}
-        </p>
+      {renderSection("Engines", items.engines, renderEngine)}
+      {renderSection(t("Projetos", "Projects"), items.projects, renderProject)}
+      {renderSection(
+        t("Projetos sem engine", "Projects without an engine"),
+        items.projectsWithoutEngine,
+        renderProject,
+        t(
+          "A engine deles não foi encontrada neste PC. Dá para escolher outra no card.",
+          "Their engine was not found on this PC. You can choose another one on the card."
+        )
       )}
     </ForgeModal>
   );
