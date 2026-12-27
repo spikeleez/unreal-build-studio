@@ -1,7 +1,7 @@
 use crate::build_queue::BuildQueue;
 use crate::models::{
-    BuildConfiguration, BuildProfile, BuildQueueSnapshot, BuildTrigger, EnqueueBuildRequest, GitTargetMode,
-    PipelineActionMode, QueueMoveDirection, ScheduleBuildOverrides,
+    BuildBatch, BuildConfiguration, BuildProfile, BuildQueueSnapshot, BuildTrigger, BuildVersionPin,
+    EnqueueBuildRequest, GitTargetMode, PipelineActionMode, QueueMoveDirection, ScheduleBuildOverrides,
 };
 use crate::run_launcher::{launch_pipeline, LaunchError, PipelineLaunchRequest, RunOutcome};
 use crate::{storage, AppState};
@@ -116,14 +116,18 @@ pub fn enqueue_builds(
     for request in requests {
         let profile = storage::get_profile(&data_dir, &request.profile_id)?;
         let expanded = expand_requests_for_configurations(&profile, request);
+        let batch = (expanded.len() > 1).then(|| BuildBatch {
+            id: Uuid::new_v4().to_string(),
+            version: None,
+        });
         for item in expanded {
-            resolved.push((item, profile.name.clone()));
+            resolved.push((item, profile.name.clone(), batch.clone()));
         }
     }
 
     let added = with_queue(app, |queue| {
         let mut added = 0usize;
-        for (request, profile_name) in &resolved {
+        for (request, profile_name, batch) in &resolved {
             if skip_duplicates
                 && queue.has_pending_matching(&request.profile_id, &request.mode, &request.overrides)
             {
@@ -135,6 +139,7 @@ pub fn enqueue_builds(
                 request.mode.clone(),
                 trigger.clone(),
                 request.overrides.clone(),
+                batch.clone(),
             );
             added += 1;
         }
@@ -170,6 +175,11 @@ pub fn enqueue_and_start_batch(
     }
 
     let first_run_id = Uuid::new_v4().to_string();
+    let version = BuildVersionPin::from_config(&profile.version_config);
+    let batch = BuildBatch {
+        id: Uuid::new_v4().to_string(),
+        version: Some(version.clone()),
+    };
     let entries: Vec<_> = requests
         .iter()
         .enumerate()
@@ -190,7 +200,7 @@ pub fn enqueue_and_start_batch(
         .collect();
 
     let Some((first_item, created_ids)) =
-        with_queue(app, |queue| queue.enqueue_batch_and_take_first(entries, &first_run_id))?
+        with_queue(app, |queue| queue.enqueue_batch_and_take_first(entries, &batch, &first_run_id))?
     else {
         return Err(LaunchError::Busy.into_message());
     };
@@ -204,6 +214,7 @@ pub fn enqueue_and_start_batch(
             trigger: first_item.trigger,
             persist_profile: false,
             overrides: first_item.overrides,
+            version: Some(version),
             run_id: Some(first_run_id),
         },
     ) {
@@ -264,6 +275,12 @@ pub fn dispatch_next(app: &AppHandle) {
         let launch = storage::get_profile(&data_dir, &item.profile_id)
             .map_err(LaunchError::Failed)
             .and_then(|profile| {
+                let version = item.batch.as_ref().map(|batch| {
+                    batch
+                        .version
+                        .clone()
+                        .unwrap_or_else(|| BuildVersionPin::from_config(&profile.version_config))
+                });
                 launch_pipeline(
                     app,
                     PipelineLaunchRequest {
@@ -273,13 +290,20 @@ pub fn dispatch_next(app: &AppHandle) {
                         trigger: item.trigger.clone(),
                         persist_profile: false,
                         overrides: item.overrides.clone(),
+                        version: version.clone(),
                         run_id: Some(run_id),
                     },
                 )
+                .map(|_| version)
             });
 
         match launch {
-            Ok(_) => return,
+            Ok(version) => {
+                if let (Some(batch), Some(version)) = (&item.batch, version) {
+                    let _ = with_queue(app, |queue| queue.pin_batch_version(&batch.id, &version));
+                }
+                return;
+            }
             Err(LaunchError::Busy) => {
                 let _ = with_queue(app, |queue| queue.return_to_pending(&item.id));
                 return;
@@ -422,6 +446,7 @@ mod tests {
             PipelineActionMode::FullPipeline,
             BuildTrigger::manual(),
             ov_release.clone(),
+            None,
         );
         assert!(queue.has_pending_matching(
             &profile.id,

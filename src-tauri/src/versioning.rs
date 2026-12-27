@@ -1,5 +1,6 @@
 use crate::models::{
-    BuildHistoryEntry, BuildProfile, BuildStatus, SmartIncrementMode, VersionConfig, VersionLedger,
+    BuildHistoryEntry, BuildProfile, BuildStatus, BuildVersionPin, SmartIncrementMode, VersionConfig,
+    VersionLedger,
 };
 use chrono::Local;
 use std::fs;
@@ -40,6 +41,28 @@ impl VersionParts {
         } else {
             format!("{}-{}", self.base, self.stage)
         }
+    }
+}
+
+impl BuildVersionPin {
+    pub fn from_config(cfg: &VersionConfig) -> Self {
+        Self {
+            major: cfg.major,
+            minor: cfg.minor,
+            patch: cfg.patch,
+            build_number: cfg.build_number,
+            pre_release: cfg.pre_release.clone(),
+            version_template: cfg.version_template.clone(),
+        }
+    }
+
+    pub fn apply_to(&self, cfg: &mut VersionConfig) {
+        cfg.major = self.major;
+        cfg.minor = self.minor;
+        cfg.patch = self.patch;
+        cfg.build_number = self.build_number;
+        cfg.pre_release = self.pre_release.clone();
+        cfg.version_template = self.version_template.clone();
     }
 }
 
@@ -273,6 +296,14 @@ pub fn record_build_in_ledger(
     } else {
         entry.build_number.saturating_add(1)
     };
+    // A pinned build can finish after a newer one that ran between its batch's configurations.
+    let newer_recorded = cfg
+        .version_ledger
+        .as_ref()
+        .is_some_and(|ledger| ledger.last_build_number > entry.build_number);
+    if newer_recorded && cfg.build_number > next_build {
+        return;
+    }
     let (next_maj, next_min, next_pat) = advance_semver(used_maj, used_min, used_pat, mode);
     let next_ver = format_suggested_version(cfg, next_maj, next_min, next_pat, next_build);
 
@@ -460,6 +491,38 @@ mod tests {
     fn empty_template_falls_back_to_semver() {
         let parts = VersionParts::from_config(&version_config("  ", "rc.1"));
         assert_eq!(parts.full(), "1.2.3-rc.1");
+    }
+
+    fn auto_patch_config() -> VersionConfig {
+        let mut cfg = version_config("{major}.{minor}.{patch}.{build}", "dev");
+        cfg.auto_increment_build = true;
+        cfg.smart_increment_mode = SmartIncrementMode::AutoPatch;
+        cfg
+    }
+
+    #[test]
+    fn configurations_of_a_batch_share_one_version_and_advance_it_once() {
+        let mut stored = auto_patch_config();
+        let pin = BuildVersionPin::from_config(&stored);
+        for _ in 0..2 {
+            let mut run = stored.clone();
+            pin.apply_to(&mut run);
+            assert_eq!(format_version(&run), "1.2.3.45-dev");
+            let entry = history_entry("p1", run.build_number, &format_version(&run), BuildStatus::Success);
+            record_build_in_ledger(&mut stored, &entry, "Cauã");
+            assert_eq!(format_version(&stored), "1.2.4.46-dev");
+        }
+    }
+
+    #[test]
+    fn pinned_build_never_takes_the_version_back_after_a_newer_one() {
+        let mut cfg = auto_patch_config();
+        for (build, version) in [(45, "1.2.3.45-dev"), (46, "1.2.4.46-dev"), (45, "1.2.3.45-dev")] {
+            let entry = history_entry("p1", build, version, BuildStatus::Success);
+            record_build_in_ledger(&mut cfg, &entry, "Cauã");
+        }
+        assert_eq!(format_version(&cfg), "1.2.5.47-dev");
+        assert_eq!(cfg.version_ledger.expect("ledger recorded").last_build_number, 46);
     }
 
     #[test]

@@ -1790,6 +1790,28 @@ pub struct ScheduleBuildOverrides {
     pub only_if_new_commits: bool,
 }
 
+/// Everything that decides a build's version label.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildVersionPin {
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+    pub build_number: u32,
+    pub pre_release: String,
+    pub version_template: String,
+}
+
+/// Links the configurations queued by a single build request.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildBatch {
+    pub id: String,
+    /// Set when the first configuration starts, not when queued: builds ahead of it may still advance the version.
+    #[serde(default)]
+    pub version: Option<BuildVersionPin>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QueuedBuild {
@@ -1804,6 +1826,8 @@ pub struct QueuedBuild {
     pub status: QueuedBuildStatus,
     #[serde(default)]
     pub run_id: Option<String>,
+    #[serde(default)]
+    pub batch: Option<BuildBatch>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
