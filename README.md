@@ -7,9 +7,10 @@ Desktop App nativo em **Tauri 2.0 (Rust + React + TypeScript + Tailwind CSS)** p
 - **GitHub & Branches / Commits**:
   - Fetch remoto (`git fetch --all --prune --tags`), inspeção de working tree, lista de branches locais/remotas e histórico de commits.
   - Integração opcional com API do GitHub (Pull Requests abertos, último release e repositórios privados via PAT no cofre local).
-  - Dois modos de sincronização: **Checkout Seguro** (com aviso de alterações locais ou Auto-Stash + restauração) e **Git Worktree Isolada** (builda outra branch/commit sem mexer nos arquivos onde você está codando).
+  - Build de qualquer branch sem trocar a branch aberta: outra branch é gerada em uma cópia (`git worktree`), e a pasta onde você trabalha não muda. O pull antes da build é escolhido junto com a branch.
 - **Versionamento Avançado**:
-  - `Major.Minor.Patch` + `Build #` auto-incrementado + sufixo de pré-lançamento + sincronização opcional com `ProjectVersion` em `Config/DefaultGame.ini`.
+  - `Major.Minor.Patch` + `Build #` + sufixo de pré-lançamento + sincronização opcional com `ProjectVersion` em `Config/DefaultGame.ini`.
+  - A próxima versão considera as builds do time no Google Drive, e a mesma versão pode ser gerada de novo em outra configuração.
   - Templates personalizáveis de versão e descrição para a Steam.
 - **Unreal Engine (UBT / UAT)**:
   - Auto-detecção de instalações da Unreal Engine via Windows Registry / Epic Launcher + suporte a caminhos customizados.

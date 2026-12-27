@@ -114,10 +114,6 @@ export function useProjectLibrary({
             base.unrealConfig.targetName ||
             pickGameTarget(inspection, request.quickInfo, base.unrealConfig.targetName),
         },
-        gitConfig: {
-          ...base.gitConfig,
-          targetBranch: request.quickInfo?.gitBranch || base.gitConfig.targetBranch,
-        },
         steamConfig: {
           ...base.steamConfig,
           appId: request.steamAppId || base.steamConfig.appId,
