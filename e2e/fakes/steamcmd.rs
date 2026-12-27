@@ -79,6 +79,7 @@ fn build(path: &str) {
         let info = fs::read_to_string(PathBuf::from(&root).join("build-info.json")).unwrap_or_else(|_| "null".into());
         depots.push(format!("{{\"depot\":\"{}\",\"root\":\"{}\",\"content\":{}}}", p[1], esc(&root), info.trim()));
     }
+    if ["default", "public"].contains(&live.as_str()) { say(&format!("ERROR! Failed to commit build for AppID {app} : Access Denied")); exit(6); }
     if has("fail-commit") { say(&format!("ERROR! Failed to commit build for AppID {app} : Failure")); exit(6); }
     let n = fs::read_to_string(PathBuf::from(ROOT).join("uploads.jsonl")).map(|r| r.lines().count()).unwrap_or(0) + 27_800_001;
     append("uploads.jsonl", format!("{{\"app\":\"{app}\",\"setLive\":\"{live}\",\"desc\":\"{}\",\"preview\":\"{}\",\"buildId\":\"{n}\",\"depots\":[{}]}}", esc(&vdf(&raw, "Desc").unwrap_or_default()), vdf(&raw, "Preview").unwrap_or_default(), depots.join(",")));

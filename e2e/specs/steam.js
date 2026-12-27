@@ -7,7 +7,7 @@ module.exports = async (check) => {
     for (const f of ["approve", "expired", "guard-code", "fail-commit"]) steam.set(f, false);
     fs.rmSync("C:\\fake\\sdk\\tools\\ContentBuilder\\builder\\config", { recursive: true, force: true }); fs.rmSync("C:\\fake\\steam\\guard-prompts.jsonl", { force: true });
     const state = async () => (await a.invoke("list_steam_sessions"))[id]?.state; const last = async () => (await a.invoke("list_build_history"))[0];
-    const start = async (mode, dir = null) => { p = (await a.invoke("list_profiles")).find((x) => x.id === id); await a.invoke("start_pipeline", { profile: p, mode, existingOutputOverride: dir, overrides: null }); };
+    const start = async (mode, dir = null) => { p = (await a.invoke("list_profiles")).find((x) => x.id === id); await a.invoke("start_pipeline", { profile: p, mode, existingOutputOverride: dir, source: dir ? { kind: "path", path: dir } : null, overrides: null }); };
     check("no session before connecting", (await state()) === "disconnected", await state());
     await start("steam_login_test"); const ev = await a.waitEvent("steam-guard-prompt"); check("connecting asks for the phone", ev.promptType === "mobile_confirm", ev);
     await sleep(1500); steam.set("approve"); await a.waitIdle(); check("connected after one approval", (await state()) === "connected" && steam.prompts() === 1, [await state(), steam.prompts()]);

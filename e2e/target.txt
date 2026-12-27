@@ -1,1 +1,1 @@
-integration/hub-only rust baseline steam git
+integration/hub-only rust sequence git steam

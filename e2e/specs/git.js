@@ -6,7 +6,7 @@ module.exports = async (check) => {
   try {
     await sleep(5000); const s = await a.invoke("get_global_settings"); await a.invoke("save_global_settings", { settings: { ...s, defaultWorktreeRoot: "C:\\fake\\wt" } });
     const p0 = await seed(a, { steamConfig: { enabledInPipeline: false } }); const id = p0.id;
-    git("checkout -q develop"); fs.appendFileSync(WC + "\\Config\\DefaultEngine.ini", "\n; mudança local"); fs.writeFileSync(WC + "\\Content\\rascunho.txt", "arquivo local");
+    git("fetch -q"); git("checkout -q develop"); git("reset -q --hard origin/develop~1"); fs.appendFileSync(WC + "\\Config\\DefaultEngine.ini", "\n; mudança local"); fs.writeFileSync(WC + "\\Content\\rascunho.txt", "arquivo local");
     const snap = () => [git("rev-parse --abbrev-ref HEAD"), git("rev-parse HEAD"), git("status --porcelain"), git("stash list")].join(" | ");
     const run = async (gitPatch, wait = true) => { const p = (await a.invoke("list_profiles")).find((x) => x.id === id); Object.assign(p.gitConfig, { targetMode: "branch", followCheckout: false }, gitPatch); const n = uat.calls().length; const saved = await a.invoke("save_profile", { profile: p }); await a.invoke("start_pipeline", { profile: saved, mode: "unreal_only", existingOutputOverride: null, overrides: null }); if (!wait) return null; await a.waitIdle(); const h = (await a.invoke("list_build_history"))[0]; return { h, call: uat.calls().slice(n)[0] }; };
     const before = snap();
