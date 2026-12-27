@@ -1,73 +1,82 @@
 import React, { useRef, useState } from "react";
-import { GitBranch } from "lucide-react";
-import { api } from "../../api/tauri";
+import { GitBranch, GitCommitHorizontal } from "lucide-react";
 import { useWorkspace } from "../../app/AppControllerContext";
-import { invalidateBranchesCache } from "../../app/services/fastCache";
 import { useI18n } from "../../i18n";
-import { formatCheckoutBranchMessage, formatPullBranchMessage } from "../../utils/format";
-import { BranchSwitcherPopover } from "../BranchSwitcherPopover";
+import type { BuildProfile } from "../../types/models";
+import { resolveGitTarget } from "../../utils/gitTarget";
 import { ForgeChip } from "../ForgeChip";
+import { ForgePopover } from "../ForgePopover";
 import type { ProjectSlotProps } from "../hub/hubProject";
+import { BranchPicker } from "./BranchPicker";
 
 export const ProjectBranchChip: React.FC<ProjectSlotProps> = ({ project }) => {
   const { t } = useI18n();
-  const { openSurface, refreshHubProject, saveSpecificProfile, showToast } = useWorkspace();
+  const { busyGitRoot, openBranch, openSurface, saveSpecificProfile, showToast } = useWorkspace();
   const [open, setOpen] = useState(false);
   const chipRef = useRef<HTMLButtonElement>(null);
-  const { profile } = project;
-  const repo = project.gitRoot ?? project.projectDir;
-  const branch = project.checkedOutBranch || profile.gitConfig.targetBranch || "main";
+  const { profile, gitRoot } = project;
+  const target = resolveGitTarget(profile.gitConfig, {
+    openBranch: project.checkedOutBranch,
+    defaultBranch: project.defaultBranch,
+  });
 
-  const selectBranch = async (name: string): Promise<boolean> => {
+  const save = async (next: BuildProfile) => {
     try {
-      const status = await api.gitCheckoutBranch(repo, name);
-      const confirmed = status.currentBranch || name;
-      invalidateBranchesCache(repo);
-      await saveSpecificProfile({
-        ...profile,
-        gitConfig: { ...profile.gitConfig, targetMode: "branch", targetBranch: confirmed },
-      });
-      await refreshHubProject(profile.id);
-      showToast(formatCheckoutBranchMessage(confirmed, status, t));
-      return true;
+      await saveSpecificProfile(next);
     } catch (e) {
       showToast(String(e));
-      return false;
     }
   };
 
-  const pullBranch = async (name: string) => {
-    const result = await api.gitPullBranch(repo, name, false);
-    invalidateBranchesCache(repo);
-    await refreshHubProject(profile.id);
-    showToast(formatPullBranchMessage(result, t));
-    return result;
+  const close = () => {
+    setOpen(false);
+    chipRef.current?.focus({ preventScroll: true });
   };
+
+  const describe = () => {
+    if (target.isCommit) return t(`Commit da build: ${target.name}`, `Build commit: ${target.name}`);
+    return target.pullsFirst
+      ? t(`Branch da build: ${target.name}, com pull antes`, `Build branch: ${target.name}, pulled first`)
+      : t(`Branch da build: ${target.name}, sem pull`, `Build branch: ${target.name}, without a pull`);
+  };
+
+  const Icon = target.isCommit ? GitCommitHorizontal : GitBranch;
 
   return (
     <>
       <ForgeChip
         ref={chipRef}
-        icon={<GitBranch className="w-[13px] h-[13px]" />}
-        label={t(`Branch da build: ${branch}`, `Build branch: ${branch}`)}
+        icon={<Icon className="w-[13px] h-[13px]" />}
+        label={describe()}
         caret
         expanded={open}
         onClick={() => setOpen((prev) => !prev)}
       >
-        {branch}
+        {target.name}
       </ForgeChip>
-      <BranchSwitcherPopover
-        open={open}
+      <ForgePopover
+        open={open && gitRoot !== null}
         anchorRef={chipRef}
-        align="start"
-        projectDir={repo}
-        currentBranch={branch}
-        onSelectBranch={selectBranch}
-        onPullBranch={pullBranch}
-        onOpenSourceSettings={() => openSurface("git", { profileId: profile.id })}
+        width={380}
         onClose={() => setOpen(false)}
-        onShowToast={showToast}
-      />
+        className="p-[8px]"
+      >
+        {gitRoot && (
+          <BranchPicker
+            project={project}
+            repoRoot={gitRoot}
+            target={target}
+            opening={busyGitRoot === gitRoot}
+            onChange={save}
+            onOpenBranch={(branch) => openBranch(project, branch)}
+            onDone={close}
+            onOpenRepository={() => {
+              setOpen(false);
+              openSurface("git", { profileId: profile.id });
+            }}
+          />
+        )}
+      </ForgePopover>
     </>
   );
 };

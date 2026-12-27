@@ -360,6 +360,8 @@ pub struct HubProjectQuickInfo {
     pub sln_path: Option<String>,
     pub git_repo_root: Option<String>,
     pub git_branch: String,
+    #[serde(default)]
+    pub git_default_branch: String,
     pub git_dirty: bool,
     pub github_owner_repo: Option<String>,
     pub thumbnail_data_url: Option<String>,
@@ -436,24 +438,6 @@ pub struct GitBranchInfo {
     pub behind: u32,
     #[serde(default)]
     pub has_remote: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GitBranchPullResult {
-    pub branch: String,
-    pub remote: String,
-    pub previous_commit: Option<String>,
-    pub current_commit: String,
-    pub short_commit: String,
-    pub updated: bool,
-    pub commits_pulled: u32,
-    pub created_local: bool,
-    #[serde(default)]
-    pub submodules_updated: bool,
-    #[serde(default)]
-    pub submodule_warning: Option<String>,
-    pub status: GitRepoStatus,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

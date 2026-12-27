@@ -50,7 +50,7 @@ use models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, CloudAccount,
     CloudAccountSecret, CloudAuthKind, CloudDriveRoot, CloudLinkInfo, CloudProviderKind,
     CloudRemoteFolder, DiscoveredUnrealProject, DiskVolumeInfo, EngineInstallation,
-    GitBranchPullResult, GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary,
+    GitBranchesSnapshot, GitCommitInfo, GitHubRepoSummary,
     GitRepoStatus, GitSubmoduleSyncResult, GlobalSecretsStatus, GlobalSettings,
     HubProjectQuickInfo, IdeInstallation,
     OutputLayoutPreview, PipelineActionMode, PreflightReport, ProfileImportPreview,
@@ -551,27 +551,6 @@ async fn git_sync_submodules(
     run_blocking(move || {
         let pat = vault::get_github_pat(&data_dir).unwrap_or_default();
         git_ops::sync_submodules_now(Path::new(&repo_dir), optional_pat(&pat))
-    })
-    .await
-}
-
-#[tauri::command]
-async fn git_pull_branch(
-    state: State<'_, AppState>,
-    repo_dir: String,
-    branch: String,
-    checkout: Option<bool>,
-) -> Result<GitBranchPullResult, String> {
-    let data_dir = state.data_dir.clone();
-    let should_checkout = checkout.unwrap_or(false);
-    run_blocking(move || {
-        let pat = vault::get_github_pat(&data_dir).unwrap_or_default();
-        git_ops::pull_branch(
-            Path::new(&repo_dir),
-            &branch,
-            should_checkout,
-            optional_pat(&pat),
-        )
     })
     .await
 }
@@ -1453,7 +1432,6 @@ pub fn run() {
             git_sync_remote_head,
             git_fetch,
             git_checkout_branch,
-            git_pull_branch,
             git_sync_submodules,
             git_build_copy_status,
             git_remove_build_copy,

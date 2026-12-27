@@ -7,22 +7,37 @@ export interface ForgeSegmentedOption<T extends string | number> {
   title?: string;
 }
 
+/** Arrows move the focus and leave the choice to Enter or Space, since choosing may close the place it is in. */
+function moveFocus(e: React.KeyboardEvent<HTMLDivElement>): void {
+  const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+  if (step === 0) return;
+  const radios = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+  const current = radios.findIndex((radio) => radio === document.activeElement);
+  radios[(current + step + radios.length) % radios.length]?.focus();
+  e.preventDefault();
+}
+
 export function ForgeSegmentedControl<T extends string | number>({
   layoutId,
   options,
   value,
   onChange,
+  label,
   className = "",
 }: {
   layoutId: string;
   options: readonly ForgeSegmentedOption<T>[];
   value: T;
   onChange: (next: T) => void;
+  /** Accessible name of the group. */
+  label?: string;
   className?: string;
 }): React.ReactElement {
   return (
     <div
       role="radiogroup"
+      aria-label={label}
+      onKeyDown={moveFocus}
       className={`h-[36px] rounded-[12px] bg-[var(--segmented-bg)] p-[4px] flex items-center gap-[4px] ${className}`}
     >
       {options.map((option) => {

@@ -2,7 +2,7 @@ use super::process::run_observed;
 use super::SyncObserver;
 use crate::git_ops::{
     get_git_repo_root, git_cmd_for_submodules, list_configured_submodules, resolve_git_dir,
-    run_git_capture, run_git_cmd_capture, run_git_readonly_capture,
+    run_git_capture, run_git_cmd_capture, run_git_readonly_capture, IGNORE_SUBMODULES_ARG,
 };
 use crate::models::{BuildProfile, GlobalSettings};
 use crate::output_mgr::{dir_size_bytes, get_volume_space};
@@ -16,6 +16,8 @@ const PROFILE_ID_LEN: usize = 8;
 const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
 /// Room for the build itself on top of the files of the branch.
 const FREE_SPACE_MARGIN_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+/// File inside the Git folder of the worktrees created by the app.
+const OWNER_MARKER: &str = "unreal-build-studio";
 
 /// Folder of the profile's build copy: one Git worktree, reused by every build of a branch that is
 /// not open in the working copy. `Intermediate`, `Saved` and other ignored folders survive between
@@ -94,6 +96,7 @@ pub struct BuildCopyStatus {
     /// Size on disk when it exists, otherwise what creating it is expected to take.
     pub size_bytes: u64,
     pub free_bytes: u64,
+    pub has_room: bool,
 }
 
 pub fn inspect_build_copy(project_dir: &Path, location: &BuildCopyLocation) -> BuildCopyStatus {
@@ -103,11 +106,13 @@ pub fn inspect_build_copy(project_dir: &Path, location: &BuildCopyLocation) -> B
     } else {
         get_git_repo_root(project_dir).map(|root| tracked_size_bytes(&root)).unwrap_or(0)
     };
+    let (free_bytes, total_bytes) = get_volume_space(&location.path);
     BuildCopyStatus {
         path: location.path.to_string_lossy().to_string(),
         exists,
         size_bytes,
-        free_bytes: get_volume_space(&location.path).0,
+        free_bytes,
+        has_room: exists || fits_new_copy(size_bytes, free_bytes, total_bytes),
     }
 }
 
@@ -120,6 +125,7 @@ pub fn remove_build_copy(project_dir: &Path, location: &BuildCopyLocation) -> Re
     if !is_worktree_of(&repo_root, &location.path) {
         return Err(format!("{} não é uma pasta de build deste projeto.", location.path.display()));
     }
+    ensure_not_used_by_hand(location)?;
     let path = location.path.to_string_lossy().to_string();
     run_git_capture(&repo_root, &["worktree", "remove", "--force", &path])
         .map(|_| ())
@@ -172,7 +178,10 @@ fn create(
         repo_root,
         &["worktree", "add", "--force", "--no-checkout", "--detach", &copy_dir.to_string_lossy(), commit],
     )
-    .map(|_| ())
+    .and_then(|_| match owner_marker(copy_dir) {
+        Some(marker) => fs::write(marker, "").map_err(|e| e.to_string()),
+        None => Ok(()),
+    })
     .map_err(|e| format!("Não foi possível criar a pasta de build: {e}"))
 }
 
@@ -181,15 +190,12 @@ fn is_reusable(location: &BuildCopyLocation, repo_root: &Path) -> Result<bool, S
     if !copy_dir.exists() || is_empty_dir(copy_dir) {
         return Ok(false);
     }
-    if is_worktree_of(repo_root, copy_dir) {
-        return Ok(true);
-    }
-    if copy_dir.join(".git").is_file() {
+    if !is_worktree_of(repo_root, copy_dir) && copy_dir.join(".git").is_file() {
         // The repository was moved: its worktrees keep pointing at the old path until repaired.
         let _ = run_git_capture(repo_root, &["worktree", "repair", &copy_dir.to_string_lossy()]);
-        if is_worktree_of(repo_root, copy_dir) {
-            return Ok(true);
-        }
+    }
+    if is_worktree_of(repo_root, copy_dir) {
+        return ensure_not_used_by_hand(location).map(|_| true);
     }
     if !location.is_managed {
         return Err(format!(
@@ -200,6 +206,32 @@ fn is_reusable(location: &BuildCopyLocation, repo_root: &Path) -> Result<bool, S
     fs::remove_dir_all(copy_dir)
         .map_err(|e| format!("Não foi possível refazer a pasta de build em {}: {e}", copy_dir.display()))?;
     Ok(false)
+}
+
+/// A folder chosen by the user can be a worktree where someone works, and a build overwrites it.
+fn ensure_not_used_by_hand(location: &BuildCopyLocation) -> Result<(), String> {
+    if location.is_managed {
+        return Ok(());
+    }
+    let copy_dir = &location.path;
+    // The app always leaves its copy detached.
+    let is_on_branch = run_git_readonly_capture(copy_dir, &["symbolic-ref", "--quiet", "HEAD"]).is_ok();
+    let was_made_by_app = owner_marker(copy_dir).is_some_and(|marker| marker.exists());
+    let is_clean = || {
+        run_git_readonly_capture(copy_dir, &["status", "--porcelain", IGNORE_SUBMODULES_ARG])
+            .is_ok_and(|out| out.trim().is_empty())
+    };
+    if !is_on_branch && (was_made_by_app || is_clean()) {
+        return Ok(());
+    }
+    Err(format!(
+        "{} é usada fora do app e pode ter trabalho que ainda não foi commitado. Escolha uma pasta vazia nas opções de Git.",
+        copy_dir.display()
+    ))
+}
+
+fn owner_marker(copy_dir: &Path) -> Option<PathBuf> {
+    resolve_git_dir(copy_dir).map(|git_dir| git_dir.join(OWNER_MARKER))
 }
 
 fn is_empty_dir(dir: &Path) -> bool {
@@ -229,9 +261,14 @@ fn remove_orphan_lock(copy_dir: &Path) {
     }
 }
 
+/// A volume that reports no size is a network folder that cannot be measured.
+fn fits_new_copy(needed: u64, free: u64, total: u64) -> bool {
+    total == 0 || free >= needed.saturating_add(FREE_SPACE_MARGIN_BYTES)
+}
+
 fn ensure_free_space(copy_dir: &Path, needed: u64) -> Result<(), String> {
     let (free, total) = get_volume_space(copy_dir);
-    if total == 0 || free >= needed.saturating_add(FREE_SPACE_MARGIN_BYTES) {
+    if fits_new_copy(needed, free, total) {
         return Ok(());
     }
     Err(format!(

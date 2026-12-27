@@ -5,7 +5,12 @@ import { useI18n } from "../../i18n";
 import type { BuildProfile } from "../../types/models";
 import type { VersionChoice, VersionOutlook, VersionPreview } from "../../types/versions";
 import { formatRelativePtBr } from "../../utils/format";
-import { buildsOfLastVersion, describeKnownBuild, listPackages } from "../../utils/knownBuilds";
+import {
+  authorsOfTwinBuilds,
+  buildsOfLastVersion,
+  describeKnownBuild,
+  listPackages,
+} from "../../utils/knownBuilds";
 import { ForgeButton } from "../ForgeUI";
 
 export interface VersionPickerProps {
@@ -24,10 +29,8 @@ const VersionOption: React.FC<{
   hint?: string;
   selected: boolean;
   onSelect: () => void;
-  ref?: React.Ref<HTMLButtonElement>;
-}> = ({ title, version, hint, selected, onSelect, ref }) => (
+}> = ({ title, version, hint, selected, onSelect }) => (
   <button
-    ref={ref}
     type="button"
     role="radio"
     aria-checked={selected}
@@ -105,9 +108,13 @@ export const VersionPicker: React.FC<VersionPickerProps> = ({
   const isCustom = chosen !== null && chosen !== last?.version;
   const [typed, setTyped] = useState(isCustom ? chosen : "");
   const { preview, error } = useTypedVersion(profile, typed);
-  const nextRef = useRef<HTMLButtonElement>(null);
+  const optionsRef = useRef<HTMLDivElement>(null);
+  const typedRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => nextRef.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    const selected = optionsRef.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+    (selected ?? typedRef.current)?.focus({ preventScroll: true });
+  }, []);
 
   const existsAs = (packages: string) =>
     t(
@@ -121,13 +128,18 @@ export const VersionPicker: React.FC<VersionPickerProps> = ({
     if (preview) onPick({ kind: "exact", version: preview.version });
   };
 
+  const twinAuthors = authorsOfTwinBuilds(outlook).join(", ");
   const checkedAgo = shared.checkedAt ? formatRelativePtBr(shared.checkedAt, lang) : null;
 
   return (
     <div className="flex flex-col gap-[8px]">
-      <div role="radiogroup" aria-label={t("Versão da build", "Build version")} className="flex flex-col gap-[2px]">
+      <div
+        ref={optionsRef}
+        role="radiogroup"
+        aria-label={t("Versão da build", "Build version")}
+        className="flex flex-col gap-[2px]"
+      >
         <VersionOption
-          ref={nextRef}
           title={t("Próxima", "Next")}
           version={next}
           selected={chosen === null}
@@ -157,6 +169,7 @@ export const VersionPicker: React.FC<VersionPickerProps> = ({
           }`}
         >
           <input
+            ref={typedRef}
             type="text"
             value={typed}
             spellCheck={false}
@@ -194,6 +207,14 @@ export const VersionPicker: React.FC<VersionPickerProps> = ({
                 )
               : t("Ainda sem builds.", "No builds yet.")}
           </span>
+          {last && twinAuthors && (
+            <span className="text-[var(--yellow)]">
+              {t(
+                `${last.version} também foi gerada por ${twinAuthors}.`,
+                `${last.version} was also built by ${twinAuthors}.`
+              )}
+            </span>
+          )}
           {refreshing ? (
             <span className="flex items-center gap-[5px]">
               <Loader2 className="w-[11px] h-[11px] animate-spin" />

@@ -135,6 +135,7 @@ export const VersionSurface: React.FC<SurfaceProps<"version">> = () => {
               {t("Gravar agora", "Write now")}
             </ForgeButton>
             <ForgeSwitch
+              ariaLabel={t("Gravar a versão no jogo", "Write the version to the game")}
               checked={config.syncToDefaultGameIni}
               onChange={(syncToDefaultGameIni) => patchConfig({ syncToDefaultGameIni })}
               showStateText={false}

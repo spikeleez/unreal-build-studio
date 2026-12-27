@@ -21,6 +21,18 @@ export function describeKnownBuild(build: KnownBuild, t: Translate, lang: AppLan
   return [packageLabel(build), build.author.trim(), age].filter(Boolean).join(" · ");
 }
 
+/** Who else built the last version made here, which happens when one of the PCs was offline. */
+export function authorsOfTwinBuilds(outlook: VersionOutlook): string[] {
+  const builds = buildsOfLastVersion(outlook);
+  const packagesFromHere = new Set(
+    builds.filter((build) => build.source === "history").map(packageLabel)
+  );
+  const twins = builds.filter(
+    (build) => build.source === "cloud" && packagesFromHere.has(packageLabel(build))
+  );
+  return [...new Set(twins.map((build) => build.author.trim()).filter(Boolean))];
+}
+
 /** Builds that share the version of the last one. */
 export function buildsOfLastVersion(outlook: VersionOutlook): KnownBuild[] {
   return outlook.builds.filter((build) => build.version === outlook.last?.version);
