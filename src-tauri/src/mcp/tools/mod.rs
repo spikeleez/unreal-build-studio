@@ -79,6 +79,7 @@ mod tests {
             "queue_",
             "schedules_",
             "storage_targets_",
+            "versions_",
         ];
         for tool in &tools {
             let name = tool.name.as_ref();

@@ -23,6 +23,9 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 | `src-tauri/src/steam.rs`, `steam_session/` | SteamPipe scripts and upload + sign-in to Steam. Every steamcmd run goes through `SteamSession`, which uses the login saved by steamcmd; the password only creates that login (`docs/SESSAO-STEAM.md`). |
 | `src-tauri/src/run_launcher.rs` | Single entry point to start a pipeline run. Never spawn `pipeline::execute_pipeline` elsewhere. |
 | `src-tauri/src/pipeline.rs` | Pipeline orchestration (git, version, Unreal, zip, Steam, hooks, notifications). |
+| `src-tauri/src/build_sequences.rs` | Pure rules that turn the steps of one click (build, build + Steam, only Steam, sequences) into queued runs, and a history entry into a retry. `src/utils/buildSteps.ts` mirrors the defaults it applies. |
+| `src-tauri/src/build_packages.rs` | Builds that are ready to upload (history, folder, ZIP, Drive) and the folder each upload reads. |
+| `src-tauri/src/steam_live.rs` | Puts an upload live on the Steam default branch with the publisher key, which SteamPipe cannot do. |
 | `src-tauri/src/build_queue.rs`, `queue_dispatcher.rs` | Pure queue model + Tauri-side dispatcher. |
 | `src-tauri/src/schedule_triggers.rs`, `build_scheduler.rs` | Pure schedule evaluation + scheduler thread and commands. |
 | `src-tauri/src/notifications/` | Webhooks. One `WebhookFormatter` per provider, selected by `formatter_for`. |
