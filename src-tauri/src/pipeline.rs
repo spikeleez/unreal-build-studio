@@ -26,13 +26,15 @@ use crate::models::{
     BuildTrigger, BuildVersionPin, CloudUploadRecord, EnqueueBuildRequest, GlobalSettings, HookStage,
     PackageStorage, PackagedBuild, PipelineActionMode, PipelineProgressEvent,
     PipelineStageCompletedEvent, PreflightStatus, ProfileSecrets, ScheduleBuildOverrides,
-    SteamLiveStatus, SteamSdkInfo, StoredBuildCopy, WebhookTestResult, STEAM_STAGE, UNREAL_STAGE,
+    SteamLiveStatus, SteamSdkInfo, StoredBuildCopy, VersionChoice, WebhookTestResult, STEAM_STAGE,
+    UNREAL_STAGE,
 };
 use crate::output_mgr::{
     cleanup_folder_after_zip, compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, resolve_output_layout,
     resolve_zip_path_for_output, OutputRenderContext, RetentionScope,
 };
 use crate::queue_dispatcher::pin_batch_commit;
+use crate::run_version::{reserve_run_version, settle_run_version, RunVersion};
 use crate::runner::{run_streaming_cmd_line, ActiveRunControl, LogSink};
 use crate::storage_targets;
 use crate::steam::run_steampipe_upload;
@@ -89,6 +91,7 @@ pub struct PipelineRun {
     pub mode: PipelineActionMode,
     pub source: Option<BuildSource>,
     pub batch: Option<BuildBatch>,
+    pub version: VersionChoice,
     pub keep_local_files: bool,
     pub trigger: BuildTrigger,
     /// Already applied to `profile`. Kept so the run can be started again.
@@ -152,6 +155,14 @@ pub fn execute_pipeline(
         found
     });
 
+    let compiles = PipelinePlan::for_mode(&run.mode, &run.profile).run_unreal;
+    if compiles {
+        emit_progress(&app, &run_id, "Versão", 1, 1, 2, "Decidindo a versão da build...", true, None);
+    }
+    let version = compiles
+        .then(|| reserve_run_version(&data_dir, &run_id, &mut run, &sink))
+        .transpose();
+
     let notifier = if is_build_mode(&run.mode) {
         BuildNotifier::for_profile(&data_dir, &run.profile)
     } else {
@@ -169,22 +180,31 @@ pub fn execute_pipeline(
         report_notifications(&sink, &n.notify_blocking(&started));
     }
 
-    let result = execute_inner(
-        &app,
-        &data_dir,
-        &mut run,
-        content,
-        &timing,
-        &sink,
-        &control,
-        &mut artifacts,
-    );
+    let result = version.as_ref().map_err(String::clone).and_then(|version| {
+        execute_inner(
+            &app,
+            &data_dir,
+            &mut run,
+            content,
+            version.as_ref(),
+            &timing,
+            &sink,
+            &control,
+            &mut artifacts,
+        )
+    });
+    let settle_version = |run: &PipelineRun, entry: &BuildHistoryEntry| {
+        if let Ok(Some(version)) = &version {
+            settle_run_version(&app, &data_dir, run, version, entry, &sink);
+        }
+    };
     let PipelineRun { profile, settings, .. } = &run;
 
     match &result {
         Ok(Some(entry)) => {
             let max_hist = settings.max_history_entries;
             let _ = append_history_entry(&data_dir, entry.clone(), max_hist);
+            settle_version(&run, entry);
             if let Some(n) = &notifier {
                 let cloud_link = if entry.status == BuildStatus::Success {
                     if let Some(first_upload) = entry.cloud_uploads.first() {
@@ -295,7 +315,8 @@ pub fn execute_pipeline(
                     let author = settings.author_display_name.clone();
                     persist_post_build_versioning(&data_dir, &mut run.profile, &fail_entry, &author);
                 }
-                let _ = append_history_entry(&data_dir, fail_entry, run.settings.max_history_entries);
+                let _ = append_history_entry(&data_dir, fail_entry.clone(), run.settings.max_history_entries);
+                settle_version(&run, &fail_entry);
             }
         }
     }
@@ -809,6 +830,7 @@ fn execute_inner(
     data_dir: &Path,
     run: &mut PipelineRun,
     upload_content: Option<Result<UploadContent, String>>,
+    version: Option<&RunVersion>,
     timing: &RunTiming,
     sink: &LogSink,
     control: &ActiveRunControl,
@@ -1332,6 +1354,7 @@ fn execute_inner(
             &output_dir,
             artifacts.zip_path.as_deref().map(Path::new),
             &resolved_layout.zip_path,
+            version.is_some_and(|version| version.replaces_build),
             |l, m| sink.emit("cloud", l, m),
             |pct, msg| {
                 let scaled = 82 + ((pct as f64 / 100.0) * 14.0).round() as u8;

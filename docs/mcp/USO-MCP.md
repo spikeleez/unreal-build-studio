@@ -27,7 +27,7 @@ Reinicie o cliente depois de configurar.
 
 | Nível | O que acontece | Ferramentas |
 | --- | --- | --- |
-| Leitura | Roda direto | `env_*`, `project_inspect`, `profiles_list/get/template/export/diff`, `history_list/get_log/compare_runs`, `outputs_preview_layout/list_presets/get_disk_usage/cleanup_plan`, `pipeline_status/preflight/preview_commands/wait`, `queue_get`, `schedules_list`, `settings_get`, `storage_targets_list/detect`, `variants_list/preview` |
+| Leitura | Roda direto | `env_*`, `project_inspect`, `profiles_list/get/template/export/diff`, `history_list/get_log/compare_runs`, `outputs_preview_layout/list_presets/get_disk_usage/cleanup_plan`, `pipeline_status/preflight/preview_commands/wait`, `queue_get`, `schedules_list`, `settings_get`, `storage_targets_list/detect`, `variants_list/preview`, `versions_get` |
 | Escrita | Roda direto e é reversível | `profiles_create/duplicate/import/patch/undo_last_change`, `outputs_apply_preset`, `queue_move/remove/clear/set_paused`, `variants_create/set_entry/remove_entry/select` |
 | Sensível | Pede aprovação no app | `pipeline_start/cancel`, `queue_enqueue`, `schedules_save/set_enabled/run_now`, `settings_patch`, `storage_targets_save/delete` |
 | Destrutiva | Pede aprovação, sem "Sempre permitir" | `profiles_delete`, `schedules_delete`, `outputs_cleanup` |

@@ -63,7 +63,6 @@ pub(crate) async fn start(app: AppHandle, request: RunRequest) -> Result<String,
                 trigger: request.trigger,
                 persist_profile: request.persist_profile,
                 overrides: builds.remove(0).overrides,
-                version: None,
                 run_id: None,
             },
         )
