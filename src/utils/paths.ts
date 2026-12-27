@@ -13,3 +13,9 @@ export function getParentDir(filePath: string): string {
   const idx = clean.lastIndexOf("\\");
   return idx >= 0 ? clean.slice(0, idx) : clean;
 }
+
+export function isSameOrInsidePath(path: string, folder: string): boolean {
+  const folderKey = normalizePathKey(folder);
+  const pathKey = normalizePathKey(path);
+  return folderKey.length > 0 && (pathKey === folderKey || pathKey.startsWith(`${folderKey}\\`));
+}

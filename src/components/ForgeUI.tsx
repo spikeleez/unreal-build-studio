@@ -268,9 +268,27 @@ export const ForgeSelect: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>
   </div>
 );
 
+/** Visual part of a switch, for controls whose whole row is the button. */
+export const ForgeSwitchTrack: React.FC<{ checked: boolean }> = ({ checked }) => (
+  <span
+    aria-hidden="true"
+    className={`relative inline-flex h-[24px] w-[46px] shrink-0 items-center rounded-full p-[2px] transition-colors duration-200 ${
+      checked ? "forge-progress-gradient" : "bg-[var(--switch-track-off)]"
+    }`}
+  >
+    <span
+      className={`inline-block h-[20px] w-[20px] rounded-full bg-[var(--switch-knob)] shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+        checked ? "translate-x-[22px]" : "translate-x-0"
+      }`}
+    />
+  </span>
+);
+
 export const ForgeSwitch: React.FC<{
   checked: boolean;
   onChange: (checked: boolean) => void;
+  /** Accessible name. */
+  label?: string;
   showStateText?: boolean;
   onText?: string;
   offText?: string;
@@ -278,6 +296,7 @@ export const ForgeSwitch: React.FC<{
 }> = ({
   checked,
   onChange,
+  label,
   showStateText = true,
   onText,
   offText,
@@ -297,17 +316,12 @@ export const ForgeSwitch: React.FC<{
         type="button"
         role="switch"
         aria-checked={checked}
+        aria-label={label}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className={`relative inline-flex h-[24px] w-[46px] shrink-0 items-center rounded-full p-[2px] transition-all duration-200 cursor-pointer active:scale-[0.96] disabled:opacity-45 ${
-          checked ? "forge-progress-gradient" : "bg-[var(--switch-track-off)]"
-        }`}
+        className="inline-flex rounded-full cursor-pointer active:scale-[0.96] transition-transform disabled:opacity-45 disabled:cursor-not-allowed"
       >
-        <span
-          className={`inline-block h-[20px] w-[20px] rounded-full bg-[var(--switch-knob)] shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
-            checked ? "translate-x-[22px]" : "translate-x-0"
-          }`}
-        />
+        <ForgeSwitchTrack checked={checked} />
       </button>
     </div>
   );

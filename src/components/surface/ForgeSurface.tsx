@@ -2,6 +2,7 @@ import React, { useId, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight } from "lucide-react";
 import { useI18n } from "../../i18n";
+import { ForgeSwitchTrack } from "../ForgeUI";
 import { useMotionTokens } from "../motion/MotionPreference";
 
 export const SurfaceBody: React.FC<{ children: React.ReactNode; className?: string }> = ({
@@ -80,6 +81,36 @@ export const SurfaceRow: React.FC<{
   </div>
 );
 
+/** On/off option whose whole row is the switch. */
+export const SurfaceToggleRow: React.FC<{
+  label: string;
+  hint?: React.ReactNode;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}> = ({ label, hint, checked, onChange, disabled = false }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    disabled={disabled}
+    onClick={() => onChange(!checked)}
+    className="w-full px-[14px] py-[9px] min-h-[44px] min-w-0 flex items-center justify-between gap-[16px] text-left cursor-pointer first:rounded-t-[12px] last:rounded-b-[12px] hover:bg-[var(--fill-primary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+  >
+    <span className="min-w-0 flex-1 flex flex-col gap-[2px]">
+      <span className="text-[12.5px] leading-[16px] font-medium text-[var(--label-primary)]">
+        {label}
+      </span>
+      {hint && (
+        <span className="text-[11.5px] leading-[15px] text-[var(--label-secondary)] break-words [overflow-wrap:anywhere]">
+          {hint}
+        </span>
+      )}
+    </span>
+    <ForgeSwitchTrack checked={checked} />
+  </button>
+);
+
 const DISCLOSURE_STORAGE_PREFIX = "ubs_surface_open_";
 
 function readDisclosure(id: string, fallback: boolean): boolean {
@@ -107,6 +138,8 @@ export interface SurfaceDisclosureProps {
   summary?: string;
   icon?: React.ReactNode;
   defaultOpen?: boolean;
+  /** The content is a stack of rows that reach the edges, like in `SurfaceRows`. */
+  flush?: boolean;
   children: React.ReactNode;
 }
 
@@ -116,6 +149,7 @@ export const SurfaceDisclosure: React.FC<SurfaceDisclosureProps> = ({
   summary,
   icon,
   defaultOpen = false,
+  flush = false,
   children,
 }) => {
   const motionTokens = useMotionTokens();
@@ -161,7 +195,15 @@ export const SurfaceDisclosure: React.FC<SurfaceDisclosureProps> = ({
             transition={motionTokens.disclosure}
             className="overflow-hidden"
           >
-            <div className="px-[14px] pt-[6px] pb-[16px] flex flex-col gap-[16px]">{children}</div>
+            <div
+              className={
+                flush
+                  ? "border-t border-[var(--divider)] divide-y divide-[var(--divider)]"
+                  : "px-[14px] pt-[6px] pb-[16px] flex flex-col gap-[16px]"
+              }
+            >
+              {children}
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -174,14 +216,16 @@ export const SurfaceAdvanced: React.FC<{
   id: string;
   title?: string;
   summary?: string;
+  flush?: boolean;
   children: React.ReactNode;
-}> = ({ id, title, summary, children }) => {
+}> = ({ id, title, summary, flush, children }) => {
   const { t } = useI18n();
   return (
     <SurfaceDisclosure
       id={`${id}_advanced`}
       title={title ?? t("Avançado", "Advanced")}
       summary={summary}
+      flush={flush}
     >
       {children}
     </SurfaceDisclosure>

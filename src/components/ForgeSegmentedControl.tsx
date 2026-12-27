@@ -12,17 +12,21 @@ export function ForgeSegmentedControl<T extends string | number>({
   options,
   value,
   onChange,
+  label,
   className = "",
 }: {
   layoutId: string;
   options: readonly ForgeSegmentedOption<T>[];
   value: T;
   onChange: (next: T) => void;
+  /** Accessible name of the group. */
+  label?: string;
   className?: string;
 }): React.ReactElement {
   return (
     <div
       role="radiogroup"
+      aria-label={label}
       className={`h-[36px] rounded-[12px] bg-[var(--segmented-bg)] p-[4px] flex items-center gap-[4px] ${className}`}
     >
       {options.map((option) => {
