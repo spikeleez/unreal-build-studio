@@ -106,6 +106,8 @@ export const ForgeMenu: React.FC<ForgeMenuProps> = ({
                     disabled={item.disabled}
                     onClick={() => {
                       onClose();
+                      // What the item opens gives focus back to the element that had it.
+                      anchorRef.current?.focus({ preventScroll: true });
                       item.onSelect();
                     }}
                     className={`h-[32px] w-full shrink-0 rounded-[8px] px-[9px] flex items-center gap-[10px] text-left text-[12.5px] leading-[16px] outline-none cursor-pointer transition-colors disabled:opacity-40 disabled:pointer-events-none ${ITEM_TONE[tone]}`}

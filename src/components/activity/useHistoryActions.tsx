@@ -10,12 +10,12 @@ import {
   SquareTerminal,
   Upload,
 } from "lucide-react";
-import { runsApi } from "../../api/runs";
 import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry } from "../../types/models";
-import { isWaitingForDefault } from "../../utils/steamResult";
+import { isWaitingToGoLive, onlyUploadIsMissing } from "../../utils/runResults";
+import { useSteamRelease } from "../run/useSteamRelease";
 
 export interface HistoryAction {
   id: string;
@@ -41,6 +41,7 @@ export function useHistoryActions(entry: BuildHistoryEntry): HistoryAction[] {
     startPipeline,
   } = useWorkspace();
 
+  const releaseActions = useSteamRelease(entry);
   const project = profiles.find((item) => item.id === entry.profileId) ?? null;
   const succeeded = entry.status === "success";
   const driveLink = entry.cloudUploads?.find((upload) => upload.webViewLink)?.webViewLink;
@@ -55,6 +56,11 @@ export function useHistoryActions(entry: BuildHistoryEntry): HistoryAction[] {
 
   const updateHistory = (load: () => Promise<BuildHistoryEntry[]>) =>
     attempt(async () => setHistory(await load()));
+
+  const retryLabel = (): string => {
+    if (onlyUploadIsMissing(entry)) return t("Enviar de novo", "Upload again");
+    return succeeded ? t("Gerar de novo", "Build again") : t("Tentar de novo", "Try again");
+  };
 
   const actions: HistoryAction[] = [];
 
@@ -83,13 +89,10 @@ export function useHistoryActions(entry: BuildHistoryEntry): HistoryAction[] {
       run: () => void attempt(() => openUrl(driveLink)),
     });
   }
-  if (isWaitingForDefault(entry)) {
-    actions.push({
-      id: "release",
-      label: t("Publicar na default", "Publish on default"),
-      icon: <Radio className={ICON_CLASS} />,
-      run: () => void updateHistory(() => runsApi.releaseToDefault(entry.id)),
-    });
+  if (isWaitingToGoLive(entry)) {
+    actions.push(
+      ...releaseActions.map((action) => ({ ...action, icon: <Radio className={ICON_CLASS} /> }))
+    );
   }
   if (project && succeeded && entry.outputPath && !entry.steamUploaded) {
     actions.push({
@@ -102,7 +105,7 @@ export function useHistoryActions(entry: BuildHistoryEntry): HistoryAction[] {
   if (project) {
     actions.push({
       id: "retry",
-      label: succeeded ? t("Gerar de novo", "Build again") : t("Tentar de novo", "Try again"),
+      label: retryLabel(),
       icon: <RotateCcw className={ICON_CLASS} />,
       run: () => void retryRun(project, entry),
     });

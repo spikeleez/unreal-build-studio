@@ -4,6 +4,7 @@ import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { CloudAccount } from "../../types/models";
 import { formatBytes } from "../../utils/format";
+import { countOf } from "../../utils/plural";
 import { BrandIconDrive } from "../BrandIcons";
 import { ForgeIconButton } from "../ForgeIconButton";
 import { ForgeConfirmDialog } from "../ForgeUI";
@@ -30,8 +31,8 @@ const CloudAccountRow: React.FC<{
       : "",
     account.sharedDrivesCount > 0
       ? t(
-          `${account.sharedDrivesCount} drive(s) compartilhado(s)`,
-          `${account.sharedDrivesCount} shared drive(s)`
+          countOf(account.sharedDrivesCount, "drive compartilhado", "drives compartilhados"),
+          countOf(account.sharedDrivesCount, "shared drive", "shared drives")
         )
       : "",
   ].filter(Boolean);

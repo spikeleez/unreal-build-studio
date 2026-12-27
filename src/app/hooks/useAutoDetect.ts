@@ -5,7 +5,9 @@ import type {
   DiscoveredUnrealProject,
   GlobalSettings,
 } from "../../types/models";
+import { projectsNotInHub } from "../../utils/detectedItems";
 import { getParentDir, normalizePathKey } from "../../utils/paths";
+import { countOf } from "../../utils/plural";
 import type { Translate } from "../types";
 import type { ActiveProjectActions } from "./useActiveProject";
 import type { EnvironmentStatusState } from "./useEnvironmentStatus";
@@ -25,11 +27,14 @@ export interface AutoDetectDeps {
 
 export interface AutoDetectState {
   open: boolean;
-  firstRun: boolean;
+  /** The first launch found projects that are not in the Hub, and nobody answered it yet. */
+  suggesting: boolean;
   scanning: boolean;
   applying: boolean;
   discoveredProjects: DiscoveredUnrealProject[];
   openModal: () => Promise<void>;
+  /** Shows what the first launch already found, without a new search. */
+  openSuggestion: () => void;
   rescan: () => Promise<void>;
   dismiss: () => void;
   apply: (engineDirs: string[], projects: DiscoveredUnrealProject[]) => Promise<void>;
@@ -44,7 +49,7 @@ function collectProjectSearchRoots(profiles: BuildProfile[]): string[] {
   return Array.from(new Set(roots.filter(Boolean)));
 }
 
-/** Finds engines and projects on the PC. Offers what it found by itself only on the first launch. */
+/** Finds engines and projects on the PC. Only the first launch searches by itself, and it only suggests. */
 export function useAutoDetect({
   enabled,
   profilesRef,
@@ -57,14 +62,13 @@ export function useAutoDetect({
   t,
 }: AutoDetectDeps): AutoDetectState {
   const [open, setOpen] = useState(false);
-  const [firstRun, setFirstRun] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [applying, setApplying] = useState(false);
   const [discoveredProjects, setDiscoveredProjects] = useState<DiscoveredUnrealProject[]>([]);
   const firstCheckDoneRef = useRef(false);
 
   const { rescanEnvironment } = environment;
-  const engineCount = environment.engines.length;
 
   const rescan = useCallback(async () => {
     setScanning(true);
@@ -82,10 +86,11 @@ export function useAutoDetect({
   }, [profilesRef, rescanEnvironment]);
 
   const openModal = useCallback(async () => {
-    setFirstRun(false);
     setOpen(true);
     await rescan();
   }, [rescan]);
+
+  const openSuggestion = useCallback(() => setOpen(true), []);
 
   const markCompleted = useCallback(async () => {
     const current = settingsRef.current;
@@ -95,6 +100,7 @@ export function useAutoDetect({
 
   const dismiss = useCallback(() => {
     setOpen(false);
+    setSuggesting(false);
     void markCompleted();
   }, [markCompleted]);
 
@@ -128,14 +134,14 @@ export function useAutoDetect({
       if (lastAdded) await activeProject.activateProfile(lastAdded);
 
       setOpen(false);
-      if (engineDirs.length + projects.length > 0) {
-        showToast(
-          t(
-            `${engineDirs.length} engine(s) e ${projects.length} projeto(s) adicionados ao Hub.`,
-            `Added ${engineDirs.length} engine(s) and ${projects.length} project(s) to the Hub.`
-          )
-        );
-      }
+      setSuggesting(false);
+      const added = engineDirs.length + projects.length;
+      showToast(
+        t(
+          `${countOf(added, "item adicionado", "itens adicionados")} ao Hub.`,
+          `${countOf(added, "item", "items")} added to the Hub.`
+        )
+      );
     } catch (e) {
       showToast(t(`Erro adicionando itens: ${String(e)}`, `Error adding items: ${String(e)}`));
     } finally {
@@ -147,29 +153,26 @@ export function useAutoDetect({
     if (!enabled || firstCheckDoneRef.current) return;
     firstCheckDoneRef.current = true;
     void (async () => {
-      const known = profilesRef.current;
       const found = await api
-        .discoverUnrealProjects(collectProjectSearchRoots(known))
+        .discoverUnrealProjects(collectProjectSearchRoots(profilesRef.current))
         .catch(() => []);
-      const knownKeys = new Set(known.map((p) => normalizePathKey(p.uprojectPath)).filter(Boolean));
-      const hasNewProjects = found.some((p) => !knownKeys.has(normalizePathKey(p.uprojectPath)));
-      if (hasNewProjects || (engineCount > 0 && knownKeys.size === 0)) {
+      if (projectsNotInHub(found, profilesRef.current).length > 0) {
         setDiscoveredProjects(found);
-        setFirstRun(true);
-        setOpen(true);
+        setSuggesting(true);
       } else {
         await markCompleted();
       }
     })();
-  }, [enabled, engineCount, markCompleted, profilesRef]);
+  }, [enabled, markCompleted, profilesRef]);
 
   return {
     open,
-    firstRun,
+    suggesting,
     scanning,
     applying,
     discoveredProjects,
     openModal,
+    openSuggestion,
     rescan,
     dismiss,
     apply,

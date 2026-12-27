@@ -6,7 +6,7 @@ import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry } from "../../types/models";
 import { buildTriggerLabel } from "../../utils/automationLabels";
 import { formatBytes } from "../../utils/format";
-import { describeSteamResult } from "../../utils/steamResult";
+import { describeSteamResult } from "../../utils/steamBranch";
 import { ForgeButton, ForgeConfirmDialog } from "../ForgeUI";
 import { BuildLogIssues } from "./BuildLogIssues";
 import { useHistoryActions } from "./useHistoryActions";
@@ -27,7 +27,9 @@ export const HistoryEntryDetails: React.FC<{ entry: BuildHistoryEntry }> = ({ en
   const actions = useHistoryActions(entry);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  const steam = describeSteamResult(entry, t);
+  const steam = entry.steamPreview
+    ? t("Simulação, nada foi enviado", "Dry run, nothing was uploaded")
+    : describeSteamResult(entry, t);
   const commit = [entry.gitBranch, entry.gitCommit.slice(0, 7)].filter(Boolean).join(" @ ");
   const maps = entry.mapsUsed?.map((map) => map.split("/").pop()).join(", ");
   const engine = [

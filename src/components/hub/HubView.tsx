@@ -7,9 +7,11 @@ import { useI18n } from "../../i18n";
 import type { EngineInstallation } from "../../types/models";
 import { getEngineFolderLabel } from "../../utils/format";
 import { isSamePath } from "../../utils/paths";
+import { countOf } from "../../utils/plural";
 import { resolveUniqueProjectCoverMap } from "../../utils/projectCover";
 import { ForgeButton } from "../ForgeUI";
 import { useMotionTokens } from "../motion/MotionPreference";
+import { DetectedProjectsNotice } from "./DetectedProjectsNotice";
 import { EngineGroup } from "./EngineGroup";
 import { EngineMenu } from "./EngineMenu";
 import { HubDialogs } from "./HubDialogs";
@@ -60,7 +62,9 @@ export const HubView: React.FC<HubViewProps> = ({ dialogs, addGame }) => {
   const selected = hubProjects.filter((p) => selection.isSelected(p.profile.id));
 
   return (
-    <div className="mx-auto w-full max-w-[1080px] px-[24px] pt-[10px] pb-[36px] flex flex-col gap-[22px]">
+    <div className="mx-auto w-full max-w-[1240px] px-[24px] pt-[10px] pb-[36px] flex flex-col gap-[22px]">
+      <DetectedProjectsNotice />
+
       {visibleEngines.length === 0 && hubProjects.length === 0 && (
         <HubEmptyState
           onDetect={() => void openAutoDetect()}
@@ -128,7 +132,7 @@ export const HubView: React.FC<HubViewProps> = ({ dialogs, addGame }) => {
             className="sticky bottom-[16px] z-20 self-center rounded-[14px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] pl-[16px] pr-[8px] py-[8px] flex items-center gap-[10px]"
           >
             <span className="text-[12.5px] leading-[16px] tabular-nums text-[var(--label-primary)]">
-              {t(`${selected.length} selecionado(s)`, `${selected.length} selected`)}
+              {t(countOf(selected.length, "selecionado", "selecionados"), `${selected.length} selected`)}
             </span>
             <ForgeButton size="sm" variant="ghost" onClick={selection.stop}>
               {t("Cancelar", "Cancel")}

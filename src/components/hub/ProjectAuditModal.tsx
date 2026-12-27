@@ -5,6 +5,7 @@ import { ForgeButton, ForgeModal, ForgeSelect, ForgeStatusBadge } from "../Forge
 import { useI18n } from "../../i18n";
 import type { BuildProfile, EngineInstallation } from "../../types/models";
 import { getEngineFolderLabel } from "../../utils/format";
+import { countOf } from "../../utils/plural";
 import {
   auditHubProjects,
   isSameFix,
@@ -209,8 +210,8 @@ export const ProjectAuditModal: React.FC<ProjectAuditModalProps> = ({
             {scanning
               ? t("Lendo os arquivos .uproject…", "Reading .uproject files…")
               : t(
-                  `${requests.length} correção(ões) selecionada(s)`,
-                  `${requests.length} fix(es) selected`
+                  countOf(requests.length, "correção selecionada", "correções selecionadas"),
+                  `${countOf(requests.length, "fix", "fixes")} selected`
                 )}
           </span>
           <div className="flex items-center gap-[8px] shrink-0">

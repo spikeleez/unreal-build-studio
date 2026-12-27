@@ -5,6 +5,7 @@ import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { GlobalSettings, IdeInstallation } from "../../types/models";
 import { fileStem } from "../../utils/paths";
+import { countOf } from "../../utils/plural";
 import { DraftTextField } from "../DraftTextField";
 import { ForgeIconButton } from "../ForgeIconButton";
 import { ForgeButton } from "../ForgeUI";
@@ -94,7 +95,7 @@ export const EnvironmentSection: React.FC<SettingsSectionProps> = ({ revealed })
     <SurfaceDisclosure
       id="settings_environment"
       title={t("Unreal, pastas e editores", "Unreal, folders and editors")}
-      summary={t(`${engines.length} engine(s)`, `${engines.length} engine(s)`)}
+      summary={countOf(engines.length, "engine", "engines")}
       icon={<FolderCog className="w-[15px] h-[15px]" />}
       revealed={revealed}
       flush

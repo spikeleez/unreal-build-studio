@@ -1,10 +1,9 @@
 import React from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { CircleCheck, CircleSlash, CircleX } from "lucide-react";
 import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
-import type { BuildHistoryEntry, BuildStatus } from "../../types/models";
+import type { BuildHistoryEntry } from "../../types/models";
 import { formatRelativePtBr } from "../../utils/format";
 import {
   describeResult,
@@ -14,17 +13,9 @@ import {
   resultsOfSameClick,
 } from "../../utils/runResults";
 import { describeSteamResult } from "../../utils/steamBranch";
+import { BuildStatusIcon, buildStatusLabel } from "../BuildStatusIcon";
 import { useSteamRelease } from "../run/useSteamRelease";
 import type { HubProject, ProjectSlotProps } from "./hubProject";
-
-const STATUS_ICON: Record<BuildStatus, { icon: React.ReactNode; className: string }> = {
-  success: { icon: <CircleCheck className="w-[14px] h-[14px]" />, className: "text-[var(--green)]" },
-  failed: { icon: <CircleX className="w-[14px] h-[14px]" />, className: "text-[var(--red)]" },
-  cancelled: {
-    icon: <CircleSlash className="w-[14px] h-[14px]" />,
-    className: "text-[var(--label-secondary)]",
-  },
-};
 
 interface StatusAction {
   id: string;
@@ -37,8 +28,8 @@ const LINK_CLASS =
 
 function useStatusActions(project: HubProject, entry: BuildHistoryEntry): StatusAction[] {
   const { t } = useI18n();
-  const { openSurface, retryRun, showToast } = useWorkspace();
-  const releaseActions = useSteamRelease(project.profile, entry);
+  const { openSurface, retryRun, showToast, steamSessions } = useWorkspace();
+  const releaseActions = useSteamRelease(entry);
 
   const retry: StatusAction = {
     id: "retry",
@@ -48,8 +39,18 @@ function useStatusActions(project: HubProject, entry: BuildHistoryEntry): Status
     run: () => void retryRun(project.profile, entry),
   };
   if (entry.status === "failed") {
+    const session = steamSessions.statusOf(project.profile.id);
+    const needsSteamSignIn =
+      onlyUploadIsMissing(entry) && session !== null && session.state !== "connected";
+    const next: StatusAction = needsSteamSignIn
+      ? {
+          id: "connect",
+          label: t("Conectar Steam", "Connect Steam"),
+          run: () => openSurface("steam", { profileId: project.profile.id }),
+        }
+      : retry;
     return [
-      retry,
+      next,
       {
         id: "log",
         label: t("Ver log", "View log"),
@@ -83,17 +84,11 @@ const LastResult: React.FC<ProjectSlotProps & { last: BuildHistoryEntry }> = ({ 
   const entry = findResultToShow(results);
   const actions = useStatusActions(project, entry);
 
-  const status = STATUS_ICON[entry.status];
-  const statusLabel: Record<BuildStatus, string> = {
-    success: t("Concluída", "Succeeded"),
-    failed: t("Falhou", "Failed"),
-    cancelled: t("Cancelada", "Cancelled"),
-  };
   const failures = results.filter((result) => result.status === "failed").length;
   const outcome =
     results.length > 1 && failures > 0
       ? t(`${failures} de ${results.length} falhou`, `${failures} of ${results.length} failed`)
-      : entry.status !== "success" && statusLabel[entry.status];
+      : entry.status !== "success" && buildStatusLabel(entry.status, t);
   const builds = entry.status === "success" ? results : [entry];
   const details = [
     outcome,
@@ -119,9 +114,7 @@ const LastResult: React.FC<ProjectSlotProps & { last: BuildHistoryEntry }> = ({ 
         }
         className="min-w-0 rounded-[6px] flex items-center gap-[6px] text-[12px] leading-[16px] text-[var(--label-secondary)] hover:text-[var(--label-primary)] cursor-pointer transition-colors"
       >
-        <span className={`shrink-0 ${status.className}`} aria-label={statusLabel[entry.status]}>
-          {status.icon}
-        </span>
+        <BuildStatusIcon status={entry.status} />
         <span className="min-w-0 truncate">{details.join(" · ")}</span>
       </button>
       {actions.map((action) => (

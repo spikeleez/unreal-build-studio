@@ -1,5 +1,5 @@
 import React from "react";
-import { getProjectCoverShortName, type GeneratedCoverPalette } from "../../utils/projectCover";
+import { getProjectInitials, type GeneratedCoverPalette } from "../../utils/projectCover";
 
 /** Left side of a card: the project image, or its generated gradient, dissolving into the card. */
 export const ProjectCover: React.FC<{
@@ -21,8 +21,8 @@ export const ProjectCover: React.FC<{
     {thumbnailUrl ? (
       <img src={thumbnailUrl} alt="" draggable={false} className="w-full h-full object-cover" />
     ) : (
-      <span className="absolute left-[16px] bottom-[4px] text-[58px] leading-[64px] font-black tracking-[-0.04em] text-white/25">
-        {getProjectCoverShortName(projectName).slice(0, 2)}
+      <span className="absolute left-[16px] bottom-[4px] text-[58px] leading-[64px] font-black tracking-[-0.04em] text-white/25 @max-[560px]:hidden">
+        {getProjectInitials(projectName)}
       </span>
     )}
   </div>

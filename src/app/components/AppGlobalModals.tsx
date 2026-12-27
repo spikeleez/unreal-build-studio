@@ -1,25 +1,35 @@
 import React from "react";
-import { AutoDetectModal } from "../../components/AutoDetectModal";
 import { McpApprovalModal } from "../../components/McpApprovalModal";
 import { PatchNotesModal } from "../../components/PatchNotesModal";
 import { ProfileImportWizardModal } from "../../components/ProfileImportWizardModal";
-import { ActiveTaskExitModal, CloseAppModal } from "../../components/TrayUI";
+import { ForgeConfirmDialog } from "../../components/ForgeUI";
+import { DetectOnPcModal } from "../../components/hub/DetectOnPcModal";
+import { CloseAppDialog } from "../../components/shell/CloseAppDialog";
+import { describeRunningTask } from "../../components/tray/runningTaskText";
 import { UpdateAvailableModal } from "../../components/UpdateAvailableModal";
 import { useElapsedSecs } from "../../hooks/useElapsedSecs";
 import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
 import { useMcpApprovals } from "../hooks/useMcpApprovals";
 
-const RunningExitModal: React.FC = () => {
-  const { closeFlow, traySnapshot } = useAppControllerContext();
-  const { runStartedAt } = useWorkspace();
+const RunningExitDialog: React.FC = () => {
+  const { closeFlow } = useAppControllerContext();
+  const { profiles, progress, runningProfileId, runStartedAt, t } = useWorkspace();
   const elapsedSecs = useElapsedSecs(closeFlow.activeTaskExitOpen ? runStartedAt : null);
+  const project = profiles.find((item) => item.id === runningProfileId);
   return (
-    <ActiveTaskExitModal
+    <ForgeConfirmDialog
       open={closeFlow.activeTaskExitOpen}
-      snapshot={traySnapshot}
-      elapsedSecs={elapsedSecs}
-      onKeepRunning={closeFlow.dismissActiveTaskExit}
-      onInterruptAndExit={() => void closeFlow.confirmCloseAnyway()}
+      title={t("Sair e cancelar a build?", "Quit and cancel the build?")}
+      message={describeRunningTask(
+        project?.name ?? t("Projeto", "Project"),
+        progress?.stage,
+        elapsedSecs,
+        t
+      )}
+      confirmLabel={t("Sair e cancelar", "Quit and cancel")}
+      cancelLabel={t("Deixar terminar", "Let it finish")}
+      onConfirm={() => void closeFlow.confirmCloseAnyway()}
+      onCancel={closeFlow.dismissActiveTaskExit}
     />
   );
 };
@@ -56,15 +66,14 @@ export const AppGlobalModals: React.FC = () => {
         }}
       />
 
-      <AutoDetectModal
+      <DetectOnPcModal
         open={autoDetect.open}
-        isFirstRun={autoDetect.firstRun}
         scanning={autoDetect.scanning}
         applying={autoDetect.applying}
         engines={engines}
+        hiddenEngines={settings.hiddenEngines ?? []}
         discoveredProjects={autoDetect.discoveredProjects}
-        existingProfiles={profiles}
-        settings={settings}
+        profiles={profiles}
         onRescan={() => void autoDetect.rescan()}
         onClose={autoDetect.dismiss}
         onApply={autoDetect.apply}
@@ -76,13 +85,13 @@ export const AppGlobalModals: React.FC = () => {
         onRespond={(approved, remember) => void mcpApprovals.respond(approved, remember)}
       />
 
-      <CloseAppModal
+      <CloseAppDialog
         open={closeFlow.closeDialogOpen}
         onCancel={closeFlow.cancelCloseDialog}
         onConfirm={(choice, remember) => void closeFlow.confirmCloseChoice(choice, remember)}
       />
 
-      <RunningExitModal />
+      <RunningExitDialog />
 
       <PatchNotesModal
         open={patchNotes.open}

@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { runsApi } from "../../api/runs";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
-import type { BuildHistoryEntry, BuildProfile } from "../../types/models";
+import type { BuildHistoryEntry } from "../../types/models";
 import { describeSteamResult, steamBuildsUrl } from "../../utils/steamBranch";
 
 export interface SteamReleaseAction {
@@ -13,13 +13,15 @@ export interface SteamReleaseAction {
 }
 
 /** What puts an uploaded build on the default branch: the publisher key, the phone or the Steamworks site. */
-export function useSteamRelease(
-  profile: BuildProfile,
-  entry: BuildHistoryEntry
-): SteamReleaseAction[] {
+export function useSteamRelease(entry: BuildHistoryEntry): SteamReleaseAction[] {
   const { t } = useI18n();
-  const { globalSecrets, setHistory, showToast } = useWorkspace();
+  const { globalSecrets, profiles, setHistory, showToast } = useWorkspace();
   const [busy, setBusy] = useState(false);
+
+  const appId =
+    entry.steamAppId ??
+    profiles.find((profile) => profile.id === entry.profileId)?.steamConfig.appId ??
+    "";
 
   const update = async (request: Promise<BuildHistoryEntry[]>) => {
     setBusy(true);
@@ -54,7 +56,7 @@ export function useSteamRelease(
     {
       id: "site",
       label: t("Publicar no site", "Publish on the site"),
-      run: () => void openUrl(steamBuildsUrl(entry.steamAppId ?? profile.steamConfig.appId)),
+      run: () => void openUrl(steamBuildsUrl(appId)),
     },
     {
       id: "confirm",

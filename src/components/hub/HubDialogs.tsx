@@ -3,6 +3,7 @@ import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { BuildProfile } from "../../types/models";
 import { getEngineFolderLabel } from "../../utils/format";
+import { countOf } from "../../utils/plural";
 import { ForgeConfirmDialog } from "../ForgeUI";
 import { AddEngineModal } from "./AddEngineModal";
 import { ProjectAuditModal, type ProjectFixRequest } from "./ProjectAuditModal";
@@ -45,7 +46,10 @@ const RemovalDialog: React.FC<{
               `${getEngineFolderLabel(request.engine)} saiu do Hub.`,
               `${getEngineFolderLabel(request.engine)} left the Hub.`
             )
-          : t(`${removed} projeto(s) removido(s) do Hub.`, `${removed} project(s) removed from the Hub.`)
+          : t(
+              `${countOf(removed, "projeto removido", "projetos removidos")} do Hub.`,
+              `${countOf(removed, "project", "projects")} removed from the Hub.`
+            )
       );
       onRemoved();
     } catch (e) {
@@ -58,10 +62,19 @@ const RemovalDialog: React.FC<{
 
   const names = shown ? listNames(shown.profiles) : "";
   const engineLabel = shown?.engine ? getEngineFolderLabel(shown.engine) : null;
-  const keepNote = t(
-    "Os arquivos dos projetos, o histórico e as builds no disco não são apagados.",
-    "Project files, history and builds on disk are not deleted."
-  );
+  const removesOne = shown?.profiles.length === 1;
+  const settingsNote = removesOne
+    ? t("As configurações dele neste app são apagadas.", "Its settings in this app are deleted.")
+    : t("As configurações deles neste app são apagadas.", "Their settings in this app are deleted.");
+  const keepNote = removesOne
+    ? t(
+        "Os arquivos do projeto, o histórico e as builds no disco continuam.",
+        "The project files, history and builds on disk stay."
+      )
+    : t(
+        "Os arquivos dos projetos, o histórico e as builds no disco continuam.",
+        "The project files, history and builds on disk stay."
+      );
 
   return (
     <ForgeConfirmDialog
@@ -79,8 +92,8 @@ const RemovalDialog: React.FC<{
       }
       message={
         engineLabel && names
-          ? `${t(`Estes projetos saem junto: ${names}.`, `These projects leave with it: ${names}.`)} ${keepNote}`
-          : `${t("As configurações deste app para eles são apagadas.", "The settings this app keeps for them are deleted.")} ${keepNote}`
+          ? `${t(`Sai junto: ${names}.`, `Also leaves: ${names}.`)} ${settingsNote} ${keepNote}`
+          : `${settingsNote} ${keepNote}`
       }
       confirmLabel={t("Remover", "Remove")}
       cancelLabel={t("Cancelar", "Cancel")}
@@ -120,7 +133,7 @@ export const HubDialogs: React.FC<HubDialogsState & { onProjectsRemoved: () => v
     await refreshHubProjects();
     showToast(
       t(
-        `Projetos verificados: ${relinked} movido(s), ${removed} removido(s).`,
+        `Projetos verificados: ${countOf(relinked, "movido", "movidos")}, ${countOf(removed, "removido", "removidos")}.`,
         `Projects checked: ${relinked} moved, ${removed} removed.`
       )
     );

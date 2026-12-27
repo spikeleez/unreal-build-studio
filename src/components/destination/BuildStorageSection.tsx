@@ -4,6 +4,7 @@ import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { OutputConfig, OutputRetentionPolicy } from "../../types/models";
 import { formatBytes } from "../../utils/format";
+import { countOf } from "../../utils/plural";
 import {
   ForgeButton,
   ForgeCheckbox,
@@ -139,8 +140,8 @@ export const BuildStorageSection: React.FC<{
         open={confirming}
         busy={deleting}
         title={t(
-          `Apagar ${selected.length} build(s) deste PC?`,
-          `Delete ${selected.length} build(s) from this PC?`
+          `Apagar ${countOf(selected.length, "build", "builds")} deste PC?`,
+          `Delete ${countOf(selected.length, "build", "builds")} from this PC?`
         )}
         message={t(
           "Pastas e .zip somem de vez. O histórico, os logs e o que já está na Steam ou no Drive continuam.",

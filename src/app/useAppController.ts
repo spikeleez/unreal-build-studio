@@ -45,6 +45,7 @@ import { useWorkspaceBootstrap } from "./hooks/useWorkspaceBootstrap";
 import { describeMcpProfileChange } from "./services/mcpNotifications";
 import { runAccentRevealTransition, runThemeRevealTransition } from "./services/themeTransition";
 import type { OpenSurface } from "./surfaces/surfaceTypes";
+import { countOf } from "../utils/plural";
 
 /** Composes the state of the app. Each concern lives in its own hook; only the wiring is here. */
 export function useAppController() {
@@ -269,8 +270,8 @@ export function useAppController() {
       await environment.refreshDiskAndSdk(activeProfile, settingsRef.current);
       showToast(
         t(
-          `${found.engines.length} engine(s) e ${found.ides.length} IDE(s) encontradas.`,
-          `Found ${found.engines.length} engine(s) and ${found.ides.length} IDE(s).`
+          `Encontrei ${countOf(found.engines.length, "engine", "engines")} e ${countOf(found.ides.length, "editor", "editores")} de código.`,
+          `Found ${countOf(found.engines.length, "engine", "engines")} and ${countOf(found.ides.length, "code editor", "code editors")}.`
         )
       );
     } catch (e) {

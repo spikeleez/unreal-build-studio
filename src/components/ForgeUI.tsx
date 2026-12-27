@@ -327,6 +327,23 @@ export const ForgeSwitch: React.FC<{
   );
 };
 
+/** Box of a checkbox, for rows that are the checkbox themselves. The parent needs the `group` class. */
+export const ForgeCheckboxMark: React.FC<{ checked: boolean }> = ({ checked }) => (
+  <span
+    className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[6px] border transition-all duration-150 group-active:scale-90 ${
+      checked
+        ? "forge-btn-primary border-transparent"
+        : "bg-[var(--surface-input)] border-[var(--border-control)] group-hover:border-[var(--label-secondary)]"
+    }`}
+  >
+    <Check
+      className={`w-[12px] h-[12px] stroke-[2.8] transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
+        checked ? "scale-100" : "scale-0"
+      }`}
+    />
+  </span>
+);
+
 export const ForgeCheckbox: React.FC<{
   checked: boolean;
   onChange: (checked: boolean) => void;
@@ -344,19 +361,7 @@ export const ForgeCheckbox: React.FC<{
     onClick={() => onChange(!checked)}
     className="inline-flex items-center gap-[10px] py-[2px] text-left cursor-pointer disabled:opacity-45 group"
   >
-    <span
-      className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[6px] border transition-all duration-150 group-active:scale-90 ${
-        checked
-          ? "forge-btn-primary border-transparent"
-          : "bg-[var(--surface-input)] border-[var(--border-control)] group-hover:border-[var(--label-secondary)]"
-      }`}
-    >
-      <Check
-        className={`w-[12px] h-[12px] stroke-[2.8] transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
-          checked ? "scale-100" : "scale-0"
-        }`}
-      />
-    </span>
+    <ForgeCheckboxMark checked={checked} />
     {label && (
       <span className="text-[13px] leading-[16px] text-[var(--label-primary)]">{label}</span>
     )}
@@ -446,7 +451,17 @@ export const ForgeModal: React.FC<{
   footer?: React.ReactNode;
   maxWidth?: string;
   dismissible?: boolean;
-}> = ({ open, onClose, children, footer, maxWidth = "max-w-[560px]", dismissible = true }) => {
+  /** Accessible name. */
+  label?: string;
+}> = ({
+  open,
+  onClose,
+  children,
+  footer,
+  maxWidth = "max-w-[560px]",
+  dismissible = true,
+  label,
+}) => {
   const motionTokens = useMotionTokens();
   const accent = useProjectAccentProps();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -473,6 +488,7 @@ export const ForgeModal: React.FC<{
             {...motionTokens.dialog}
             role="dialog"
             aria-modal="true"
+            aria-label={label}
             tabIndex={-1}
             className={`outline-none w-full ${maxWidth} max-h-[calc(100vh-48px)] overflow-hidden rounded-[16px] border border-[var(--divider)] forge-ambient-window shadow-[var(--shadow-popover)] flex flex-col ${accent.className}`}
             style={accent.style}
@@ -525,6 +541,7 @@ export const ForgeConfirmDialog: React.FC<ForgeConfirmDialogProps> = ({
     open={open}
     onClose={onCancel}
     dismissible={!busy}
+    label={title}
     maxWidth="max-w-[460px]"
     footer={
       <>

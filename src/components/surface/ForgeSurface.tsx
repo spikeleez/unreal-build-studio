@@ -173,6 +173,7 @@ export const SurfaceDisclosure: React.FC<SurfaceDisclosureProps> = ({
   const motionTokens = useMotionTokens();
   const contentId = useId();
   const sectionRef = useRef<HTMLElement>(null);
+  const openedByClickRef = useRef(false);
   const [open, setOpen] = useState(() => revealed || readDisclosure(id, defaultOpen));
 
   useEffect(() => {
@@ -181,7 +182,14 @@ export const SurfaceDisclosure: React.FC<SurfaceDisclosureProps> = ({
     sectionRef.current?.scrollIntoView({ block: "start" });
   }, [revealed]);
 
+  const revealContent = () => {
+    if (!openedByClickRef.current) return;
+    openedByClickRef.current = false;
+    sectionRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+
   const toggle = () => {
+    openedByClickRef.current = !open;
     writeDisclosure(id, !open);
     setOpen(!open);
   };
@@ -223,6 +231,7 @@ export const SurfaceDisclosure: React.FC<SurfaceDisclosureProps> = ({
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={motionTokens.disclosure}
+            onAnimationComplete={revealContent}
             className="overflow-hidden"
           >
             <div
