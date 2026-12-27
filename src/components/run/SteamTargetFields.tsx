@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
-import type { BuildProfile } from "../../types/models";
+import type { BuildProfile, SteamDepotConfig } from "../../types/models";
 import { knownSteamBranches, resolveDepotIds } from "../../utils/buildSteps";
 import { isDefaultSteamBranch } from "../../utils/steamBranch";
 import { ForgeCheckbox, ForgeFieldLabel } from "../ForgeUI";
@@ -10,6 +10,10 @@ import { ChoicePills } from "./ChoicePills";
 import { SteamDefaultPublishField } from "./SteamDefaultPublishField";
 
 const MAX_LISTED_BRANCHES = 6;
+
+function depotName({ label, depotId }: SteamDepotConfig): string {
+  return [label.trim(), depotId.trim()].filter(Boolean).join(" · ") || "Depot";
+}
 
 const NewBranchField: React.FC<{ onCommit: (branch: string) => void }> = ({ onCommit }) => {
   const { t } = useI18n();
@@ -102,15 +106,21 @@ export const SteamTargetFields: React.FC<StepFieldsProps & { profile: BuildProfi
             {t("Configurar", "Configure")}
           </button>
         </div>
-        {depots.map((depot) => (
-          <ForgeCheckbox
-            key={depot.id}
-            checked={depotIds.includes(depot.id)}
-            disabled={depotIds.length === 1 && depotIds[0] === depot.id}
-            onChange={(selected) => toggleDepot(depot.id, selected)}
-            label={[depot.label.trim(), depot.depotId.trim()].filter(Boolean).join(" · ") || "Depot"}
-          />
-        ))}
+        {depots.length === 1 && (
+          <span className="text-[13px] leading-[18px] text-[var(--label-primary)]">
+            {depotName(depots[0])}
+          </span>
+        )}
+        {depots.length > 1 &&
+          depots.map((depot) => (
+            <ForgeCheckbox
+              key={depot.id}
+              checked={depotIds.includes(depot.id)}
+              disabled={depotIds.length === 1 && depotIds[0] === depot.id}
+              onChange={(selected) => toggleDepot(depot.id, selected)}
+              label={depotName(depot)}
+            />
+          ))}
         {depots.length === 0 && (
           <span className="text-[12px] leading-[16px] text-[var(--label-secondary)]">
             {t("Nenhum depot configurado ainda.", "No depots configured yet.")}
