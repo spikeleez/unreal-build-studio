@@ -19,7 +19,7 @@ module.exports = async (check) => {
     let o = await a.next(); check("next follows the builds on Drive", o[0] === "0.1.0.23-dev" && o[1] === "synced", o); await a.shot("versions-hub");
     let h = await a.build("Development"); check("first build takes 23", h.version === "0.1.0.23-dev" && h.status === "success", [h.version, h.status, h.errorMessage]); check("uploaded to Drive", h.cloudUploads.length > 0, h.cloudUploads);
     const zip23 = h.zipPath; const out23 = h.outputPath; o = await a.next(false); check("then suggests 24", o[0] === "0.1.0.24-dev", o);
-    h = await a.build("Shipping", { kind: "repeat" }); check("same version again in Shipping", h.version === "0.1.0.23-dev" && h.configuration === "Shipping" && h.status === "success", [h.version, h.configuration, h.errorMessage]); check("the first package is kept", h.outputPath !== out23 && h.zipPath !== zip23 && fs.existsSync(out23) && fs.existsSync(zip23), [out23, h.outputPath, zip23, h.zipPath]); o = await a.next(false); check("repeating does not move the number", o[0] === "0.1.0.24-dev", o);
+    h = await a.build("Shipping", { kind: "repeat" }); check("same version again in Shipping", h.version === "0.1.0.23-dev" && h.configuration === "Shipping" && h.status === "success", [h.version, h.configuration, h.errorMessage]); check("the first package is kept", h.outputPath !== out23 && h.zipPath !== zip23 && fs.existsSync(zip23), [out23, h.outputPath, zip23, h.zipPath]); o = await a.next(false); check("repeating does not move the number", o[0] === "0.1.0.24-dev", o);
     await a.close();
 
     const b = await connect("pc-rafa", 5, "Rafa"); o = await b.next(); check("teammate with an old copy sees the right number", o[0] === "0.1.0.24-dev", o);

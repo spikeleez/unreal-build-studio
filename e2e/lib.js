@@ -26,8 +26,8 @@ async function seed(a, patch = {}) {
 }
 const profile = async (a, id) => (await a.invoke("list_profiles")).find((x) => x.id === id);
 const filesUnder = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => (f.parentPath || f.path) + "\\" + f.name) : []);
-async function launch(machine = "appdata") {
-  const app = spawn(process.env.UBS_EXE, [], { env: { ...process.env, APPDATA: "C:\\fake\\" + machine, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" }, stdio: ["ignore", fs.openSync(OUT + "\\app.log", "a"), fs.openSync(OUT + "\\app.log", "a")] });
+async function launch(machine = "appdata", exe = process.env.UBS_EXE) {
+  const app = spawn(exe, [], { env: { ...process.env, APPDATA: "C:\\fake\\" + machine, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=9222" }, stdio: ["ignore", fs.openSync(OUT + "\\app.log", "a"), fs.openSync(OUT + "\\app.log", "a")] });
   let browser = null;
   for (let i = 0; i < 40 && !browser; i++) { await sleep(1000); browser = await chromium.connectOverCDP("http://127.0.0.1:9222").catch(() => null); }
   if (!browser) { diagnose(); app.kill(); throw new Error("WebView2 did not open the debugging port"); }
