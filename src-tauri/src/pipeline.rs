@@ -1,6 +1,6 @@
 use crate::build_packages::{
-    entry_id_of, package_staging_root, prepare_package, resolve_upload_content, PrepareStep,
-    PreparedPackage, UploadContent,
+    deliveries_of, entry_id_of, package_staging_root, prepare_package, replaces_older_build,
+    resolve_upload_content, PackageDeliveries, PrepareStep, PreparedPackage, UploadContent,
 };
 use crate::build_source::{
     builds_without_repository, sync_repository_for_build, BuildCopyLocation, BuildSourceRequest,
@@ -19,18 +19,18 @@ use crate::discovery::{
 use crate::git_ops::{create_build_tag, inspect_git_repo};
 use crate::hooks::{HookContext, HookRunner};
 use crate::notifications::{BuildNotification, BuildNotifier};
-use crate::plan::PipelinePlan;
+use crate::plan::{uses_finished_build, PipelinePlan};
 use crate::preflight::{format_blocking_errors, run_preflight, PreflightInput};
 use crate::models::{
     BuildBatch, BuildConfiguration, BuildHistoryEntry, BuildProfile, BuildSource, BuildStatus,
-    BuildTrigger, BuildVersionPin, CloudUploadRecord, EnqueueBuildRequest, GlobalSettings, HookStage,
+    BuildTrigger, BuildVersionPin, EnqueueBuildRequest, GlobalSettings, HookStage,
     PackageStorage, PackagedBuild, PipelineActionMode, PipelineProgressEvent,
     PipelineStageCompletedEvent, PreflightStatus, ProfileSecrets, ScheduleBuildOverrides,
-    SteamLiveStatus, SteamSdkInfo, StoredBuildCopy, WebhookTestResult, STEAM_STAGE, UNREAL_STAGE,
+    SteamLiveStatus, SteamSdkInfo, WebhookTestResult, STEAM_STAGE, UNREAL_STAGE,
 };
 use crate::output_mgr::{
-    cleanup_folder_after_zip, compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, resolve_output_layout,
-    resolve_zip_path_for_output, OutputRenderContext, RetentionScope,
+    cleanup_folder_after_zip, compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, existing_group_dir,
+    resolve_output_layout, resolve_zip_path_for_output, OutputRenderContext, RetentionScope,
 };
 use crate::queue_dispatcher::pin_batch_commit;
 use crate::run_version::{reserve_run_version, settle_run_version, RunVersion};
@@ -104,6 +104,12 @@ impl PipelineRun {
         }
     }
 
+    /// Continues a build that failed after Unreal finished, instead of making one.
+    fn delivers_finished_build(&self) -> bool {
+        matches!(self.mode, PipelineActionMode::FullPipeline | PipelineActionMode::UnrealOnly)
+            && self.source.is_some()
+    }
+
     fn batch_id(&self) -> Option<&str> {
         self.batch.as_ref().map(|batch| batch.id.as_str())
     }
@@ -142,18 +148,22 @@ pub fn execute_pipeline(
     let sink = LogSink::new(app.clone(), run_id.clone(), &timing.log_file_path);
     let mut artifacts = RunArtifacts::default();
 
-    let content = needs_package(&run.mode).then(|| {
+    let content = uses_finished_build(&run.mode, run.source.as_ref()).then(|| {
         let history = load_history(&data_dir).unwrap_or_default();
         let found = resolve_upload_content(&run.profile, run.source.as_ref(), run.batch_id(), &history);
         if let Ok(UploadContent::Package(build)) = &found {
             run.adopt_package(build);
             let source_entry = history.iter().find(|entry| entry_id_of(build) == Some(&entry.id));
+            if let Some(entry) = source_entry {
+                artifacts.deliveries = deliveries_of(&entry.id, &history, &|path| path.exists());
+                artifacts.replaces_older_build = replaces_older_build(entry, &history);
+            }
             artifacts.record_package(build, source_entry);
         }
         found
     });
 
-    let compiles = PipelinePlan::for_mode(&run.mode, &run.profile).run_unreal;
+    let compiles = PipelinePlan::for_run(&run.mode, &run.profile, run.source.as_ref()).run_unreal;
     if compiles {
         emit_progress(&app, &run_id, "Versão", 1, 1, 2, "Decidindo a versão da build...", true, None);
     }
@@ -331,11 +341,6 @@ fn is_build_mode(mode: &PipelineActionMode) -> bool {
     )
 }
 
-/// Modes that work with a build made earlier.
-fn needs_package(mode: &PipelineActionMode) -> bool {
-    matches!(mode, PipelineActionMode::SteamOnly | PipelineActionMode::ZipOnly)
-}
-
 fn report_notifications(sink: &LogSink, results: &[WebhookTestResult]) {
     for res in results {
         sink.emit("notify", if res.ok { "info" } else { "warn" }, &res.message);
@@ -379,11 +384,11 @@ struct RunArtifacts {
     engine_version: String,
     config_variant: Option<String>,
     output_dir: Option<PathBuf>,
-    zip_path: Option<String>,
     size_bytes: u64,
-    copies: Vec<StoredBuildCopy>,
-    cloud_uploads: Vec<CloudUploadRecord>,
+    /// Starts with what earlier runs already did, when the run works with a package made before.
+    deliveries: PackageDeliveries,
     source_entry_id: Option<String>,
+    replaces_older_build: bool,
     steam: SteamDelivery,
 }
 
@@ -400,7 +405,7 @@ impl RunArtifacts {
     fn record_package(&mut self, build: &PackagedBuild, source_entry: Option<&BuildHistoryEntry>) {
         match build.storage {
             PackageStorage::Folder => self.output_dir = Some(PathBuf::from(&build.location)),
-            PackageStorage::Zip => self.zip_path = Some(build.location.clone()),
+            PackageStorage::Zip => self.deliveries.zip_path = Some(build.location.clone()),
             PackageStorage::Drive => {}
         }
         self.config_variant = build.config_variant.clone();
@@ -408,10 +413,6 @@ impl RunArtifacts {
         if let Some(entry) = source_entry {
             self.source_entry_id = Some(entry.id.clone());
             self.engine_version = entry.engine_version.clone();
-            self.cloud_uploads = entry.cloud_uploads.clone();
-            if self.zip_path.is_none() {
-                self.zip_path = entry.zip_path.clone();
-            }
         }
     }
 
@@ -422,13 +423,14 @@ impl RunArtifacts {
         let Some(folder) = self.output_dir.clone() else {
             return;
         };
-        let zip_path = self.zip_path.as_deref().map(PathBuf::from);
+        let zip_path = self.deliveries.zip_path.as_deref().map(PathBuf::from);
         let owns_build = self.stages_executed.iter().any(|stage| stage == UNREAL_STAGE)
+            || run.delivers_finished_build()
             || (run.mode == PipelineActionMode::SteamOnly
                 && (run.source == Some(BuildSource::Batch)
                     || folder.starts_with(resolve_auto_cloud_staging_root())));
 
-        if owns_build && !self.cloud_uploads.is_empty() && cfg.cloud_target.delete_local_after_upload {
+        if owns_build && !self.deliveries.cloud_uploads.is_empty() && cfg.cloud_target.delete_local_after_upload {
             cleanup_local_artifacts_after_cloud_upload(cfg, &folder, zip_path.as_deref(), |l, m| {
                 sink.emit("cloud", l, m)
             });
@@ -496,7 +498,7 @@ impl RunArtifacts {
             output_path: output_dir
                 .map(|dir| dir.to_string_lossy().to_string())
                 .unwrap_or_default(),
-            zip_path: self.zip_path.clone(),
+            zip_path: self.deliveries.zip_path.clone(),
             output_size_bytes: match output_dir {
                 Some(dir) if self.size_bytes == 0 => dir_size_bytes(dir),
                 _ => self.size_bytes,
@@ -518,8 +520,8 @@ impl RunArtifacts {
             maps_used: profile.unreal_config.selected_maps.clone(),
             trigger: run.trigger.clone(),
             config_variant: self.config_variant.clone(),
-            copies: self.copies.clone(),
-            cloud_uploads: self.cloud_uploads.clone(),
+            copies: self.deliveries.copies.clone(),
+            cloud_uploads: self.deliveries.cloud_uploads.clone(),
             batch: run.batch.as_ref().map(BuildBatch::info),
             steam_target_branch: self.steam.target_branch.clone(),
             steam_live: self.steam.live,
@@ -692,6 +694,8 @@ fn persist_post_build_versioning(
     }
 }
 
+const PACKAGE_STAGE: &str = "Preparar Build";
+
 /// Puts the files of a build made earlier on disk, downloading and extracting them when needed.
 fn open_package(
     app: &AppHandle,
@@ -706,7 +710,7 @@ fn open_package(
     if run.mode == PipelineActionMode::ZipOnly && build.storage != PackageStorage::Folder {
         return Err(format!("A build {identity} já está em .zip: {}", build.location));
     }
-    sink.emit("steam", "info", &format!("Build escolhida: {identity} ({})", build.location));
+    sink.emit("output", "info", &format!("Build escolhida: {identity} ({})", build.location));
 
     let is_cancelled = || control.cancelled.load(Ordering::SeqCst);
     let staging_dir = package_staging_root().join(control.run_id.chars().take(8).collect::<String>());
@@ -734,12 +738,12 @@ fn open_package(
             };
             if logged_step != Some(step) {
                 logged_step = Some(step);
-                sink.emit("steam", "info", &format!("{label}..."));
+                sink.emit("output", "info", &format!("{label}..."));
             }
             emit_progress(
                 app,
                 &control.run_id,
-                STEAM_STAGE,
+                PACKAGE_STAGE,
                 1,
                 total_stages,
                 (start + f64::from(percent) * span / 100.0) as u8,
@@ -756,11 +760,8 @@ fn drive_file_id(data_dir: &Path, build: &PackagedBuild) -> Option<String> {
     if let BuildSource::Drive { file_id, .. } = &build.source {
         return Some(file_id.clone());
     }
-    let entry_id = entry_id_of(build)?;
-    load_history(data_dir)
-        .ok()?
-        .into_iter()
-        .find(|entry| entry.id == entry_id)?
+    let history = load_history(data_dir).ok()?;
+    deliveries_of(entry_id_of(build)?, &history, &|path| path.exists())
         .cloud_uploads
         .into_iter()
         .next()
@@ -873,7 +874,10 @@ fn execute_inner(
     let inspection = inspect_uproject(&profile.uproject_path)?;
     let engines = discover_unreal_engines(&settings.custom_engines);
 
-    let mut plan = PipelinePlan::for_mode(mode, profile);
+    let mut plan = PipelinePlan::for_run(mode, profile, run.source.as_ref());
+    if run.delivers_finished_build() {
+        plan = plan.without_finished(&artifacts.deliveries);
+    }
     if *mode != PipelineActionMode::GitOnly
         && builds_without_repository(&profile.git_config, Path::new(&inspection.project_dir))
     {
@@ -1046,6 +1050,12 @@ fn execute_inner(
         ctx.set("BRANCH", branch_label.clone());
         ctx.set("COMMIT", commit_hash.clone());
         ctx.set("SHORT_COMMIT", short_commit.clone());
+        if let Some(zip_path) = &artifacts.deliveries.zip_path {
+            ctx.set("ZIP_PATH", zip_path.clone());
+        }
+        if let Some(upload) = artifacts.deliveries.cloud_uploads.first() {
+            ctx.set("CLOUD_LINK", upload.web_view_link.clone());
+        }
     }
     if branch_label.trim().is_empty() {
         branch_label = "local".to_string();
@@ -1098,9 +1108,18 @@ fn execute_inner(
         }
         _ => None,
     };
-    let (output_dir, group_dir_opt) = match &package {
-        Some(package) => (package.dir.clone(), None),
-        None => (resolved_layout.output_dir, resolved_layout.group_dir),
+    let (output_dir, group_dir_opt, zip_path) = match &package {
+        Some(package) => {
+            let group_dir = existing_group_dir(&resolved_layout.root_dir, &package.dir);
+            let zip_path = resolve_zip_path_for_output(
+                &profile.output_config,
+                &out_ctx,
+                &package.dir,
+                group_dir.as_deref(),
+            );
+            (package.dir.clone(), group_dir, zip_path)
+        }
+        None => (resolved_layout.output_dir, resolved_layout.group_dir, resolved_layout.zip_path),
     };
 
     if artifacts.engine_version.is_empty() {
@@ -1226,8 +1245,9 @@ fn execute_inner(
         }
         restore_config_variant(variant_session, sink);
 
-        artifacts.stages_executed.push(UNREAL_STAGE.to_string());
+        // A build its own hook rejected, such as a failed signing, is not ready to be sent anywhere.
         hooks.run(HookStage::AfterUnreal, &artifacts.hook_context)?;
+        artifacts.stages_executed.push(UNREAL_STAGE.to_string());
         if total_stages > 1 && stage_idx < total_stages {
             emit_stage_completed(
                 app,
@@ -1271,15 +1291,9 @@ fn execute_inner(
             true,
             None,
         );
-        let zpath = resolve_zip_path_for_output(
-            &profile.output_config,
-            &out_ctx,
-            &output_dir,
-            group_dir_opt.as_deref(),
-        );
-        compress_folder_to_zip(&output_dir, &zpath, |l, m| sink.emit("zip", l, m))?;
-        artifacts.zip_path = Some(zpath.to_string_lossy().to_string());
-        artifacts.hook_context.set("ZIP_PATH", zpath.to_string_lossy().to_string());
+        compress_folder_to_zip(&output_dir, &zip_path, |l, m| sink.emit("zip", l, m))?;
+        artifacts.deliveries.zip_path = Some(zip_path.to_string_lossy().to_string());
+        artifacts.hook_context.set("ZIP_PATH", zip_path.to_string_lossy().to_string());
         artifacts.stages_executed.push("ZIP".to_string());
         hooks.run(HookStage::AfterZip, &artifacts.hook_context)?;
         if total_stages > 1 && stage_idx < total_stages {
@@ -1307,13 +1321,13 @@ fn execute_inner(
             true,
             None,
         );
-        artifacts.copies = storage_targets::run_copy_stage(
+        artifacts.deliveries.copies = storage_targets::run_copy_stage(
             data_dir,
             profile,
             settings,
             &resolved_layout.root_dir,
             &output_dir,
-            artifacts.zip_path.as_deref().map(Path::new),
+            artifacts.deliveries.zip_path.as_deref().map(Path::new),
             |l, m| sink.emit("copy", l, m),
         );
         artifacts.stages_executed.push("Destinos".to_string());
@@ -1350,9 +1364,9 @@ fn execute_inner(
             &resolved_layout.root_dir,
             group_dir_opt.as_deref(),
             &output_dir,
-            artifacts.zip_path.as_deref().map(Path::new),
-            &resolved_layout.zip_path,
-            version.is_some_and(|version| version.replaces_build),
+            artifacts.deliveries.zip_path.as_deref().map(Path::new),
+            &zip_path,
+            artifacts.replaces_older_build || version.is_some_and(|version| version.replaces_build),
             |l, m| sink.emit("cloud", l, m),
             |pct, msg| {
                 let scaled = 82 + ((pct as f64 / 100.0) * 14.0).round() as u8;
@@ -1373,7 +1387,7 @@ fn execute_inner(
                 artifacts
                     .hook_context
                     .set("CLOUD_LINK", rec.web_view_link.clone());
-                artifacts.cloud_uploads.push(rec);
+                artifacts.deliveries.cloud_uploads.push(rec);
                 artifacts.stages_executed.push("Google Drive".to_string());
                 if total_stages > 1 && stage_idx < total_stages {
                     emit_stage_completed(
@@ -1466,7 +1480,9 @@ fn execute_inner(
 
     let used_build_number = profile.version_config.build_number;
 
-    if run_git && profile.git_config.tag_on_success && !commit_hash.is_empty() {
+    let finishes_build =
+        run_git || (run.delivers_finished_build() && profile.git_config.enabled_in_pipeline);
+    if finishes_build && profile.git_config.tag_on_success && !commit_hash.is_empty() {
         let tag_name = render_tag_name(
             &profile.git_config.tag_pattern,
             &version_str,

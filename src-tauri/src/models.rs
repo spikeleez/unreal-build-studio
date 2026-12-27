@@ -1662,7 +1662,7 @@ pub struct BuildHistoryEntry {
     pub steam_target_branch: Option<String>,
     #[serde(default)]
     pub steam_live: Option<SteamLiveStatus>,
-    /// History entry of the package a Steam-only run uploaded.
+    /// History entry of the package a run that did not compile worked with.
     #[serde(default)]
     pub source_entry_id: Option<String>,
     /// What started the run, to start it again.
@@ -1691,6 +1691,13 @@ impl BuildHistoryEntry {
             && !self.output_path.trim().is_empty()
             && !self.has_packaged_build()
             && !self.is_steam_only()
+            && !self.used_finished_build()
+    }
+
+    /// Whether the run worked with a build made earlier, whose files are not its own.
+    pub fn used_finished_build(&self) -> bool {
+        self.source_entry_id.is_some()
+            || self.request.as_ref().is_some_and(|request| request.source.is_some())
     }
 }
 

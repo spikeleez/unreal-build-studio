@@ -10,6 +10,7 @@ interface StageInfo {
 
 /** Stage names sent by `pipeline.rs`, with the text shown for each one. */
 const STAGES: Readonly<Record<string, StageInfo>> = {
+  "Preparar Build": { kind: "prepare", pt: "Preparando a build", en: "Preparing the build" },
   "Git Sync": { kind: "git", pt: "Atualizando o repositório", en: "Updating the repository" },
   "Generate Project Files": {
     kind: "unreal",

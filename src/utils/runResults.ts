@@ -1,4 +1,5 @@
-import type { BuildHistoryEntry } from "../types/models";
+import type { Translate } from "../app/types";
+import type { BuildHistoryEntry, BuildProfile } from "../types/models";
 
 /** Mirrors `models::UNREAL_STAGE`. */
 const UNREAL_STAGE = "Unreal Build";
@@ -30,11 +31,34 @@ export function isWaitingToGoLive(entry: BuildHistoryEntry): boolean {
   return entry.steamUploaded && Boolean(entry.steamLive) && entry.steamLive !== "live";
 }
 
-/** Whether running the entry again only uploads what it already built. */
-export function onlyUploadIsMissing(entry: BuildHistoryEntry): boolean {
+export type BuildDelivery = "drive" | "steam";
+
+/** Where a finished build still has to go because the run stopped before it got there. */
+export function findMissingDeliveries(
+  entry: BuildHistoryEntry,
+  profile: BuildProfile
+): BuildDelivery[] {
+  const hasBuild = entry.stagesExecuted.includes(UNREAL_STAGE) || Boolean(entry.sourceEntryId);
+  if (!hasBuild || entry.status === "success") return [];
+
+  const goesToDrive =
+    entry.request?.mode !== "steam_only" &&
+    profile.outputConfig.cloudTarget?.mode === "google_drive";
   const goesToSteam =
     Boolean(entry.steamTargetBranch) || entry.request?.overrides?.steamUpload === true;
-  return goesToSteam && !entry.steamUploaded && entry.stagesExecuted.includes(UNREAL_STAGE);
+  const missing: BuildDelivery[] = [];
+  if (goesToDrive && !entry.cloudUploads?.length) missing.push("drive");
+  if (goesToSteam && !entry.steamUploaded) missing.push("steam");
+  return missing;
+}
+
+export function describeMissingDeliveries(missing: BuildDelivery[], t: Translate): string {
+  if (missing.length > 1) {
+    return t("Build pronta, faltaram o Drive e a Steam", "Build ready, Drive and Steam are missing");
+  }
+  return missing[0] === "drive"
+    ? t("Build pronta, faltou o Drive", "Build ready, Drive is missing")
+    : t("Build pronta, faltou a Steam", "Build ready, Steam is missing");
 }
 
 /** `Shipping → default`: what a run made and where it goes. */
