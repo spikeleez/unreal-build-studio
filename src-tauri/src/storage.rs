@@ -257,7 +257,7 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             version_template: "{major}.{minor}.{patch}".to_string(),
             steam_desc_template: "v{version} (Build #{build}) | {branch}@{shortCommit}".to_string(),
             release_notes: String::new(),
-            smart_increment_mode: crate::models::SmartIncrementMode::AutoPatch,
+            smart_increment_mode: crate::models::SmartIncrementMode::BuildOnly,
             skip_failed_builds: true,
             version_ledger: None,
         },
@@ -785,6 +785,7 @@ mod history_tests {
             steam_target_branch: None,
             steam_live: None,
             source_entry_id: None,
+            request: None,
         }
     }
 

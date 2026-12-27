@@ -9,6 +9,7 @@ use std::time::Duration;
 const SET_BUILD_LIVE_URL: &str = "https://partner.steam-api.com/ISteamApps/SetAppBuildLive/v2/";
 const PARTNER_APPS_URL: &str =
     "https://partner.steam-api.com/ISteamApps/GetPartnerAppListForWebAPIKey/v2/";
+const APP_BETAS_URL: &str = "https://partner.steam-api.com/ISteamApps/GetAppBetas/v1/";
 /// Name of the `default` branch in the Web API.
 const PUBLIC_BRANCH: &str = "public";
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -75,17 +76,28 @@ fn request_release(
 
 /// Checks that a publisher key is accepted by Steam and covers the given app. Blocking.
 pub fn check_publisher_key(key: &str, app_id: &str) -> Result<(), String> {
-    run_request(async {
-        let response = build_http_client(REQUEST_TIMEOUT)?
-            .get(PARTNER_APPS_URL)
-            .query(&[("key", key)])
-            .send()
-            .await
-            .map_err(|e| format!("Sem resposta da Steam: {}", e.without_url()))?;
-        let status = response.status().as_u16();
-        let body = response.text().await.unwrap_or_default();
-        interpret_apps(status, &body, app_id)
-    })
+    let (status, body) = run_request(get(PARTNER_APPS_URL, &[("key", key)]))?;
+    interpret_apps(status, &body, app_id)
+}
+
+/// Whether the default branch already serves the build, such as after the confirmation on the phone. Blocking.
+pub fn is_on_default(data_dir: &Path, app_id: &str, build_id: &str) -> bool {
+    let Ok(Some(key)) = get_steam_publisher_key(data_dir) else {
+        return false;
+    };
+    run_request(get(APP_BETAS_URL, &[("key", &key), ("appid", app_id.trim())]))
+        .is_ok_and(|(status, body)| status == 200 && serves_build(&body, build_id.trim()))
+}
+
+async fn get(url: &str, query: &[(&str, &str)]) -> Result<(u16, String), String> {
+    let response = build_http_client(REQUEST_TIMEOUT)?
+        .get(url)
+        .query(query)
+        .send()
+        .await
+        .map_err(|e| format!("Sem resposta da Steam: {}", e.without_url()))?;
+    let status = response.status().as_u16();
+    Ok((status, response.text().await.unwrap_or_default()))
 }
 
 fn rejected_key_message(status: u16) -> Option<String> {
@@ -145,16 +157,30 @@ fn interpret_apps(status: u16, body: &str, app_id: &str) -> Result<(), String> {
 /// Looks for the app anywhere in the answer, since its groups are nested differently between versions.
 fn contains_app(value: &Value, app_id: &str) -> bool {
     match value {
-        Value::Object(fields) => fields.iter().any(|(name, field)| {
-            let is_app = name == "appid"
-                && match field {
-                    Value::Number(number) => number.to_string() == app_id,
-                    Value::String(text) => text == app_id,
-                    _ => false,
-                };
-            is_app || contains_app(field, app_id)
-        }),
+        Value::Object(fields) => fields
+            .iter()
+            .any(|(name, field)| (name == "appid" && is_id(field, app_id)) || contains_app(field, app_id)),
         Value::Array(items) => items.iter().any(|item| contains_app(item, app_id)),
+        _ => false,
+    }
+}
+
+fn serves_build(body: &str, build_id: &str) -> bool {
+    let answer: Value = serde_json::from_str(body).unwrap_or_default();
+    answer["response"]["betas"][PUBLIC_BRANCH]
+        .as_object()
+        .is_some_and(|branch| {
+            branch
+                .iter()
+                .any(|(name, field)| name.eq_ignore_ascii_case("buildid") && is_id(field, build_id))
+        })
+}
+
+/// The API writes ids as numbers or as text, depending on the method.
+fn is_id(field: &Value, id: &str) -> bool {
+    match field {
+        Value::Number(number) => number.to_string() == id,
+        Value::String(text) => text == id,
         _ => false,
     }
 }
@@ -162,6 +188,14 @@ fn contains_app(value: &Value, app_id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_build_the_default_branch_serves() {
+        let body = r#"{"response":{"result":1,"betas":{"public":{"BuildID":"42"},"rebirth":{"BuildID":7}}}}"#;
+        assert!(serves_build(body, "42"));
+        assert!(!serves_build(body, "7"));
+        assert!(!serves_build("", "42"));
+    }
 
     #[test]
     fn a_released_game_waits_for_the_phone() {

@@ -18,6 +18,7 @@ export function useSettingsState(): SettingsState {
   const [settings, setSettings] = useState<GlobalSettings | null>(null);
   const [globalSecrets, setGlobalSecrets] = useState<GlobalSecretsStatus>({
     hasGithubPat: false,
+    hasSteamPublisherKey: false,
   });
 
   const persistSettings = useCallback(async (next: GlobalSettings) => {
