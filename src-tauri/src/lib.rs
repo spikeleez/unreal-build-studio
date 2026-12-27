@@ -2,6 +2,8 @@ mod app_updater;
 mod build_compare;
 mod build_queue;
 mod build_scheduler;
+mod build_sequences;
+mod build_sources;
 mod changelog;
 mod cloud_links;
 mod cloud_storage;

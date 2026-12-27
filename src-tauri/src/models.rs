@@ -9,6 +9,13 @@ pub enum BuildConfiguration {
 }
 
 impl BuildConfiguration {
+    pub const ALL: [BuildConfiguration; 4] = [
+        BuildConfiguration::Development,
+        BuildConfiguration::Shipping,
+        BuildConfiguration::DebugGame,
+        BuildConfiguration::Test,
+    ];
+
     pub fn as_str(&self) -> &'static str {
         match self {
             BuildConfiguration::Development => "Development",
@@ -16,6 +23,12 @@ impl BuildConfiguration {
             BuildConfiguration::DebugGame => "DebugGame",
             BuildConfiguration::Test => "Test",
         }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|configuration| configuration.as_str().eq_ignore_ascii_case(name.trim()))
     }
 }
 
@@ -383,6 +396,9 @@ pub struct ProjectRepoConfig {
     pub automation: AutomationConfig,
     #[serde(default)]
     pub notification_config: NotificationConfig,
+    /// Absent in files saved before sequences existed, so they never erase the local ones.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequences: Option<Vec<BuildSequence>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1052,10 +1068,32 @@ pub struct SteamConfig {
     pub depots: Vec<SteamDepotConfig>,
 }
 
+/// Steam names its public branch `default` on the site and `public` in the Web API.
+pub fn is_default_steam_branch(branch: &str) -> bool {
+    let branch = branch.trim();
+    branch.eq_ignore_ascii_case("default") || branch.eq_ignore_ascii_case("public")
+}
+
 impl SteamConfig {
     /// Steam only accepts a build on its public branch when it is set live on the Steamworks site.
     pub fn targets_default_branch(&self) -> bool {
-        self.set_live_branch.trim().eq_ignore_ascii_case("default")
+        is_default_steam_branch(&self.set_live_branch)
+    }
+
+    /// Whether every enabled depot has its files in a folder fixed in the project.
+    pub fn has_fixed_content(&self) -> bool {
+        let mut enabled = self.depots.iter().filter(|depot| depot.enabled).peekable();
+        enabled.peek().is_some()
+            && (!self.content_root.trim().is_empty()
+                || enabled.all(|depot| !depot.content_root_override.trim().is_empty()))
+    }
+
+    /// Makes the game's depots take their files from the package being sent, not from a folder fixed in the project.
+    pub fn follow_package(&mut self) {
+        self.content_root.clear();
+        for depot in self.depots.iter_mut().filter(|depot| depot.source_target != "custom") {
+            depot.content_root_override.clear();
+        }
     }
 
     /// Branch the upload itself sets live, if any.
@@ -1259,6 +1297,8 @@ pub struct BuildProfile {
     pub automation: AutomationConfig,
     #[serde(default)]
     pub notification_config: NotificationConfig,
+    #[serde(default)]
+    pub run_config: ProjectRunConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -1292,6 +1332,7 @@ pub struct ProfileSecretsInput {
 #[serde(rename_all = "camelCase")]
 pub struct GlobalSecretsStatus {
     pub has_github_pat: bool,
+    pub has_steam_publisher_key: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1489,6 +1530,48 @@ pub struct BuildHistoryEntry {
     pub copies: Vec<StoredBuildCopy>,
     #[serde(default)]
     pub cloud_uploads: Vec<CloudUploadRecord>,
+    /// Set when the build was started together with others by a single click.
+    #[serde(default)]
+    pub batch: Option<BuildBatchInfo>,
+    /// Branch the upload was meant for. `steam_branch` is the one it is live on.
+    #[serde(default)]
+    pub steam_target_branch: Option<String>,
+    #[serde(default)]
+    pub steam_live: Option<SteamLiveStatus>,
+    /// History entry of the package a Steam-only run uploaded.
+    #[serde(default)]
+    pub source_entry_id: Option<String>,
+}
+
+impl BuildHistoryEntry {
+    /// Whether Unreal finished and left a package, even if a later stage (cloud, Steam) failed.
+    pub fn has_packaged_build(&self) -> bool {
+        self.stages_executed.iter().any(|stage| stage == UNREAL_STAGE)
+    }
+
+    /// Whether Unreal stopped halfway and may have left an unusable build in `output_path`.
+    pub fn has_partial_build(&self) -> bool {
+        self.status != BuildStatus::Success
+            && !self.output_path.trim().is_empty()
+            && !self.has_packaged_build()
+            && !self.stages_executed.iter().any(|stage| stage == STEAM_ONLY_RUN)
+    }
+}
+
+pub const UNREAL_STAGE: &str = "Unreal Build";
+/// Recorded in place of the stages by Steam-only runs that failed.
+const STEAM_ONLY_RUN: &str = "SteamOnly";
+
+/// Where an uploaded build stands on its target branch.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SteamLiveStatus {
+    Live,
+    /// Steam sent a confirmation to the phone of the account.
+    AwaitingConfirmation,
+    /// Uploaded, but only the Steamworks site can put it on the branch.
+    Manual,
+    Failed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1805,6 +1888,14 @@ pub struct ScheduleBuildOverrides {
     pub git_pull: Option<bool>,
     #[serde(default)]
     pub only_if_new_commits: bool,
+    #[serde(default)]
+    pub platform: Option<String>,
+    /// Ids (`SteamDepotConfig::id`) of the depots to upload, in place of the ones enabled in the project.
+    #[serde(default)]
+    pub steam_depot_ids: Option<Vec<String>>,
+    /// Forces the Steam stage of a full pipeline on or off, whatever the project's workflow says.
+    #[serde(default)]
+    pub steam_upload: Option<bool>,
 }
 
 /// Everything that decides a build's version label.
@@ -1819,14 +1910,194 @@ pub struct BuildVersionPin {
     pub version_template: String,
 }
 
-/// Links the configurations queued by a single build request.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+/// Links the builds started by a single click.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct BuildBatch {
     pub id: String,
-    /// Set when the first configuration starts, not when queued: builds ahead of it may still advance the version.
+    /// Set when the first build starts, not when queued: builds ahead of it may still advance the version.
     #[serde(default)]
     pub version: Option<BuildVersionPin>,
+    #[serde(default)]
+    pub name: String,
+    /// 1-based position of this build.
+    #[serde(default)]
+    pub index: usize,
+    #[serde(default)]
+    pub total: usize,
+    /// Every configuration and platform of the click, so their folders and archives never collide.
+    #[serde(default)]
+    pub configurations: Vec<BuildConfiguration>,
+    #[serde(default)]
+    pub platforms: Vec<String>,
+    /// Commit of the first build that synced Git. The others build the same one.
+    #[serde(default)]
+    pub commit: Option<String>,
+}
+
+impl BuildBatch {
+    pub fn info(&self) -> BuildBatchInfo {
+        BuildBatchInfo {
+            id: self.id.clone(),
+            name: self.name.clone(),
+            index: self.index,
+            total: self.total,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildBatchInfo {
+    pub id: String,
+    pub name: String,
+    pub index: usize,
+    pub total: usize,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildAction {
+    #[default]
+    Build,
+    BuildAndSteam,
+    SteamOnly,
+}
+
+impl BuildAction {
+    pub fn builds(self) -> bool {
+        self != BuildAction::SteamOnly
+    }
+
+    pub fn uploads(self) -> bool {
+        self != BuildAction::Build
+    }
+}
+
+/// A build already packaged, to be uploaded without running Unreal again.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(
+    tag = "kind",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum BuildSource {
+    History {
+        entry_id: String,
+    },
+    /// A build folder or `.zip` anywhere on this machine.
+    Path {
+        path: String,
+    },
+    Drive {
+        file_id: String,
+        file_name: String,
+        #[serde(default)]
+        version: String,
+        #[serde(default)]
+        build_number: u32,
+    },
+    /// The package built earlier by the same click.
+    Batch,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PackageStorage {
+    Folder,
+    Zip,
+    Drive,
+}
+
+/// One time a package was sent to Steam.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageUpload {
+    pub branch: Option<String>,
+    pub live: Option<SteamLiveStatus>,
+    pub steam_build_id: Option<String>,
+    pub finished_at: String,
+}
+
+/// A build ready to be uploaded, wherever its files are.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PackagedBuild {
+    pub source: BuildSource,
+    pub storage: PackageStorage,
+    /// Folder or `.zip` path, or the file name on Drive.
+    pub location: String,
+    pub version: String,
+    pub build_number: u32,
+    pub configuration: String,
+    pub platform: String,
+    pub git_branch: String,
+    pub git_commit: String,
+    pub git_commit_subject: String,
+    pub config_variant: Option<String>,
+    pub finished_at: String,
+    pub size_bytes: u64,
+    pub uploads: Vec<PackageUpload>,
+}
+
+/// One build of a click: what to generate, or which package to send, and where it goes.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildStep {
+    #[serde(default)]
+    pub id: String,
+    pub action: BuildAction,
+    /// Empty follows the project.
+    #[serde(default)]
+    pub platform: String,
+    /// `None` follows the project.
+    #[serde(default)]
+    pub configuration: Option<BuildConfiguration>,
+    /// `None` follows the project. Empty uploads without setting any branch live.
+    #[serde(default)]
+    pub steam_branch: Option<String>,
+    /// Empty follows the depots enabled in the project.
+    #[serde(default)]
+    pub steam_depot_ids: Vec<String>,
+    /// Package of a Steam-only step. `None` is the newest one of its platform and configuration.
+    #[serde(default)]
+    pub source: Option<BuildSource>,
+}
+
+/// Builds that run one after the other with a single click.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildSequence {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub steps: Vec<BuildStep>,
+}
+
+/// What each run button of the project does. Every button remembers its own choices.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectRunConfig {
+    #[serde(default)]
+    pub build: Option<BuildStep>,
+    #[serde(default)]
+    pub build_and_steam: Option<BuildStep>,
+    #[serde(default)]
+    pub steam_only: Option<BuildStep>,
+    #[serde(default)]
+    pub sequences: Vec<BuildSequence>,
+}
+
+/// What a click did: started right away or joined the queue.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RunReceipt {
+    pub queued: bool,
+    #[serde(default)]
+    pub run_id: Option<String>,
+    #[serde(default)]
+    pub batch_id: Option<String>,
+    pub total: usize,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1845,6 +2116,11 @@ pub struct QueuedBuild {
     pub run_id: Option<String>,
     #[serde(default)]
     pub batch: Option<BuildBatch>,
+    #[serde(default)]
+    pub source: Option<BuildSource>,
+    /// Started by hand: runs even while the queue is paused.
+    #[serde(default)]
+    pub immediate: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1854,6 +2130,23 @@ pub struct EnqueueBuildRequest {
     pub mode: PipelineActionMode,
     #[serde(default)]
     pub overrides: ScheduleBuildOverrides,
+    #[serde(default)]
+    pub source: Option<BuildSource>,
+    /// Saved sequence of the project to run in place of `mode`.
+    #[serde(default)]
+    pub sequence_id: Option<String>,
+}
+
+impl EnqueueBuildRequest {
+    pub fn new(profile_id: &str, mode: PipelineActionMode, overrides: ScheduleBuildOverrides) -> Self {
+        Self {
+            profile_id: profile_id.to_string(),
+            mode,
+            overrides,
+            source: None,
+            sequence_id: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -1914,6 +2207,9 @@ pub struct BuildSchedule {
     pub trigger: ScheduleTrigger,
     #[serde(default)]
     pub overrides: ScheduleBuildOverrides,
+    /// Saved sequence the schedule runs in place of `mode`. Belongs to one of `profile_ids`.
+    #[serde(default)]
+    pub sequence_id: Option<String>,
     #[serde(default)]
     pub created_at: String,
     #[serde(default)]

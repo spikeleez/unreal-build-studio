@@ -1,0 +1,571 @@
+use crate::build_sequences::platform_label;
+use crate::models::{
+    BuildConfiguration, BuildHistoryEntry, BuildSource, PackageStorage, PackageUpload, PackagedBuild,
+};
+use crate::output_mgr::extract_build_zip;
+use crate::path_keys::normalize_path_key;
+use std::collections::HashSet;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// What a Steam-only run sends when no package was chosen by hand.
+#[derive(Debug, Clone, Copy)]
+pub struct PackageQuery<'a> {
+    pub profile_id: &'a str,
+    pub platform: &'a str,
+    pub configuration: &'a BuildConfiguration,
+    pub batch_id: Option<&'a str>,
+}
+
+impl PackageQuery<'_> {
+    fn matches(&self, build: &PackagedBuild) -> bool {
+        build.platform.eq_ignore_ascii_case(self.platform)
+            && build.configuration.eq_ignore_ascii_case(self.configuration.as_str())
+    }
+
+    fn label(&self) -> String {
+        format!("{} · {}", self.configuration.as_str(), platform_label(self.platform))
+    }
+}
+
+/// Finds where the files of a package are, skipping places a newer build already took over.
+/// `later_zips` are archives made from the package after it was built.
+fn locate_package<'a>(
+    entry: &'a BuildHistoryEntry,
+    later_zips: impl Iterator<Item = &'a str>,
+    taken: &mut HashSet<String>,
+    exists: &dyn Fn(&Path) -> bool,
+) -> Option<(PackageStorage, String)> {
+    let local = std::iter::once((PackageStorage::Folder, entry.output_path.as_str()))
+        .chain(entry.zip_path.iter().map(|zip| (PackageStorage::Zip, zip.as_str())))
+        .chain(later_zips.map(|zip| (PackageStorage::Zip, zip)))
+        .chain(entry.copies.iter().map(|copy| (storage_of(&copy.path), copy.path.as_str())));
+
+    let mut found = None;
+    for (storage, path) in local {
+        let path = path.trim();
+        if path.is_empty() {
+            continue;
+        }
+        let is_free = taken.insert(normalize_path_key(path));
+        if found.is_none() && is_free && exists(Path::new(path)) {
+            found = Some((storage, path.to_string()));
+        }
+    }
+    found.or_else(|| {
+        entry
+            .cloud_uploads
+            .first()
+            .map(|upload| (PackageStorage::Drive, upload.file_name.clone()))
+    })
+}
+
+fn storage_of(path: &str) -> PackageStorage {
+    let is_zip = Path::new(path.trim())
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("zip"));
+    if is_zip { PackageStorage::Zip } else { PackageStorage::Folder }
+}
+
+fn upload_of(entry: &BuildHistoryEntry) -> Option<PackageUpload> {
+    entry.steam_uploaded.then(|| PackageUpload {
+        branch: entry
+            .steam_target_branch
+            .clone()
+            .or_else(|| entry.steam_branch.clone())
+            .filter(|branch| !branch.trim().is_empty()),
+        live: entry.steam_live,
+        steam_build_id: entry.steam_build_id.clone(),
+        finished_at: entry.finished_at.clone(),
+    })
+}
+
+fn package_from_entry(
+    entry: &BuildHistoryEntry,
+    storage: PackageStorage,
+    location: String,
+    uploads: Vec<PackageUpload>,
+) -> PackagedBuild {
+    let size_bytes = match (storage, entry.cloud_uploads.first()) {
+        (PackageStorage::Drive, Some(upload)) => upload.size_bytes,
+        _ => entry.output_size_bytes,
+    };
+    PackagedBuild {
+        source: BuildSource::History { entry_id: entry.id.clone() },
+        storage,
+        location,
+        version: entry.version.clone(),
+        build_number: entry.build_number,
+        configuration: entry.configuration.clone(),
+        platform: entry.platform.clone(),
+        git_branch: entry.git_branch.clone(),
+        git_commit: entry.git_commit.clone(),
+        git_commit_subject: entry.git_commit_subject.clone(),
+        config_variant: entry.config_variant.clone(),
+        finished_at: entry.finished_at.clone(),
+        size_bytes,
+        uploads,
+    }
+}
+
+/// Builds of the project that can still be uploaded, newest first. `history` is newest first too.
+pub fn list_packages(
+    profile_id: &str,
+    history: &[BuildHistoryEntry],
+    exists: &dyn Fn(&Path) -> bool,
+) -> Vec<PackagedBuild> {
+    let mut taken = HashSet::new();
+    let own: Vec<&BuildHistoryEntry> = history
+        .iter()
+        .filter(|entry| entry.profile_id == profile_id)
+        .collect();
+    let mut packages = Vec::new();
+    for entry in &own {
+        if !entry.has_packaged_build() {
+            if entry.has_partial_build() {
+                taken.insert(normalize_path_key(&entry.output_path));
+            }
+            continue;
+        }
+        let reuses = || own.iter().filter(|other| other.source_entry_id.as_ref() == Some(&entry.id));
+        let later_zips = reuses().filter_map(|other| other.zip_path.as_deref());
+        let Some((storage, location)) = locate_package(entry, later_zips, &mut taken, exists) else {
+            continue;
+        };
+        let uploads = reuses()
+            .chain(std::iter::once(entry))
+            .filter_map(|other| upload_of(other))
+            .collect();
+        packages.push(package_from_entry(entry, storage, location, uploads));
+    }
+    packages
+}
+
+/// Finds the package a Steam-only run uploads.
+pub fn resolve_package(
+    query: PackageQuery,
+    source: Option<&BuildSource>,
+    history: &[BuildHistoryEntry],
+    exists: &dyn Fn(&Path) -> bool,
+) -> Result<PackagedBuild, String> {
+    let packages = || list_packages(query.profile_id, history, exists).into_iter();
+    match source {
+        None => packages().find(|build| query.matches(build)).ok_or_else(|| {
+            format!(
+                "Nenhuma build {} pronta para enviar. Gere essa build primeiro ou escolha outra.",
+                query.label()
+            )
+        }),
+        Some(BuildSource::Batch) => {
+            let built_together: HashSet<&str> = history
+                .iter()
+                .filter(|entry| {
+                    entry.batch.as_ref().is_some_and(|batch| Some(batch.id.as_str()) == query.batch_id)
+                })
+                .map(|entry| entry.id.as_str())
+                .collect();
+            packages()
+                .find(|build| {
+                    query.matches(build)
+                        && entry_id_of(build).is_some_and(|id| built_together.contains(id))
+                })
+                .ok_or_else(|| {
+                    format!("A build {} deste clique não foi gerada, então não há o que enviar.", query.label())
+                })
+        }
+        Some(BuildSource::History { entry_id }) => packages()
+            .find(|build| entry_id_of(build) == Some(entry_id.as_str()))
+            .ok_or_else(|| match history.iter().find(|entry| &entry.id == entry_id) {
+                Some(entry) => format!(
+                    "Os arquivos da build {} ({}) não existem mais neste PC nem no Google Drive.",
+                    entry.version, entry.configuration
+                ),
+                None => "A build escolhida não está mais no histórico.".to_string(),
+            }),
+        Some(BuildSource::Path { path }) => {
+            let path = path.trim();
+            if path.is_empty() || !exists(Path::new(path)) {
+                return Err(format!("A build escolhida não existe: {path}"));
+            }
+            let key = normalize_path_key(path);
+            let known = packages().find(|build| {
+                build.storage != PackageStorage::Drive && normalize_path_key(&build.location) == key
+            });
+            Ok(known.unwrap_or_else(|| unknown_package(query, source, storage_of(path), path)))
+        }
+        Some(BuildSource::Drive { file_id, file_name, version, build_number }) => {
+            let known = history.iter().find(|entry| {
+                entry.has_packaged_build() && entry.cloud_uploads.iter().any(|upload| &upload.file_id == file_id)
+            });
+            let mut build = match known {
+                Some(entry) => {
+                    package_from_entry(entry, PackageStorage::Drive, file_name.clone(), Vec::new())
+                }
+                None => PackagedBuild {
+                    build_number: *build_number,
+                    ..unknown_package(query, source, PackageStorage::Drive, file_name)
+                },
+            };
+            if known.is_none() && !version.trim().is_empty() {
+                build.version = version.trim().to_string();
+            }
+            Ok(build)
+        }
+    }
+}
+
+/// History entry that built the package, when this machine knows it.
+pub fn entry_id_of(build: &PackagedBuild) -> Option<&str> {
+    match &build.source {
+        BuildSource::History { entry_id } => Some(entry_id),
+        _ => None,
+    }
+}
+
+/// A package this machine did not build is identified by its file name.
+fn unknown_package(
+    query: PackageQuery,
+    source: Option<&BuildSource>,
+    storage: PackageStorage,
+    location: &str,
+) -> PackagedBuild {
+    let path = Path::new(location);
+    let name = match storage {
+        PackageStorage::Folder => path.file_name(),
+        PackageStorage::Zip | PackageStorage::Drive => path.file_stem(),
+    };
+    PackagedBuild {
+        source: source.cloned().unwrap_or(BuildSource::Batch),
+        storage,
+        location: location.to_string(),
+        version: name.map(|name| name.to_string_lossy().to_string()).unwrap_or_default(),
+        build_number: 0,
+        configuration: query.configuration.as_str().to_string(),
+        platform: query.platform.to_string(),
+        git_branch: String::new(),
+        git_commit: String::new(),
+        git_commit_subject: String::new(),
+        config_variant: None,
+        finished_at: String::new(),
+        size_bytes: 0,
+        uploads: Vec::new(),
+    }
+}
+
+/// Temporary folder a package was extracted to. Removed when dropped.
+#[derive(Debug)]
+struct StagingDir(PathBuf);
+
+impl Drop for StagingDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// A package with its files ready on disk.
+#[derive(Debug)]
+pub struct PreparedPackage {
+    pub dir: PathBuf,
+    _staging: Option<StagingDir>,
+}
+
+/// How a package reaches the disk, reported as the stage advances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrepareStep {
+    Downloading,
+    Extracting,
+}
+
+pub fn package_staging_root() -> PathBuf {
+    std::env::temp_dir().join("UnrealBuildStudio").join("SteamStaging")
+}
+
+/// Leaves the files of a package on disk, downloading and extracting it into `staging_dir` when needed.
+pub fn prepare_package(
+    build: &PackagedBuild,
+    staging_dir: &Path,
+    download: &mut dyn FnMut(&Path, &mut dyn FnMut(u8)) -> Result<(), String>,
+    on_progress: &mut dyn FnMut(PrepareStep, u8),
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<PreparedPackage, String> {
+    if build.storage == PackageStorage::Folder {
+        return Ok(PreparedPackage {
+            dir: PathBuf::from(&build.location),
+            _staging: None,
+        });
+    }
+
+    let staging = StagingDir(staging_dir.to_path_buf());
+    let _ = fs::remove_dir_all(&staging.0);
+    fs::create_dir_all(&staging.0)
+        .map_err(|e| format!("Erro criando {}: {e}", staging.0.display()))?;
+
+    let archive = if build.storage == PackageStorage::Drive {
+        let target = staging.0.join("build.zip");
+        download(&target, &mut |percent| on_progress(PrepareStep::Downloading, percent))?;
+        target
+    } else {
+        PathBuf::from(&build.location)
+    };
+    let dir = staging.0.join("build");
+    extract_build_zip(
+        &archive,
+        &dir,
+        &mut |percent| on_progress(PrepareStep::Extracting, percent),
+        is_cancelled,
+    )?;
+    if build.storage == PackageStorage::Drive {
+        let _ = fs::remove_file(&archive);
+    }
+    Ok(PreparedPackage {
+        dir,
+        _staging: Some(staging),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::models::{
+        BuildBatchInfo, BuildStatus, BuildTrigger, CloudProviderKind, CloudUploadRecord,
+        SteamLiveStatus, UNREAL_STAGE,
+    };
+    use crate::output_mgr::compress_folder_to_zip;
+
+    fn entry(id: &str, configuration: &str, folder: &str) -> BuildHistoryEntry {
+        BuildHistoryEntry {
+            id: id.to_string(),
+            profile_id: "game".to_string(),
+            profile_name: "Egg Smash".to_string(),
+            project_name: "EggSmash".to_string(),
+            started_at: String::new(),
+            finished_at: "2026-12-27T10:00:00Z".to_string(),
+            duration_secs: 1.0,
+            author: String::new(),
+            git_branch: "main".to_string(),
+            git_commit: "abc".to_string(),
+            git_commit_subject: String::new(),
+            version: format!("0.1.0.{id}"),
+            build_number: 1,
+            engine_version: "5.4".to_string(),
+            platform: "Win64".to_string(),
+            configuration: configuration.to_string(),
+            output_path: folder.to_string(),
+            zip_path: None,
+            output_size_bytes: 100,
+            steam_uploaded: false,
+            steam_app_id: None,
+            steam_build_id: None,
+            steam_branch: None,
+            steam_preview: false,
+            stages_executed: vec![UNREAL_STAGE.to_string()],
+            status: BuildStatus::Success,
+            error_message: None,
+            log_file_path: String::new(),
+            pinned: false,
+            maps_used: Vec::new(),
+            trigger: BuildTrigger::default(),
+            config_variant: None,
+            copies: Vec::new(),
+            cloud_uploads: Vec::new(),
+            batch: None,
+            steam_target_branch: None,
+            steam_live: None,
+            source_entry_id: None,
+        }
+    }
+
+    fn drive_upload(file_id: &str) -> CloudUploadRecord {
+        CloudUploadRecord {
+            provider: CloudProviderKind::GoogleDrive,
+            account_label: String::new(),
+            drive_name: String::new(),
+            is_shared_drive: false,
+            file_id: file_id.to_string(),
+            file_name: format!("{file_id}.zip"),
+            web_view_link: String::new(),
+            size_bytes: 70,
+        }
+    }
+
+    fn query<'a>(configuration: &'a BuildConfiguration, batch_id: Option<&'a str>) -> PackageQuery<'a> {
+        PackageQuery { profile_id: "game", platform: "Win64", configuration, batch_id }
+    }
+
+    fn ids(packages: &[PackagedBuild]) -> Vec<&str> {
+        packages.iter().filter_map(entry_id_of).collect()
+    }
+
+    #[test]
+    fn only_builds_whose_files_still_exist_are_offered() {
+        let mut zipped = entry("3", "Shipping", "D:\\Builds\\3");
+        zipped.zip_path = Some("D:\\Builds\\3.zip".to_string());
+        let mut on_drive = entry("2", "Shipping", "D:\\Builds\\2");
+        on_drive.cloud_uploads.push(drive_upload("drive-2"));
+        let gone = entry("1", "Shipping", "D:\\Builds\\1");
+        let mut other_game = entry("0", "Shipping", "D:\\Builds\\0");
+        other_game.profile_id = "other".to_string();
+
+        let exists = |path: &Path| {
+            let path = path.to_string_lossy();
+            path.ends_with(".zip") || path.ends_with("\\0")
+        };
+        let packages = list_packages("game", &[zipped, on_drive, gone, other_game], &exists);
+
+        assert_eq!(ids(&packages), vec!["3", "2"]);
+        assert_eq!(packages[0].storage, PackageStorage::Zip);
+        assert_eq!(packages[0].location, "D:\\Builds\\3.zip");
+        assert_eq!(packages[1].storage, PackageStorage::Drive);
+        assert_eq!(packages[1].size_bytes, 70);
+    }
+
+    #[test]
+    fn a_folder_belongs_to_the_last_build_that_wrote_it() {
+        let newest = entry("3", "Shipping", "D:\\Builds\\Latest");
+        let older = entry("2", "Development", "d:/builds/latest/");
+        assert_eq!(ids(&list_packages("game", &[newest, older.clone()], &|_| true)), vec!["3"]);
+
+        let mut interrupted = entry("3", "Shipping", "D:\\Builds\\Latest");
+        interrupted.status = BuildStatus::Failed;
+        interrupted.stages_executed = vec!["FullPipeline".to_string()];
+        assert!(list_packages("game", &[interrupted.clone(), older.clone()], &|_| true).is_empty());
+
+        interrupted.stages_executed = vec!["SteamOnly".to_string()];
+        assert_eq!(ids(&list_packages("game", &[interrupted, older], &|_| true)), vec!["2"]);
+    }
+
+    #[test]
+    fn a_build_whose_upload_failed_can_be_sent_again() {
+        let mut failed = entry("2", "Shipping", "D:\\Builds\\2");
+        failed.status = BuildStatus::Failed;
+        let packages = list_packages("game", &[failed], &|_| true);
+        assert_eq!(ids(&packages), vec!["2"]);
+    }
+
+    #[test]
+    fn uploads_of_a_package_are_listed_newest_first() {
+        let mut resent = entry("3", "Shipping", "D:\\Builds\\1");
+        resent.stages_executed = vec!["Steam Upload".to_string()];
+        resent.source_entry_id = Some("1".to_string());
+        resent.steam_uploaded = true;
+        resent.steam_target_branch = Some("default".to_string());
+        resent.steam_live = Some(SteamLiveStatus::Manual);
+        let mut built = entry("1", "Shipping", "D:\\Builds\\1");
+        built.steam_uploaded = true;
+        built.steam_branch = Some("beta".to_string());
+
+        let packages = list_packages("game", &[resent, built], &|_| true);
+        let branches: Vec<_> = packages[0].uploads.iter().map(|u| u.branch.as_deref()).collect();
+        assert_eq!(branches, vec![Some("default"), Some("beta")]);
+        assert_eq!(packages[0].uploads[0].live, Some(SteamLiveStatus::Manual));
+    }
+
+    #[test]
+    fn without_a_choice_the_newest_matching_build_is_sent() {
+        let history = [
+            entry("3", "Development", "D:\\Builds\\3"),
+            entry("2", "Shipping", "D:\\Builds\\2"),
+            entry("1", "Shipping", "D:\\Builds\\1"),
+        ];
+        let build = resolve_package(query(&BuildConfiguration::Shipping, None), None, &history, &|_| true).unwrap();
+        assert_eq!(build.version, "0.1.0.2");
+
+        let error = resolve_package(query(&BuildConfiguration::Test, None), None, &history, &|_| true).unwrap_err();
+        assert!(error.contains("Test · Windows"));
+    }
+
+    #[test]
+    fn a_batch_never_sends_a_build_from_another_click() {
+        let mut built = entry("2", "Shipping", "D:\\Builds\\2");
+        built.batch = Some(BuildBatchInfo { id: "click".to_string(), name: String::new(), index: 1, total: 2 });
+        let history = [entry("3", "Shipping", "D:\\Builds\\3"), built];
+        let shipping = BuildConfiguration::Shipping;
+        let resolve = |batch| {
+            resolve_package(query(&shipping, batch), Some(&BuildSource::Batch), &history, &|_| true)
+        };
+
+        assert_eq!(resolve(Some("click")).unwrap().version, "0.1.0.2");
+        assert!(resolve(Some("other")).is_err());
+        assert!(resolve(None).is_err());
+    }
+
+    #[test]
+    fn hand_picked_builds_keep_the_identity_the_history_knows() {
+        let mut built = entry("2", "Shipping", "D:\\Builds\\2");
+        built.cloud_uploads.push(drive_upload("drive-2"));
+        let history = [built];
+        let development = BuildConfiguration::Development;
+        let resolve = |source: BuildSource| {
+            resolve_package(query(&development, None), Some(&source), &history, &|p| !p.ends_with("missing"))
+        };
+
+        let known = resolve(BuildSource::Path { path: "d:/builds/2/".to_string() }).unwrap();
+        assert_eq!((known.version.as_str(), known.configuration.as_str()), ("0.1.0.2", "Shipping"));
+
+        let unknown = resolve(BuildSource::Path { path: "E:/Backup/EggSmash_v9.zip".to_string() }).unwrap();
+        assert_eq!(unknown.version, "EggSmash_v9");
+        assert_eq!(unknown.storage, PackageStorage::Zip);
+        assert_eq!(unknown.configuration, "Development");
+
+        let drive = |file_id: &str| BuildSource::Drive {
+            file_id: file_id.to_string(),
+            file_name: "0.2.0.zip".to_string(),
+            version: "0.2.0".to_string(),
+            build_number: 7,
+        };
+        assert_eq!(resolve(drive("drive-2")).unwrap().version, "0.1.0.2");
+        let teammate = resolve(drive("teammate")).unwrap();
+        assert_eq!((teammate.version.as_str(), teammate.build_number), ("0.2.0", 7));
+
+        assert!(resolve(BuildSource::Path { path: "E:/missing".to_string() }).is_err());
+        assert!(resolve(BuildSource::History { entry_id: "9".to_string() }).unwrap_err().contains("histórico"));
+    }
+
+    #[test]
+    fn archives_are_extracted_to_a_temporary_folder() {
+        let root = std::env::temp_dir().join(format!("ubs_package_{}", uuid::Uuid::new_v4()));
+        let source = root.join("EggSmash_Shipping");
+        fs::create_dir_all(source.join("Windows").join("Engine")).unwrap();
+        fs::write(source.join("Windows").join("EggSmash.exe"), b"exe").unwrap();
+        let archive = root.join("EggSmash_Shipping.zip");
+        compress_folder_to_zip(&source, &archive, |_, _| {}).unwrap();
+
+        let staging = root.join("staging");
+        let mut package = unknown_package(
+            query(&BuildConfiguration::Shipping, None),
+            None,
+            PackageStorage::Zip,
+            &archive.to_string_lossy(),
+        );
+        let mut steps = Vec::new();
+        let prepared = prepare_package(
+            &package,
+            &staging,
+            &mut |_, _| panic!("a local archive is not downloaded"),
+            &mut |step, percent| steps.push((step, percent)),
+            &|| false,
+        )
+        .unwrap();
+        assert_eq!(fs::read(prepared.dir.join("Windows").join("EggSmash.exe")).unwrap(), b"exe");
+        assert_eq!(steps.last(), Some(&(PrepareStep::Extracting, 100)));
+        drop(prepared);
+        assert!(!staging.exists());
+
+        let cancelled = prepare_package(&package, &staging, &mut |_, _| Ok(()), &mut |_, _| {}, &|| true);
+        assert!(cancelled.unwrap_err().contains("cancelada"));
+        assert!(!staging.exists());
+
+        package.storage = PackageStorage::Drive;
+        let downloaded = prepare_package(
+            &package,
+            &staging,
+            &mut |target, _| fs::copy(&archive, target).map(|_| ()).map_err(|e| e.to_string()),
+            &mut |_, _| {},
+            &|| false,
+        )
+        .unwrap();
+        assert!(downloaded.dir.join("Windows").join("EggSmash.exe").is_file());
+        drop(downloaded);
+        let _ = fs::remove_dir_all(&root);
+    }
+}

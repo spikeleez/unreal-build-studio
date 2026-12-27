@@ -7,11 +7,11 @@ use crate::versioning::VersionParts;
 use chrono::{DateTime, Local};
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
-use zip::{CompressionMethod, ZipWriter};
+use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 const DEFAULT_VARIANT_TOKEN_VALUE: &str = "Default";
 pub const DEFAULT_CHANNEL_TOKEN_VALUE: &str = "internal";
@@ -750,6 +750,98 @@ where
         ),
     );
     Ok(size)
+}
+
+/// Folder every entry of the archive lives in, if there is a single one.
+fn archive_wrapper_dir<R: Read + std::io::Seek>(archive: &ZipArchive<R>) -> Option<PathBuf> {
+    let mut wrapper: Option<&str> = None;
+    for name in archive.file_names() {
+        let (first, rest) = name.split_once('/')?;
+        if rest.is_empty() && wrapper.is_none() {
+            wrapper = Some(first);
+            continue;
+        }
+        if *wrapper.get_or_insert(first) != first {
+            return None;
+        }
+    }
+    wrapper.map(PathBuf::from)
+}
+
+/// Extracts a build archive into `dest`, without the folder that wraps it, so paths stay short enough for steamcmd.
+pub fn extract_build_zip(
+    zip_path: &Path,
+    dest: &Path,
+    on_percent: &mut dyn FnMut(u8),
+    is_cancelled: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    let file = File::open(zip_path)
+        .map_err(|e| format!("Erro abrindo {}: {e}", zip_path.display()))?;
+    let mut archive = ZipArchive::new(BufReader::new(file))
+        .map_err(|e| format!("{} não é um .zip válido: {e}", zip_path.display()))?;
+    let wrapper = archive_wrapper_dir(&archive);
+    let total_bytes: u64 = (0..archive.len())
+        .filter_map(|index| archive.by_index_raw(index).ok().map(|entry| entry.size()))
+        .sum();
+
+    fs::create_dir_all(dest).map_err(|e| format!("Erro criando {}: {e}", dest.display()))?;
+    let (free_bytes, volume_bytes) = get_volume_space(dest);
+    if volume_bytes > 0 && free_bytes < total_bytes {
+        return Err(format!(
+            "Espaço insuficiente em {} para extrair a build: precisa de {:.1} GB livres.",
+            dest.display(),
+            total_bytes as f64 / 1_073_741_824.0
+        ));
+    }
+
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut extracted_bytes = 0u64;
+    let mut last_percent = 0u8;
+    for index in 0..archive.len() {
+        let mut entry = archive
+            .by_index(index)
+            .map_err(|e| format!("Erro lendo {}: {e}", zip_path.display()))?;
+        let name = entry
+            .enclosed_name()
+            .ok_or_else(|| format!("O .zip tem um caminho inválido: {}", entry.name()))?;
+        let relative = match &wrapper {
+            Some(root) => name.strip_prefix(root).unwrap_or(&name).to_path_buf(),
+            None => name,
+        };
+        let target = dest.join(relative);
+        if entry.is_dir() {
+            fs::create_dir_all(&target)
+                .map_err(|e| format!("Erro criando {}: {e}", target.display()))?;
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Erro criando {}: {e}", parent.display()))?;
+        }
+        let mut output = File::create(&target)
+            .map_err(|e| format!("Erro criando {}: {e}", target.display()))?;
+        loop {
+            if is_cancelled() {
+                return Err("Execução cancelada pelo usuário.".to_string());
+            }
+            let read = entry
+                .read(&mut buf)
+                .map_err(|e| format!("Erro extraindo {}: {e}", target.display()))?;
+            if read == 0 {
+                break;
+            }
+            output
+                .write_all(&buf[..read])
+                .map_err(|e| format!("Erro gravando {}: {e}", target.display()))?;
+            extracted_bytes += read as u64;
+            let percent = (extracted_bytes * 100 / total_bytes.max(1)).min(100) as u8;
+            if percent > last_percent {
+                last_percent = percent;
+                on_percent(percent);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Removes the uncompressed build folder once the `.zip` exists and downstream stages
