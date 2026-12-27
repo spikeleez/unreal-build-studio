@@ -33,13 +33,14 @@ pub fn reserve_run_version(
     run: &mut PipelineRun,
     sink: &LogSink,
 ) -> Result<RunVersion, String> {
+    let choice = run.overrides.version.clone().unwrap_or_default();
     let pinned = run.batch.as_ref().and_then(|batch| batch.version.as_ref());
     let reservation = VersionHistory::new(data_dir.to_path_buf()).reserve(
         &VersionRequest {
             run_id,
             profile: &run.profile,
             settings: &run.settings,
-            choice: &run.version,
+            choice: &choice,
             pinned,
         },
         &|level, message| sink.emit("version", level, message),
@@ -53,14 +54,14 @@ pub fn reserve_run_version(
     let unreal = &profile.unreal_config;
     let replaced = reservation
         .existing_package(unreal.configuration.as_str(), &unreal.platform)
-        .filter(|_| run.version != VersionChoice::Next);
+        .filter(|_| choice != VersionChoice::Next);
     let version = format_version(&profile.version_config);
     let (level, message) = match replaced {
         Some(build) => (
             "warn",
             format!("A versão {version} já tem {}. Esta build toma o lugar dela.", describe_build(build)),
         ),
-        None => ("info", version_origin(&version, &run.version, is_pinned, &reservation)),
+        None => ("info", version_origin(&version, &choice, is_pinned, &reservation)),
     };
     sink.emit("version", level, &message);
     Ok(RunVersion { replaces_build: replaced.is_some(), reservation })

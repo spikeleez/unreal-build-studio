@@ -26,8 +26,7 @@ use crate::models::{
     BuildTrigger, BuildVersionPin, CloudUploadRecord, EnqueueBuildRequest, GlobalSettings, HookStage,
     PackageStorage, PackagedBuild, PipelineActionMode, PipelineProgressEvent,
     PipelineStageCompletedEvent, PreflightStatus, ProfileSecrets, ScheduleBuildOverrides,
-    SteamLiveStatus, SteamSdkInfo, StoredBuildCopy, VersionChoice, WebhookTestResult, STEAM_STAGE,
-    UNREAL_STAGE,
+    SteamLiveStatus, SteamSdkInfo, StoredBuildCopy, WebhookTestResult, STEAM_STAGE, UNREAL_STAGE,
 };
 use crate::output_mgr::{
     cleanup_folder_after_zip, compress_folder_to_zip, dir_size_bytes, enforce_retention_policy, resolve_output_layout,
@@ -91,7 +90,6 @@ pub struct PipelineRun {
     pub mode: PipelineActionMode,
     pub source: Option<BuildSource>,
     pub batch: Option<BuildBatch>,
-    pub version: VersionChoice,
     pub keep_local_files: bool,
     pub trigger: BuildTrigger,
     /// Already applied to `profile`. Kept so the run can be started again.

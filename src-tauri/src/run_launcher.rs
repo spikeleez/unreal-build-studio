@@ -165,7 +165,6 @@ pub fn launch_pipeline(
                     mode,
                     source,
                     batch,
-                    version: overrides.version.clone().unwrap_or_default(),
                     keep_local_files,
                     trigger,
                     overrides,
