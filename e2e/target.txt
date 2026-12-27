@@ -1,2 +1,2 @@
-integration/hub-only versions
-integration/hub-only rust
+c7d8bb551d158ffafbb782c62b43632d5d982375 clicks
+c7d8bb551d158ffafbb782c62b43632d5d982375 sequence git steam

@@ -1,0 +1,20 @@
+// The whole path with the mouse only: real window, real backend.
+const { launch, seed, sleep, steam, uat } = require("../lib");
+module.exports = async (check) => {
+  let a = await launch(); await sleep(4000); const id = (await seed(a)).id; await a.close(); steam.set("approve"); uat.set("fail", null);
+  a = await launch();
+  try {
+    await sleep(6000); const p = a.page; p.setDefaultTimeout(8000); const card = p.locator("[aria-label='Egg Smash']").first(); const history = async (n = 1) => (await a.invoke("list_build_history")).slice(0, n); const verb = (re) => card.getByRole("button", { name: re }).first();
+    await a.shot("clicks-1-hub"); const windows = await p.locator('[role="dialog"]').count(); check("nothing opens by itself over the Hub", windows === 0 && !(await p.getByText("detectados no seu PC").count()), windows);
+    if (await p.getByText("Agora não").count()) await p.getByText("Agora não").first().click();
+    const click = async (label, action, builds, max = 120) => { const n = (await a.invoke("list_build_history")).length; const from = { u: uat.calls().length, s: steam.uploads().length }; await action(); for (let i = 0; i < max * 2; i++) { await sleep(500); if ((await a.invoke("list_build_history")).length >= n + builds && !(await a.invoke("is_pipeline_running"))) break; } await sleep(1200); const h = await history(builds); check(label, h.length === builds && h.every((x) => x.status === "success"), h.map((x) => [x.configuration, x.version, x.status, x.errorMessage])); return { h, uat: uat.calls().slice(from.u), up: steam.uploads().slice(from.s) }; };
+    let r = await click("one click on Build", () => verb(/^Build(?! \+)/).click(), 1); check("it built and sent nothing", r.uat.length === 1 && r.up.length === 0, [r.uat.length, r.up.length]); await a.shot("clicks-2-built");
+    await card.getByRole("button", { name: /Steam/ }).filter({ hasNotText: /Build|Só/ }).first().click(); await sleep(1500); await a.shot("clicks-3-steam"); const connect = p.getByRole("button", { name: "Conectar", exact: true }); if (await connect.count()) { await connect.click(); await p.getByText(/Conectada/).first().waitFor({ timeout: 30000 }); } check("the account connects from the card", (await a.invoke("list_steam_sessions"))[id].state === "connected"); await p.keyboard.press("Escape"); await sleep(900);
+    const asked = steam.prompts(); r = await click("one click on Build + Steam", () => verb(/^Build \+ Steam/).click(), 1); check("it built once and went to rebirth", r.uat.length === 1 && r.up.map((u) => u.setLive).join() === "rebirth", [r.uat.length, r.up]); await a.shot("clicks-4-sent");
+    r = await click("one click on Só Steam", () => verb(/^Só Steam/).click(), 1); check("it only sent the newest build", r.uat.length === 0 && r.up.length === 1, [r.uat.length, r.up]);
+    await verb("Várias builds").click(); await sleep(900); await a.shot("clicks-5-several"); r = await click("Várias builds runs both", () => p.getByRole("button", { name: /Rodar 2 builds/ }).click(), 2); check("Shipping and Development, each to its branch", r.uat.map((c) => c.config).join() === "Shipping,Development" && r.up.length === 2, [r.uat.map((c) => c.config), r.up.map((u) => u.setLive)]); await a.shot("clicks-6-several-done");
+    check("no other Steam Guard prompt", steam.prompts() === asked, [asked, steam.prompts()]);
+    uat.set("slow-ms", "900"); await verb(/^Build(?! \+)/).click(); await sleep(4000); await a.shot("clicks-7-running"); await card.getByRole("button", { name: /Cancelar/ }).first().click(); await sleep(700); await p.locator('[role="dialog"]').getByRole("button").last().click(); await a.waitIdle(30); uat.set("slow-ms", null); await sleep(800); check("cancel from the card", (await history())[0].status === "cancelled", (await history())[0].status); await a.shot("clicks-8-cancelled");
+    const errors = await p.evaluate(() => window.__E2E_ERRORS || []); check("no JavaScript error", errors.length === 0, errors);
+  } catch (e) { await a.shot("clicks-x"); throw e; } finally { await a.close(); }
+};
