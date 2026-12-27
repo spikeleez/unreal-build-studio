@@ -44,14 +44,21 @@ const NewBranchField: React.FC<{ onCommit: (branch: string) => void }> = ({ onCo
   );
 };
 
+interface SteamTargetFieldsProps extends StepFieldsProps {
+  profile: BuildProfile;
+  /** Opens the Steam surface, leaving the place where the fields are. */
+  onOpenSteam: () => void;
+}
+
 /** Where a step goes on Steam: the branch and the depots. */
-export const SteamTargetFields: React.FC<StepFieldsProps & { profile: BuildProfile }> = ({
+export const SteamTargetFields: React.FC<SteamTargetFieldsProps> = ({
   profile,
   step,
   onChange,
+  onOpenSteam,
 }) => {
   const { t } = useI18n();
-  const { history, openSurface } = useWorkspace();
+  const { history } = useWorkspace();
   const { depots } = profile.steamConfig;
   const depotIds = resolveDepotIds(profile, step);
   const branchText = t("Branch na Steam", "Steam branch");
@@ -100,7 +107,7 @@ export const SteamTargetFields: React.FC<StepFieldsProps & { profile: BuildProfi
           </span>
           <button
             type="button"
-            onClick={() => openSurface("steam", { profileId: profile.id })}
+            onClick={onOpenSteam}
             className="rounded-[5px] text-[12px] leading-[15px] font-medium text-[var(--profile-ink)] hover:underline underline-offset-[3px] cursor-pointer"
           >
             {t("Configurar", "Configure")}
