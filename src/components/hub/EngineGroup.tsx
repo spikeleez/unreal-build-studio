@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight, Plus } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { countOf } from "../../utils/plural";
-import type { GeneratedCoverPalette } from "../../utils/projectCover";
 import { BrandIconUnreal } from "../BrandIcons";
 import { useMotionTokens } from "../motion/MotionPreference";
 import type { HubProject } from "./hubProject";
@@ -13,7 +12,6 @@ export interface EngineGroupProps {
   title: string;
   detail: string;
   projects: HubProject[];
-  palettes: Record<string, GeneratedCoverPalette>;
   collapsed: boolean;
   onCollapsedChange: (collapsed: boolean) => void;
   menu: React.ReactNode;
@@ -25,7 +23,6 @@ export const EngineGroup: React.FC<EngineGroupProps> = ({
   title,
   detail,
   projects,
-  palettes,
   collapsed,
   onCollapsedChange,
   menu,
@@ -43,14 +40,14 @@ export const EngineGroup: React.FC<EngineGroupProps> = ({
 
   return (
     <section aria-label={title}>
-      <header className="flex items-center gap-[9px] min-h-[30px] pr-[15px]">
+      <header className="flex items-center gap-[9px] min-h-[34px] pl-[10px] pr-[23px] rounded-[10px] hover:bg-[var(--fill-hover)] transition-colors">
         <button
           type="button"
           aria-expanded={!collapsed}
           aria-controls={contentId}
           title={detail}
           onClick={() => onCollapsedChange(!collapsed)}
-          className="min-w-0 flex-1 h-[30px] pl-[4px] pr-[8px] rounded-[9px] flex items-center gap-[9px] text-left cursor-pointer hover:bg-[var(--fill-tertiary)] transition-colors"
+          className="min-w-0 flex-1 h-[34px] flex items-center gap-[9px] text-left cursor-pointer"
         >
           <ChevronRight
             className={`w-[14px] h-[14px] shrink-0 text-[var(--label-secondary)] transition-transform duration-200 ${
@@ -85,7 +82,6 @@ export const EngineGroup: React.FC<EngineGroupProps> = ({
                 <ProjectCard
                   key={project.profile.id}
                   project={project}
-                  palette={palettes[project.profile.id]}
                   onRemove={() => onRemoveProject(project)}
                 />
               ))}
@@ -93,7 +89,7 @@ export const EngineGroup: React.FC<EngineGroupProps> = ({
                 <button
                   type="button"
                   onClick={onAddGame}
-                  className="h-[64px] rounded-[18px] border border-dashed border-[var(--divider-strong)] flex items-center justify-center gap-[8px] text-[13px] leading-[17px] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-tertiary)] cursor-pointer transition-colors"
+                  className="h-[64px] rounded-[18px] border border-dashed border-[var(--divider-strong)] flex items-center justify-center gap-[8px] text-[13px] leading-[17px] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors"
                 >
                   <Plus className="w-[15px] h-[15px]" />
                   {t("Adicionar jogo", "Add a game")}

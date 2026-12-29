@@ -4,7 +4,7 @@ import { AppWindow, Download, History, LogOut, Pin, PinOff, Settings } from "luc
 import { api } from "../../api/tauri";
 import { I18nProvider, tx } from "../../i18n";
 import type { AppLanguage, AppUpdaterSnapshot, BuildStatus } from "../../types/models";
-import { PREMIUM_EASE } from "../MotionPrimitives";
+import { PREMIUM_EASE } from "../motion/motionTokens";
 import windowIconUrl from "../../assets/window-icon.png";
 import type { TrayCommandAction, TrayConfirmAction, TrayRunAction } from "./trayActions";
 import { requiresConfirmation } from "./trayActions";
@@ -131,11 +131,11 @@ export const TrayPopupView: React.FC = () => {
           <motion.div
             key={openToken}
             ref={reportHeightRef}
-            initial={{ opacity: 0, y: 6, scale: 0.98 }}
-            animate={visible ? { opacity: 1, y: 0, scale: 1 } : { opacity: 0, y: 6, scale: 0.98 }}
-            transition={{ duration: visible ? 0.18 : 0, ease: PREMIUM_EASE }}
+            initial={{ opacity: 0 }}
+            animate={visible ? { opacity: 1 } : { opacity: 0 }}
+            transition={{ duration: visible ? 0.16 : 0, ease: PREMIUM_EASE }}
             style={{ width: TRAY_CARD_WIDTH }}
-            className="forge-ambient-tray border border-[var(--divider)] rounded-[12px] shadow-[0_10px_26px_rgba(0,0,0,0.32)] overflow-hidden flex flex-col"
+            className="forge-floating-surface border border-[var(--divider)] rounded-[12px] shadow-[0_10px_26px_rgba(0,0,0,0.32)] overflow-hidden flex flex-col"
           >
             <div className="h-[36px] px-[10px] flex items-center gap-[8px]">
               <img src={windowIconUrl} alt="" className="w-[14px] h-[14px] object-contain shrink-0" draggable={false} />

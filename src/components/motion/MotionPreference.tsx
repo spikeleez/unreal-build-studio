@@ -31,15 +31,6 @@ export function useSystemPrefersReducedMotion(): boolean {
   return useSyncExternalStore(subscribeToSystemReducedMotion, readSystemReducedMotion, () => false);
 }
 
-export function readDocumentMotionLevel(): ResolvedMotionLevel {
-  if (typeof document === "undefined") return "standard";
-  const value = document.documentElement.getAttribute(MOTION_LEVEL_ATTRIBUTE);
-  if (value === "off" || value === "subtle" || value === "standard" || value === "expressive") {
-    return value;
-  }
-  return readSystemReducedMotion() ? "subtle" : "standard";
-}
-
 export const MotionPreferenceProvider: React.FC<{
   level: ResolvedMotionLevel;
   children: React.ReactNode;

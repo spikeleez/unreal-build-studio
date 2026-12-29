@@ -12,9 +12,8 @@ import { useI18n } from "../../i18n";
 import type { LayoutDensity, MotionLevel, TextSize } from "../../types/models";
 import { ForgeIconButton } from "../ForgeIconButton";
 import { ForgeSelect } from "../ForgeUI";
-import { SurfaceDisclosure, SurfaceRow, SurfaceToggleRow } from "../surface/ForgeSurface";
+import { SurfaceDisclosure, SurfaceRow } from "../surface/ForgeSurface";
 import type { SettingsSectionProps } from "./settingsSection";
-import { useSettingsEditor } from "./useSettingsEditor";
 
 interface LabeledOption<T> {
   id: T;
@@ -39,7 +38,6 @@ const MOTION_LEVELS: readonly LabeledOption<MotionLevel>[] = [
   { id: "off", pt: "Desligadas", en: "Off" },
   { id: "subtle", pt: "Sutis", en: "Subtle" },
   { id: "standard", pt: "Normais", en: "Standard" },
-  { id: "expressive", pt: "Expressivas", en: "Expressive" },
   { id: "system", pt: "Seguir o Windows", en: "Follow Windows" },
 ];
 
@@ -66,7 +64,6 @@ function useSystemFonts(current: string): string[] {
 export const AppearanceSection: React.FC<SettingsSectionProps> = ({ revealed }) => {
   const { t } = useI18n();
   const { appearance: controller } = useAppControllerContext();
-  const { settings, patchSettings } = useSettingsEditor();
   const { appearance, resetUiScale, stepUiScale, updateAppearance } = controller;
   const fontFamily = appearance.fontFamily ?? DEFAULT_FONT_FAMILY;
   const fonts = useSystemFonts(fontFamily);
@@ -103,7 +100,7 @@ export const AppearanceSection: React.FC<SettingsSectionProps> = ({ revealed }) 
           type="button"
           title={t("Voltar para 100%", "Back to 100%")}
           onClick={resetUiScale}
-          className="w-[52px] h-[28px] rounded-[8px] text-[13px] leading-[16px] font-semibold tabular-nums text-[var(--label-primary)] cursor-pointer hover:bg-[var(--fill-primary)] transition-colors"
+          className="w-[52px] h-[28px] rounded-[8px] text-[13px] leading-[16px] font-semibold tabular-nums text-[var(--label-primary)] cursor-pointer hover:bg-[var(--fill-hover)] transition-colors"
         >
           {scale}%
         </button>
@@ -158,11 +155,6 @@ export const AppearanceSection: React.FC<SettingsSectionProps> = ({ revealed }) 
           {renderOptions(MOTION_LEVELS)}
         </ForgeSelect>
       </SurfaceRow>
-      <SurfaceToggleRow
-        label={t("Partículas no fundo", "Background particles")}
-        checked={settings.ambientParticles !== false}
-        onChange={(ambientParticles) => void patchSettings({ ambientParticles })}
-      />
     </SurfaceDisclosure>
   );
 };

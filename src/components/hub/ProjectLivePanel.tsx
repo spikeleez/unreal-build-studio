@@ -42,9 +42,9 @@ const StageSegments: React.FC<{ current: number; total: number }> = ({ current, 
           key={position}
           className="relative h-[4px] flex-1 rounded-full bg-[var(--fill-hover)] overflow-hidden"
         >
-          {position < current && <span className="absolute inset-0 forge-progress-gradient" />}
+          {position < current && <span className="absolute inset-0 forge-progress-fill" />}
           {position === current && (
-            <span className="forge-stage-sweep absolute inset-y-0 left-0 w-[45%] rounded-full forge-progress-gradient" />
+            <span className="absolute inset-0 forge-progress-fill opacity-50 animate-pulse" />
           )}
         </span>
       );

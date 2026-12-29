@@ -1,45 +1,43 @@
 import React from "react";
-import { getProjectInitials, type GeneratedCoverPalette } from "../../utils/projectCover";
+import { getProjectInitials } from "../../utils/projectCover";
 
-function gradientOf(palette: GeneratedCoverPalette): React.CSSProperties {
-  return {
-    backgroundImage: `linear-gradient(${palette.angleDeg}deg, ${palette.from} 0%, ${palette.to} 78%)`,
-  };
-}
-
-/** Left side of a card: the project image, or its generated gradient, dissolving into the card. */
-export const ProjectCover: React.FC<{
+interface ProjectCoverProps {
   thumbnailUrl: string | null;
   projectName: string;
-  palette: GeneratedCoverPalette;
-}> = ({ thumbnailUrl, projectName, palette }) => (
+}
+
+const CoverContent: React.FC<ProjectCoverProps & { initialsClassName: string }> = ({
+  thumbnailUrl,
+  projectName,
+  initialsClassName,
+}) =>
+  thumbnailUrl ? (
+    <img src={thumbnailUrl} alt="" draggable={false} className="w-full h-full object-cover" />
+  ) : (
+    <span className={`font-semibold text-[var(--label-secondary)] ${initialsClassName}`}>
+      {getProjectInitials(projectName)}
+    </span>
+  );
+
+/** Left side of a card: the project image, or the initials of the project. */
+export const ProjectCover: React.FC<ProjectCoverProps> = (props) => (
   <div
     aria-hidden="true"
-    className="forge-card-cover absolute inset-y-0 left-0 w-[220px] @max-[760px]:w-[170px] overflow-hidden pointer-events-none select-none"
-    style={thumbnailUrl ? undefined : gradientOf(palette)}
+    className="absolute inset-y-[14px] left-[14px] w-[176px] @max-[960px]:w-[146px] @max-[760px]:w-[116px] @max-[560px]:w-[54px] rounded-[11px] overflow-hidden bg-[var(--fill-primary)] flex items-center justify-center pointer-events-none select-none"
   >
-    {thumbnailUrl ? (
-      <img src={thumbnailUrl} alt="" draggable={false} className="w-full h-full object-cover" />
-    ) : (
-      <span className="absolute left-[16px] bottom-[4px] text-[54px] leading-[60px] font-black tracking-[-0.04em] text-white/25 @max-[560px]:hidden">
-        {getProjectInitials(projectName)}
-      </span>
-    )}
+    <CoverContent
+      {...props}
+      initialsClassName="text-[34px] leading-[40px] tracking-[-0.02em] @max-[560px]:text-[18px] @max-[560px]:leading-[22px]"
+    />
   </div>
 );
 
 /** Reminds which project a surface belongs to. */
-export const ProjectCoverThumb: React.FC<{
-  thumbnailUrl: string | null;
-  palette: GeneratedCoverPalette;
-}> = ({ thumbnailUrl, palette }) => (
+export const ProjectCoverThumb: React.FC<ProjectCoverProps> = (props) => (
   <span
     aria-hidden="true"
-    className="shrink-0 w-[36px] h-[24px] rounded-[6px] overflow-hidden border border-[var(--divider)] select-none"
-    style={thumbnailUrl ? undefined : gradientOf(palette)}
+    className="shrink-0 w-[36px] h-[24px] rounded-[6px] overflow-hidden border border-[var(--divider)] bg-[var(--fill-primary)] flex items-center justify-center select-none"
   >
-    {thumbnailUrl && (
-      <img src={thumbnailUrl} alt="" draggable={false} className="w-full h-full object-cover" />
-    )}
+    <CoverContent {...props} initialsClassName="text-[10px] leading-[12px]" />
   </span>
 );

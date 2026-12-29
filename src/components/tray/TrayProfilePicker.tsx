@@ -1,27 +1,9 @@
 import React from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, ChevronDown } from "lucide-react";
-import { PREMIUM_EASE } from "../MotionPrimitives";
+import { PREMIUM_EASE } from "../motion/motionTokens";
 import { useI18n } from "../../i18n";
 import type { TrayProfileSummary } from "../../types/models";
-import { getAccentMeta } from "../../utils/format";
-
-const AccentDot: React.FC<{ accent: TrayProfileSummary["accentColor"]; size: number }> = ({
-  accent,
-  size,
-}) => {
-  const meta = getAccentMeta(accent);
-  return (
-    <span
-      className="rounded-full shrink-0"
-      style={{
-        width: size,
-        height: size,
-        backgroundImage: `linear-gradient(135deg, ${meta.hex}, ${meta.hexEnd})`,
-      }}
-    />
-  );
-};
 
 function describeProfile(profile: TrayProfileSummary): string {
   const steam = profile.steamBranchLabel ? `Steam → ${profile.steamBranchLabel}` : "Steam";
@@ -52,7 +34,6 @@ export const TrayProfilePicker: React.FC<{
         }
         className="w-full rounded-[9px] border border-solid forge-card-highlighted px-[10px] py-[7px] flex items-center gap-[8px] text-left cursor-pointer disabled:cursor-default"
       >
-        {activeProfile && <AccentDot accent={activeProfile.accentColor} size={8} />}
         <span className="flex-1 min-w-0 flex flex-col gap-[1px]">
           <span className="text-[12px] leading-[15px] font-semibold text-[var(--label-primary)] truncate">
             {activeProfile ? activeProfile.name : t("Nenhum projeto", "No project")}
@@ -90,10 +71,9 @@ export const TrayProfilePicker: React.FC<{
                     type="button"
                     onClick={() => onSelect(profile.id)}
                     className={`w-full h-[28px] flex items-center gap-[8px] px-[8px] rounded-[6px] text-left cursor-pointer transition-colors ${
-                      active ? "bg-[var(--profile-tint)]" : "hover:bg-[var(--fill-hover)]"
+                      active ? "bg-[var(--fill-selected)]" : "hover:bg-[var(--fill-hover)]"
                     }`}
                   >
-                    <AccentDot accent={profile.accentColor} size={7} />
                     <span className="flex-1 min-w-0 text-[12px] leading-[14px] font-medium text-[var(--label-primary)] truncate">
                       {profile.name}
                     </span>

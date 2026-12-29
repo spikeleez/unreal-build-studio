@@ -17,7 +17,7 @@ const MENU_WIDTH = 340;
 const OPTIONS_WIDTH = 392;
 
 const HALF_CLASS =
-  "cursor-pointer transition-colors duration-150 hover:bg-[var(--fill-hover)] active:bg-[var(--fill-primary)]";
+  "cursor-pointer transition-colors duration-150 hover:bg-[var(--fill-hover)] active:bg-[var(--fill-selected)]";
 
 /** Takes the focus when the menu opens or changes, so the keyboard continues inside it. */
 const FocusedView: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -99,7 +99,7 @@ export const RunActionButton: React.FC<{ profile: BuildProfile }> = ({ profile }
         ref={groupRef}
         role="group"
         aria-label={current.label}
-        className="self-start h-[32px] max-w-full min-w-0 inline-flex items-stretch rounded-[9px] bg-[var(--profile-tint)] text-[var(--profile-ink)]"
+        className="self-start h-[32px] max-w-full min-w-0 inline-flex items-stretch rounded-[9px] bg-[var(--fill-primary)] text-[var(--label-primary)]"
       >
         <button
           type="button"

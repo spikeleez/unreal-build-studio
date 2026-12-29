@@ -100,7 +100,6 @@ export const DestinationSurface: React.FC<SurfaceProps<"destination">> = () => {
     <SurfaceBody>
       <SurfaceSection>
         <ForgeSegmentedControl
-          layoutId="destination-mode"
           label={t("Destino das builds", "Build destination")}
           options={modes}
           value={destination.kind}

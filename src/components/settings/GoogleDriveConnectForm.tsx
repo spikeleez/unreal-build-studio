@@ -57,7 +57,6 @@ export const GoogleDriveConnectForm: React.FC<{
   return (
     <div className="px-[14px] py-[14px] flex flex-col gap-[14px]">
       <ForgeSegmentedControl
-        layoutId="settings-drive-method"
         label={t("Como conectar", "How to connect")}
         options={methods}
         value={method}

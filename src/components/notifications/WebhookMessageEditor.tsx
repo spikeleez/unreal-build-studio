@@ -20,10 +20,9 @@ const STANDARD_FIELDS: readonly TemplateField[] = ["bodyTemplate"];
 
 export const WebhookMessageEditor: React.FC<{
   /** Keeps the sliding highlight of each destination apart. */
-  layoutId: string;
   template: WebhookMessageTemplate;
   onChange: (next: WebhookMessageTemplate) => void;
-}> = ({ layoutId, template, onChange }) => {
+}> = ({ template, onChange }) => {
   const { t, lang } = useI18n();
   const custom = template.mode === "custom";
   const patch = (partial: Partial<WebhookMessageTemplate>) => onChange({ ...template, ...partial });
@@ -61,7 +60,6 @@ export const WebhookMessageEditor: React.FC<{
   return (
     <div className="flex flex-col gap-[14px] min-w-0">
       <ForgeSegmentedControl
-        layoutId={`${layoutId}-mode`}
         label={t("Formato da mensagem", "Message format")}
         options={modes}
         value={template.mode}

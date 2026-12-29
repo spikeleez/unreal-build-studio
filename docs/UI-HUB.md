@@ -145,12 +145,15 @@ Rules for a slot:
 
 ## 5. Look and motion
 
-- Each card takes its accent from the project cover, so a project is recognized by color. Inside a
-  card use the `--profile-*` variables as usual; the card scopes them.
-- One button per card, softly tinted with the accent of the project. Solid color is for the action that
-  ends a popover or a surface.
+- Two themes, **Escuro** and **Claro**, defined only by the variables in `src/index.css`. Components never
+  use a literal color, a gradient, a glow or a blur.
+- The window is `--window-background`, cards are `--surface-card`, and everything that floats (menus,
+  popovers, dialogs, surfaces) is `--surface-popover`.
+- Hover is always `--fill-hover` and a selected item is always `--fill-selected`. The accent is kept for the
+  main action, progress, switches and links. Green, yellow and red only tell a state.
+- One neutral button per card. Solid color is for the action that ends a popover or a surface.
 - Text: sentence case, no headlines, no explanations of how the app works, no numbered steps.
-- State changes morph in place (`motion` layout animations with `useMotionTokens`). Size never
+- State changes fade in place with `useMotionTokens`. Size never
   changes on hover or selection.
 - Must hold at 900x600 and at 125% UI scale: rows wrap, nothing is cut off, one vertical scroll.
 - Every control is reachable by keyboard. Escape closes the popover first, then the surface.

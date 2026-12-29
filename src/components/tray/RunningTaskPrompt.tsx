@@ -19,7 +19,7 @@ export const RunningTaskPrompt: React.FC<{
     <div
       role="alertdialog"
       aria-labelledby="running-task-title"
-      className="w-full forge-ambient-window border border-[var(--divider)] rounded-[16px] shadow-[var(--shadow-popover)] overflow-hidden flex flex-col"
+      className="w-full forge-floating-surface border border-[var(--divider)] rounded-[16px] shadow-[var(--shadow-popover)] overflow-hidden flex flex-col"
     >
       <div className="p-[26px] flex flex-col gap-[10px]">
         <h2

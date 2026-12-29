@@ -1,5 +1,4 @@
 import React from "react";
-import { ActiveIndicator } from "./MotionPrimitives";
 
 export interface ForgeSegmentedOption<T extends string | number> {
   id: T;
@@ -18,14 +17,12 @@ function moveFocus(e: React.KeyboardEvent<HTMLDivElement>): void {
 }
 
 export function ForgeSegmentedControl<T extends string | number>({
-  layoutId,
   options,
   value,
   onChange,
   label,
   className = "",
 }: {
-  layoutId: string;
   options: readonly ForgeSegmentedOption<T>[];
   value: T;
   onChange: (next: T) => void;
@@ -57,9 +54,9 @@ export function ForgeSegmentedControl<T extends string | number>({
             }`}
           >
             {active && (
-              <ActiveIndicator
-                layoutId={layoutId}
-                className="absolute inset-0 rounded-[9px] bg-[var(--segmented-active-bg)] shadow-sm"
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 rounded-[9px] bg-[var(--segmented-active-bg)] forge-choice-fade-in"
               />
             )}
             <span className="relative z-10">{option.label}</span>

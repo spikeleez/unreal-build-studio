@@ -149,7 +149,6 @@ export const ImportProfileModal: React.FC<ImportProfileModalProps> = ({
 
       {preview.matchedProfileId && (
         <ForgeSegmentedControl<ImportTarget>
-          layoutId="import-profile-target"
           label={t("Onde aplicar", "Where to apply")}
           value={target}
           onChange={setTarget}

@@ -19,15 +19,15 @@ export interface ForgeChipProps {
 
 const TONE_CLASS: Record<ForgeChipTone, string> = {
   default:
-    "border-[var(--divider)] bg-[var(--fill-primary)] text-[var(--label-primary)] hover:bg-[var(--fill-hover)]",
+    "border-[var(--divider)] bg-[var(--fill-primary)] text-[var(--label-primary)] hover:bg-[var(--fill-selected)]",
   accent:
-    "border-[var(--profile-border)] bg-[var(--profile-soft)] text-[var(--profile-ink)] hover:bg-[var(--profile-tint)]",
+    "border-[var(--divider-strong)] bg-[var(--fill-selected)] text-[var(--label-primary)] hover:border-[var(--label-tertiary)]",
   warning:
     "border-[var(--yellow)]/30 bg-[var(--tint-yellow)] text-[var(--yellow)] hover:border-[var(--yellow)]/55",
   danger:
     "border-[var(--red)]/30 bg-[var(--tint-red)] text-[var(--red)] hover:border-[var(--red)]/55",
   muted:
-    "border-dashed border-[var(--divider-strong)] bg-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-primary)]",
+    "border-dashed border-[var(--divider-strong)] bg-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)]",
 };
 
 /** One setting of the next build: shows its value and opens the place that changes it. */

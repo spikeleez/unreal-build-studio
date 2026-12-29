@@ -3,7 +3,6 @@ import { api } from "../../api/tauri";
 import { tx } from "../../i18n";
 import type { BuildHistoryEntry, BuildProfile, GlobalSettings } from "../../types/models";
 import { configuredProjects } from "../../utils/configuredProjects";
-import { resolveUniqueProjectCoverMap } from "../../utils/projectCover";
 import { setCachedBranches, setCachedHubQuick } from "../services/fastCache";
 import {
   loadWorkspaceSnapshot,
@@ -96,7 +95,6 @@ export function useWorkspaceBootstrap(deps: WorkspaceBootstrapDeps): {
         setIsRunning(snapshot.running);
         if (start.profile) setActiveProfileId(start.profile.id);
         if (start.appWasUpdated) onAppUpdated();
-        resolveUniqueProjectCoverMap(snapshot.profiles);
 
         setStartup({
           progress: 48,

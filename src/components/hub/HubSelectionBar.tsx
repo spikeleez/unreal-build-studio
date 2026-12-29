@@ -40,7 +40,7 @@ export const HubSelectionBar: React.FC<{
       {selection.active && (
         <motion.div
           {...motionTokens.toast}
-          className="sticky bottom-[16px] z-20 self-center max-w-full rounded-[14px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] pl-[16px] pr-[8px] py-[8px] flex flex-wrap items-center justify-end gap-[8px]"
+          className="sticky bottom-[16px] z-20 self-center max-w-full rounded-[14px] border border-[var(--popover-border)] bg-[var(--surface-popover)] shadow-[var(--shadow-popover)] pl-[16px] pr-[8px] py-[8px] flex flex-wrap items-center justify-end gap-[8px]"
         >
           <span
             aria-live="polite"

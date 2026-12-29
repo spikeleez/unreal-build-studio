@@ -67,7 +67,7 @@ export const TrayFailureBanner: React.FC<{
       type="button"
       onClick={onViewLog}
       title={snapshot.lastError ?? undefined}
-      className="w-full flex items-start gap-[8px] rounded-[9px] bg-[var(--tint-red)] border border-[var(--red)]/20 px-[10px] py-[7px] text-left cursor-pointer hover:brightness-110 transition-all"
+      className="w-full flex items-start gap-[8px] rounded-[9px] bg-[var(--tint-red)] border border-[var(--red)]/20 px-[10px] py-[7px] text-left cursor-pointer hover:border-[var(--red)]/50 transition-colors"
     >
       <AlertTriangle className="w-[13px] h-[13px] text-[var(--red)] shrink-0 mt-[1px]" />
       <span className="flex-1 min-w-0 flex flex-col gap-[2px]">
@@ -107,7 +107,7 @@ export const TrayRunningPanel: React.FC<{
         </div>
         <div className="h-[4px] w-full rounded-full bg-[var(--fill-tertiary)] overflow-hidden">
           <div
-            className="h-full rounded-full forge-progress-gradient transition-[width] duration-300"
+            className="h-full rounded-full forge-progress-fill transition-[width] duration-300"
             style={{ width: `${Math.max(4, percent)}%` }}
           />
         </div>

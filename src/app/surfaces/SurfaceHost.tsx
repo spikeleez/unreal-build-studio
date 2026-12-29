@@ -1,16 +1,14 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { ChevronLeft, X } from "lucide-react";
 import { ForgeIconButton } from "../../components/ForgeIconButton";
-import { ProjectAccentProvider, useCoverAccent, useProjectAccentProps } from "../../components/ProjectAccent";
 import { ProjectCoverThumb } from "../../components/hub/ProjectCover";
 import { useMotionTokens } from "../../components/motion/MotionPreference";
 import { useDialogFocus } from "../../hooks/useDialogFocus";
 import { useEscapeLayer } from "../../hooks/useEscapeLayer";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useI18n } from "../../i18n";
-import { resolveSingleProjectCoverPalette } from "../../utils/projectCover";
 import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
 import { PANEL_DOCK_QUERY } from "./panelLayout";
 import { SURFACE_REGISTRY, type SurfaceDefinition } from "./surfaceRegistry";
@@ -33,12 +31,9 @@ const SurfaceHeader: React.FC<SurfaceFrameProps & { titleId: string }> = ({
   titleId,
 }) => {
   const { t } = useI18n();
-  const { profile, profiles, hubProjects } = useWorkspace();
+  const { profile, hubProjects } = useWorkspace();
   const project = hubProjects.find((p) => p.profile.id === profile.id) ?? null;
-  const palette = useMemo(
-    () => resolveSingleProjectCoverPalette(profile, profiles),
-    [profile, profiles]
-  );
+  const projectName = project?.displayName ?? profile.name;
   const Icon = definition.icon;
 
   return (
@@ -49,7 +44,10 @@ const SurfaceHeader: React.FC<SurfaceFrameProps & { titleId: string }> = ({
         </ForgeIconButton>
       )}
       {definition.projectScoped ? (
-        <ProjectCoverThumb thumbnailUrl={project?.thumbnailUrl ?? null} palette={palette} />
+        <ProjectCoverThumb
+          thumbnailUrl={project?.thumbnailUrl ?? null}
+          projectName={projectName}
+        />
       ) : (
         <Icon className="w-[17px] h-[17px] shrink-0 text-[var(--profile-ink)]" />
       )}
@@ -60,7 +58,7 @@ const SurfaceHeader: React.FC<SurfaceFrameProps & { titleId: string }> = ({
         {t(definition.title.pt, definition.title.en)}
         {definition.projectScoped && (
           <span className="ml-[8px] text-[12.5px] font-normal text-[var(--label-secondary)]">
-            {project?.displayName ?? profile.name}
+            {projectName}
           </span>
         )}
       </h2>
@@ -103,7 +101,6 @@ function useContentHeight(contentKey: string): [React.RefObject<HTMLDivElement |
 const SurfaceWindow: React.FC<SurfaceFrameProps> = (props) => {
   const { request, definition, onClose } = props;
   const motionTokens = useMotionTokens();
-  const accent = useProjectAccentProps();
   const dialogRef = useRef<HTMLDivElement>(null);
   const [contentRef, contentHeight] = useContentHeight(request.id);
   const titleId = "surface-window-title";
@@ -114,7 +111,6 @@ const SurfaceWindow: React.FC<SurfaceFrameProps> = (props) => {
     <motion.div
       {...motionTokens.backdrop}
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/45 px-[24px] pt-[60px] pb-[28px]"
-      style={{ backdropFilter: "blur(5px)" }}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -126,8 +122,8 @@ const SurfaceWindow: React.FC<SurfaceFrameProps> = (props) => {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={`outline-none w-full max-h-full overflow-hidden rounded-[18px] border border-[var(--divider-strong)] forge-ambient-window shadow-[var(--shadow-popover)] flex flex-col ${accent.className}`}
-        style={{ ...accent.style, maxWidth: definition.width }}
+        className="outline-none w-full max-h-full overflow-hidden rounded-[18px] border border-[var(--divider-strong)] forge-floating-surface shadow-[var(--shadow-popover)] flex flex-col"
+        style={{ maxWidth: definition.width }}
       >
         <SurfaceHeader {...props} titleId={titleId} />
         <motion.div
@@ -164,7 +160,7 @@ const SurfacePanel: React.FC<SurfaceFrameProps> = (props) => {
         {...motionTokens.panel}
         role="complementary"
         aria-labelledby={titleId}
-        className="fixed right-[12px] bottom-[12px] top-[48px] z-40 max-w-[calc(100vw-24px)] overflow-hidden rounded-[18px] border border-[var(--divider-strong)] forge-ambient-window shadow-[var(--shadow-popover)] flex flex-col"
+        className="fixed right-[12px] bottom-[12px] top-[48px] z-40 max-w-[calc(100vw-24px)] overflow-hidden rounded-[18px] border border-[var(--divider-strong)] forge-floating-surface shadow-[var(--shadow-popover)] flex flex-col"
         style={{ width: definition.width }}
       >
         <SurfaceHeader {...props} titleId={titleId} />
@@ -181,23 +177,6 @@ const FRAMES: Record<SurfaceDefinition<SurfaceId>["presentation"], React.FC<Surf
   panel: SurfacePanel,
 };
 
-/** Accent of the project being edited, for the window and for anything it opens. */
-const SurfaceAccent: React.FC<{ projectScoped: boolean; children: React.ReactNode }> = ({
-  projectScoped,
-  children,
-}) => {
-  const { profile, profiles, hubProjects } = useWorkspace();
-  const project = hubProjects.find((p) => p.profile.id === profile.id) ?? null;
-  const palette = useMemo(
-    () => resolveSingleProjectCoverPalette(profile, profiles),
-    [profile, profiles]
-  );
-  const accent = useCoverAccent(project?.thumbnailUrl ?? null, palette);
-  return (
-    <ProjectAccentProvider accent={projectScoped ? accent : null}>{children}</ProjectAccentProvider>
-  );
-};
-
 /** Draws the open surface. Replacing it keeps the same frame, so windows never stack or blink. */
 export const SurfaceHost: React.FC = () => {
   const { surface, closeSurface } = useAppControllerContext().surfaces;
@@ -208,9 +187,12 @@ export const SurfaceHost: React.FC = () => {
   return createPortal(
     <AnimatePresence>
       {surface && definition && Frame && (
-        <SurfaceAccent key={definition.presentation} projectScoped={definition.projectScoped}>
-          <Frame request={surface} definition={definition} onClose={closeSurface} />
-        </SurfaceAccent>
+        <Frame
+          key={definition.presentation}
+          request={surface}
+          definition={definition}
+          onClose={closeSurface}
+        />
       )}
     </AnimatePresence>,
     document.body

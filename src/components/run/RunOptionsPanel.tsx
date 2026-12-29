@@ -26,7 +26,7 @@ export const RunOptionsPanel: React.FC<{
         </span>
       </div>
       <div className="px-[14px] pt-[10px] pb-[12px] flex flex-col gap-[16px]">{children}</div>
-      <div className="sticky bottom-0 px-[14px] py-[12px] border-t border-[var(--divider)] bg-[var(--glass-bg)]">
+      <div className="sticky bottom-0 px-[14px] py-[12px] border-t border-[var(--divider)] bg-[var(--surface-popover)]">
         <ForgeButton variant="primary" disabled={runDisabled} className="w-full" onClick={onRun}>
           {runIcon}
           <span className="min-w-0 truncate">{runLabel}</span>

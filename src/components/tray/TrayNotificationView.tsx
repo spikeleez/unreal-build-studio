@@ -6,8 +6,8 @@ import { api } from "../../api/tauri";
 import windowIconUrl from "../../assets/window-icon.png";
 import { I18nProvider, tx } from "../../i18n";
 import type { AppLanguage, TrayNotificationPayload } from "../../types/models";
-import { MODAL_SPRING } from "../MotionPrimitives";
-import { applyRootAppearance } from "./trayFormatting";
+import { PREMIUM_EASE } from "../motion/motionTokens";
+import { applyRootTheme } from "../../app/services/rootTheme";
 import { useWindowHeightReporter } from "./useWindowHeightReporter";
 
 export const TrayNotificationView: React.FC = () => {
@@ -22,14 +22,14 @@ export const TrayNotificationView: React.FC = () => {
     api.getTrayNotification().then((p) => {
       if (p) {
         setPayload(p);
-        applyRootAppearance(p.theme, p.accentColor);
+        applyRootTheme(p.theme);
       }
     });
     const unsubPromise = listen<TrayNotificationPayload>(
       "tray-notification-updated",
       (ev) => {
         setPayload(ev.payload);
-        applyRootAppearance(ev.payload.theme, ev.payload.accentColor);
+        applyRootTheme(ev.payload.theme);
       }
     );
     return () => {
@@ -69,10 +69,10 @@ export const TrayNotificationView: React.FC = () => {
         >
           <motion.div
             ref={reportHeightRef}
-            initial={{ opacity: 0, y: 10, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={MODAL_SPRING}
-            className="w-[356px] forge-ambient-tray border border-[var(--divider)] rounded-[16px] shadow-[0_14px_34px_rgba(0,0,0,0.36)] overflow-hidden flex flex-col"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.16, ease: PREMIUM_EASE }}
+            className="w-[356px] forge-floating-surface border border-[var(--divider)] rounded-[16px] shadow-[0_14px_34px_rgba(0,0,0,0.36)] overflow-hidden flex flex-col"
           >
             <div className="flex items-center justify-between px-[22px] pt-[18px] pb-[10px]">
               <div className="flex items-center gap-[8px]">

@@ -52,7 +52,7 @@ export const HistoryEntryRow: React.FC<HistoryEntryRowProps> = ({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="w-full px-[14px] py-[10px] flex items-start gap-[10px] text-left cursor-pointer hover:bg-[var(--fill-primary)] transition-colors"
+        className="w-full px-[14px] py-[10px] flex items-start gap-[10px] text-left cursor-pointer hover:bg-[var(--fill-hover)] transition-colors"
       >
         <span className="h-[17px] flex items-center">
           <BuildStatusIcon status={entry.status} />

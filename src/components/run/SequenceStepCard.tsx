@@ -56,9 +56,7 @@ export const SequenceStepCard: React.FC<SequenceStepCardProps> = ({
   ].filter(Boolean);
 
   return (
-    <motion.li
-      layout="position"
-      transition={motionTokens.disclosure}
+    <li
       className="list-none rounded-[13px] border border-[var(--divider)] bg-[var(--fill-tertiary)] min-w-0"
     >
       <div className="flex items-center gap-[4px] pr-[8px]">
@@ -153,6 +151,6 @@ export const SequenceStepCard: React.FC<SequenceStepCardProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
-    </motion.li>
+    </li>
   );
 };

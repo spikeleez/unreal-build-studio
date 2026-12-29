@@ -83,7 +83,6 @@ export const WebhookMessageSection: React.FC<WebhookMessageSectionProps> = ({
         summary={template.mode === "custom" ? t("Personalizada", "Custom") : t("Padrão", "Default")}
       >
         <WebhookMessageEditor
-          layoutId={target.id}
           template={template}
           onChange={(next) => onChange({ ...target, template: next })}
         />

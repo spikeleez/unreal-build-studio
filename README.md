@@ -41,7 +41,7 @@ Desktop App nativo em **Tauri 2.0 (Rust + React + TypeScript + Tailwind CSS)** p
 
 - **Idiomas & Tema**:
   - Interface completa em **Português (BR)** e **Inglês** (incluindo janelas principais, notificações e bandeja do Windows), configurável em *Ajustes → Geral*.
-  - Temas **Claro**, **Escuro** e **Preto**, com cor de destaque, em *Ajustes*.
+  - Temas **Escuro** e **Claro**, em *Ajustes*.
 
 ## Integração com IA (MCP)
 

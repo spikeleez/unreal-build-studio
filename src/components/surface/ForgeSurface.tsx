@@ -19,7 +19,7 @@ export const SurfaceFooter: React.FC<{ note?: string; children: React.ReactNode 
   note,
   children,
 }) => (
-  <div className="sticky bottom-0 z-10 px-[22px] py-[12px] border-t border-[var(--divider)] forge-ambient-window flex items-center justify-end gap-[8px]">
+  <div className="sticky bottom-0 z-10 px-[22px] py-[12px] border-t border-[var(--divider)] forge-floating-surface flex items-center justify-end gap-[8px]">
     {note && (
       <span className="min-w-0 flex-1 text-[11.5px] leading-[15px] text-[var(--label-secondary)]">
         {note}
@@ -110,7 +110,7 @@ export const SurfaceToggleRow: React.FC<{
     aria-checked={checked}
     disabled={disabled}
     onClick={() => onChange(!checked)}
-    className="w-full px-[14px] py-[9px] min-h-[44px] min-w-0 flex items-center justify-between gap-[16px] text-left cursor-pointer first:rounded-t-[12px] last:rounded-b-[12px] hover:bg-[var(--fill-primary)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+    className="w-full px-[14px] py-[9px] min-h-[44px] min-w-0 flex items-center justify-between gap-[16px] text-left cursor-pointer first:rounded-t-[12px] last:rounded-b-[12px] hover:bg-[var(--fill-hover)] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
   >
     <span className="min-w-0 flex-1 flex flex-col gap-[2px]">
       <span className="text-[12.5px] leading-[16px] font-medium text-[var(--label-primary)]">
@@ -204,7 +204,7 @@ export const SurfaceDisclosure: React.FC<SurfaceDisclosureProps> = ({
         aria-expanded={open}
         aria-controls={contentId}
         onClick={toggle}
-        className={`w-full min-h-[44px] px-[14px] py-[8px] flex items-center gap-[10px] text-left cursor-pointer hover:bg-[var(--fill-primary)] transition-colors ${
+        className={`w-full min-h-[44px] px-[14px] py-[8px] flex items-center gap-[10px] text-left cursor-pointer hover:bg-[var(--fill-hover)] transition-colors ${
           open ? "rounded-t-[12px]" : "rounded-[12px]"
         }`}
       >

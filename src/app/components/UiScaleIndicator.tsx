@@ -30,8 +30,7 @@ export const UiScaleIndicator: React.FC<{ controller: AppearanceController }> = 
           aria-live="polite"
           onMouseEnter={() => holdScaleIndicator(true)}
           onMouseLeave={() => holdScaleIndicator(false)}
-          className="fixed top-[52px] right-[16px] z-[60] flex items-center gap-[6px] rounded-[12px] border border-[var(--glass-border)] bg-[var(--glass-bg)] p-[5px] pl-[10px] shadow-[var(--shadow-popover)] no-select"
-          style={{ backdropFilter: "blur(20px)", transformOrigin: "top right" }}
+          className="fixed top-[52px] right-[16px] z-[60] flex items-center gap-[6px] rounded-[12px] border border-[var(--popover-border)] bg-[var(--surface-popover)] p-[5px] pl-[10px] shadow-[var(--shadow-popover)] no-select"
         >
           <span className="text-[11px] leading-[14px] text-[var(--label-secondary)]">
             {t("Escala", "Scale")}

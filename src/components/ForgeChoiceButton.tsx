@@ -1,38 +1,35 @@
 import React from "react";
-import { ActiveIndicator } from "./MotionPrimitives";
 
 export type ForgeChoiceVariant = "ghost" | "outlined" | "surface";
 
 const INACTIVE_CLASS: Record<ForgeChoiceVariant, string> = {
-  ghost: "border-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-primary)]",
+  ghost: "border-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)]",
   outlined:
-    "border-[var(--divider)] bg-[var(--surface-control)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]",
+    "border-[var(--divider)] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)]",
   surface: "border-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)]",
 };
 
 const ACTIVE_CLASS: Record<ForgeChoiceVariant, string> = {
-  ghost: "border-transparent text-[var(--profile-ink)]",
-  outlined: "border-transparent text-[var(--profile-ink)]",
+  ghost: "border-transparent text-[var(--label-primary)]",
+  outlined: "border-transparent text-[var(--label-primary)]",
   surface: "border-transparent text-[var(--label-primary)]",
 };
 
 const INDICATOR_CLASS: Record<ForgeChoiceVariant, string> = {
   ghost: "forge-tab-active",
   outlined: "forge-tab-active",
-  surface: "bg-[var(--fill-primary)] border border-[var(--profile-border)] shadow-sm",
+  surface: "bg-[var(--segmented-active-bg)] border border-[var(--divider)]",
 };
 
 /**
- * Selectable option for tab strips, segmented groups and chip lists. Selection is drawn by
- * an indicator layer instead of swapping the button's own background, so the label never
- * changes size and the highlight fades or slides instead of flashing. Pass the same
- * `indicatorId` to every option of a single-choice group to make the highlight slide.
+ * Selectable option for tab strips, segmented groups and chip lists. Selection is drawn by a
+ * layer that fades in instead of swapping the button's own background, so the label never
+ * changes size and nothing flashes.
  */
 export const ForgeChoiceButton: React.FC<{
   active: boolean;
   onClick: () => void;
   children: React.ReactNode;
-  indicatorId?: string;
   variant?: ForgeChoiceVariant;
   className?: string;
   title?: string;
@@ -42,14 +39,12 @@ export const ForgeChoiceButton: React.FC<{
   active,
   onClick,
   children,
-  indicatorId,
   variant = "ghost",
   className = "",
   title,
   disabled = false,
   role,
 }) => {
-  const indicatorClass = `absolute inset-0 rounded-[inherit] pointer-events-none ${INDICATOR_CLASS[variant]}`;
   return (
     <button
       type="button"
@@ -63,12 +58,12 @@ export const ForgeChoiceButton: React.FC<{
         active ? ACTIVE_CLASS[variant] : INACTIVE_CLASS[variant]
       } ${className}`}
     >
-      {active &&
-        (indicatorId ? (
-          <ActiveIndicator layoutId={indicatorId} className={indicatorClass} />
-        ) : (
-          <span aria-hidden="true" className={`${indicatorClass} forge-choice-fade-in`} />
-        ))}
+      {active && (
+        <span
+          aria-hidden="true"
+          className={`absolute inset-0 rounded-[inherit] pointer-events-none forge-choice-fade-in ${INDICATOR_CLASS[variant]}`}
+        />
+      )}
       <span className="relative z-10 inline-flex items-center justify-center gap-[inherit] min-w-0">
         {children}
       </span>
