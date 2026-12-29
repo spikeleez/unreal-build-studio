@@ -1,3 +1,4 @@
+use crate::plugins::PluginEngineTarget;
 use crate::versioning::VersionNumber;
 use serde::{Deserialize, Serialize};
 
@@ -295,6 +296,12 @@ pub struct EngineInstallation {
     pub install_dir: String,
     pub source: String,
     pub is_valid: bool,
+    /// Installed by the Epic Games Launcher, not compiled from the source code.
+    #[serde(default)]
+    pub is_launcher: bool,
+    /// Platforms this installation can compile games for.
+    #[serde(default)]
+    pub game_platforms: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1810,6 +1817,7 @@ pub enum PipelineActionMode {
     CompileCpp,
     GenerateProjectFiles,
     SteamLoginTest,
+    PluginPackage,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -2283,6 +2291,9 @@ pub struct QueuedBuild {
     /// Started by hand: runs even while the queue is paused.
     #[serde(default)]
     pub immediate: bool,
+    /// Engine of a `PluginPackage`, whose `profile_id` is the plugin.
+    #[serde(default)]
+    pub plugin_target: Option<PluginEngineTarget>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -2297,6 +2308,8 @@ pub struct EnqueueBuildRequest {
     /// Saved sequence of the project to run in place of `mode`.
     #[serde(default)]
     pub sequence_id: Option<String>,
+    #[serde(default)]
+    pub plugin_target: Option<PluginEngineTarget>,
 }
 
 impl EnqueueBuildRequest {
@@ -2307,6 +2320,15 @@ impl EnqueueBuildRequest {
             overrides,
             source: None,
             sequence_id: None,
+            plugin_target: None,
+        }
+    }
+
+    /// Package of a plugin for one engine.
+    pub fn for_plugin(plugin_id: &str, target: PluginEngineTarget) -> Self {
+        Self {
+            plugin_target: Some(target),
+            ..Self::new(plugin_id, PipelineActionMode::PluginPackage, ScheduleBuildOverrides::default())
         }
     }
 }

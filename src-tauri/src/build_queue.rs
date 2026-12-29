@@ -38,6 +38,7 @@ impl From<NewQueuedBuild> for QueuedBuild {
             batch: new.batch,
             source: new.request.source,
             immediate: new.immediate,
+            plugin_target: new.request.plugin_target,
         }
     }
 }
@@ -105,6 +106,7 @@ impl BuildQueue {
                 && item.mode == request.mode
                 && item.overrides == request.overrides
                 && item.source == request.source
+                && item.plugin_target == request.plugin_target
         })
     }
 

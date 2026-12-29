@@ -11,6 +11,7 @@ pub use catalog::{discover_config_variants, find_config_variant};
 pub use editor::{NewConfigVariant, VariantEntryChange};
 pub use overlay::OverlayRegistry;
 pub use session::{recover_interrupted_sessions, ConfigVariantApplier, ConfigVariantSession};
+pub use text_codec::decode_text;
 pub use types::{ConfigOverrideOperation, ConfigVariant};
 
 use std::path::{Path, PathBuf};

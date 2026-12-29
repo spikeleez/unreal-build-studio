@@ -22,6 +22,7 @@ mod output_presets;
 mod path_keys;
 mod pipeline;
 mod plan;
+mod plugins;
 mod preflight;
 mod profile_import;
 mod queue_dispatcher;
@@ -58,11 +59,12 @@ use models::{
     SteamSdkInfo, SteamSessionStatus, VdfPreview, VersionChoice, VersionOutlook, VersionPreview,
     WebhookMessagePreview, WebhookSecretStatus, WebhookTarget, WebhookTestResult,
 };
+use plugins::{DiscoveredPlugin, PluginInspection, PluginProfile};
 use runner::ActiveRunControl;
 use build_source::BuildCopyStatus;
 use services::{
     run_blocking, AppDataService, BuildCopyService, EnvironmentCatalog, EnvironmentSnapshot, HistoryService,
-    ProfileService, ProfilesRemoval, SettingsService, SourceContext, SteamReleaseService,
+    PluginService, ProfileService, ProfilesRemoval, SettingsService, SourceContext, SteamReleaseService,
     SteamSessionService, VersionService,
 };
 use serde::Serialize;
@@ -105,6 +107,10 @@ impl AppState {
 
     pub(crate) fn history(&self) -> HistoryService {
         HistoryService::new(self.data_dir.clone())
+    }
+
+    pub(crate) fn plugins(&self) -> PluginService {
+        PluginService::new(self.data_dir.clone())
     }
 
     pub(crate) fn build_copies(&self) -> BuildCopyService {
@@ -1221,6 +1227,57 @@ async fn retry_build(app: AppHandle, entry_id: String) -> Result<models::RunRece
 }
 
 #[tauri::command]
+async fn list_plugins(state: State<'_, AppState>) -> Result<Vec<PluginProfile>, String> {
+    let plugins = state.plugins();
+    run_blocking(move || plugins.list()).await
+}
+
+#[tauri::command]
+async fn add_plugin(state: State<'_, AppState>, uplugin_path: String) -> Result<PluginProfile, String> {
+    let plugins = state.plugins();
+    run_blocking(move || plugins.add(&uplugin_path)).await
+}
+
+#[tauri::command]
+async fn save_plugin(state: State<'_, AppState>, plugin: PluginProfile) -> Result<PluginProfile, String> {
+    let plugins = state.plugins();
+    run_blocking(move || plugins.save(plugin)).await
+}
+
+#[tauri::command]
+async fn remove_plugins(
+    state: State<'_, AppState>,
+    plugin_ids: Vec<String>,
+) -> Result<Vec<PluginProfile>, String> {
+    let plugins = state.plugins();
+    run_blocking(move || plugins.remove(&plugin_ids)).await
+}
+
+#[tauri::command]
+async fn inspect_plugin(uplugin_path: String) -> Result<PluginInspection, String> {
+    run_blocking(move || plugins::inspect_plugin(Path::new(&uplugin_path))).await
+}
+
+#[tauri::command]
+async fn discover_plugins(app: AppHandle, extra_roots: Vec<String>) -> Result<Vec<DiscoveredPlugin>, String> {
+    services::plugins::discover(app, extra_roots).await
+}
+
+#[tauri::command]
+async fn preview_plugin_output(app: AppHandle, plugin_id: String, engine_id: String) -> Result<String, String> {
+    services::plugins::preview_output(app, plugin_id, engine_id).await
+}
+
+#[tauri::command]
+async fn package_plugin(
+    app: AppHandle,
+    plugin_id: String,
+    engine_ids: Vec<String>,
+) -> Result<models::RunReceipt, String> {
+    services::plugins::package(app, plugin_id, engine_ids, models::BuildTrigger::manual()).await
+}
+
+#[tauri::command]
 fn cancel_pipeline(app: AppHandle, only_current: Option<bool>) -> Result<(), String> {
     services::runs::cancel(&app, only_current.unwrap_or(false))
 }
@@ -1484,6 +1541,14 @@ pub fn run() {
             run_build_steps,
             run_build_sequence,
             retry_build,
+            list_plugins,
+            add_plugin,
+            save_plugin,
+            remove_plugins,
+            inspect_plugin,
+            discover_plugins,
+            preview_plugin_output,
+            package_plugin,
             list_packaged_builds,
             list_cloud_packages,
             set_steam_publisher_key,

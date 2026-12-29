@@ -1,12 +1,14 @@
 use crate::build_sequences::{package_kinds, separate_package_names};
 use crate::models::{
-    BuildBatch, BuildBatchInfo, BuildConfiguration, BuildProfile, BuildSource, BuildTrigger,
+    BuildBatch, BuildBatchInfo, BuildConfiguration, BuildHistoryEntry, BuildProfile, BuildSource, BuildTrigger,
     GlobalSettings, PipelineActionMode, ScheduleBuildOverrides,
 };
 use crate::pipeline::PipelineRun;
+use crate::plugins::{execute_plugin_package, PluginEngineTarget, PluginPackageRun, PluginProfile};
 use crate::runner::ActiveRunControl;
 use crate::{app_updater, pipeline, queue_dispatcher, storage, AppState};
 use serde::Serialize;
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager};
@@ -92,6 +94,9 @@ fn prepare_run(
     state: &AppState,
     request: &PipelineLaunchRequest,
 ) -> Result<(BuildProfile, GlobalSettings), String> {
+    if request.mode == PipelineActionMode::PluginPackage {
+        return Err("Plugins são empacotados pela aba Plugins, não por um projeto.".to_string());
+    }
     let mut profile = if request.persist_profile {
         storage::save_profile(&state.data_dir, request.profile.clone())?
     } else {
@@ -107,17 +112,115 @@ fn prepare_run(
     Ok((profile, settings))
 }
 
-/// Reserves the single pipeline slot and runs the pipeline on a worker thread.
+/// Work that holds the pipeline slot until it returns.
+type RunJob = Box<
+    dyn FnOnce(AppHandle, PathBuf, Arc<ActiveRunControl>) -> Result<Option<BuildHistoryEntry>, String> + Send,
+>;
+
+/// A run that is ready to start, with what the windows are told about it.
+struct PreparedRun {
+    started: PipelineStartedEvent,
+    job: RunJob,
+}
+
+/// Starts a run of a project.
 /// Callers that track the run elsewhere must pass `request.run_id`, so the id is known before the run can finish.
 /// Performs blocking file I/O, so async callers must invoke it from a blocking context.
 pub fn launch_pipeline(
     app: &AppHandle,
     request: PipelineLaunchRequest,
 ) -> Result<String, LaunchError> {
-    let state = app.state::<AppState>();
-    let control = reserve_run_slot(&state, request.run_id.clone())?;
+    launch(app, request.run_id.clone(), |state, run_id| {
+        let (profile, settings) = prepare_run(state, &request)?;
+        let PipelineLaunchRequest {
+            mode,
+            source,
+            batch,
+            keep_local_files,
+            trigger,
+            overrides,
+            ..
+        } = request;
+        Ok(PreparedRun {
+            started: PipelineStartedEvent {
+                run_id: run_id.to_string(),
+                profile_id: profile.id.clone(),
+                profile_name: profile.name.clone(),
+                mode: mode.clone(),
+                trigger: trigger.clone(),
+                configuration: profile.unreal_config.configuration.clone(),
+                platform: profile.unreal_config.platform.clone(),
+                batch: batch.as_ref().map(BuildBatch::info),
+            },
+            job: Box::new(move |app, data_dir, control| {
+                pipeline::execute_pipeline(
+                    app,
+                    data_dir,
+                    PipelineRun {
+                        profile,
+                        settings,
+                        mode,
+                        source,
+                        batch,
+                        keep_local_files,
+                        trigger,
+                        overrides,
+                    },
+                    control,
+                )
+            }),
+        })
+    })
+}
 
-    let (profile, settings) = match prepare_run(&state, &request) {
+pub struct PluginLaunchRequest {
+    pub plugin: PluginProfile,
+    pub target: PluginEngineTarget,
+    pub batch: Option<BuildBatch>,
+    pub trigger: BuildTrigger,
+    pub run_id: String,
+}
+
+/// Starts the package of a plugin for one engine. Blocking, like `launch_pipeline`.
+pub fn launch_plugin_package(app: &AppHandle, request: PluginLaunchRequest) -> Result<(), LaunchError> {
+    launch(app, Some(request.run_id.clone()), |state, run_id| {
+        let settings = storage::load_settings(&state.data_dir)?;
+        let PluginLaunchRequest { plugin, target, batch, trigger, .. } = request;
+        Ok(PreparedRun {
+            started: PipelineStartedEvent {
+                run_id: run_id.to_string(),
+                profile_id: plugin.id.clone(),
+                profile_name: plugin.name.clone(),
+                mode: PipelineActionMode::PluginPackage,
+                trigger: trigger.clone(),
+                configuration: BuildConfiguration::Shipping,
+                platform: plugin.package_config.platforms.join("+"),
+                batch: batch.as_ref().map(BuildBatch::info),
+            },
+            job: Box::new(move |app, data_dir, control| {
+                execute_plugin_package(
+                    app,
+                    data_dir,
+                    PluginPackageRun { plugin, settings, target, batch, trigger },
+                    control,
+                )
+            }),
+        })
+    })
+    .map(|_| ())
+}
+
+/// Reserves the single pipeline slot and does the work on a worker thread.
+fn launch(
+    app: &AppHandle,
+    run_id: Option<String>,
+    prepare: impl FnOnce(&AppState, &str) -> Result<PreparedRun, String>,
+) -> Result<String, LaunchError> {
+    let state = app.state::<AppState>();
+    let control = reserve_run_slot(&state, run_id)?;
+    let run_id = control.run_id.clone();
+
+    let PreparedRun { started, job } = match prepare(&state, &run_id) {
         Ok(prepared) => prepared,
         Err(err) => {
             release_run_slot(app);
@@ -125,52 +228,15 @@ pub fn launch_pipeline(
         }
     };
 
-    let run_id = control.run_id.clone();
     let data_dir = state.data_dir.clone();
     let app_clone = app.clone();
-    let PipelineLaunchRequest {
-        mode,
-        source,
-        batch,
-        keep_local_files,
-        trigger,
-        overrides,
-        ..
-    } = request;
-
-    let _ = app.emit(
-        "pipeline-started",
-        PipelineStartedEvent {
-            run_id: run_id.clone(),
-            profile_id: profile.id.clone(),
-            profile_name: profile.name.clone(),
-            mode: mode.clone(),
-            trigger: trigger.clone(),
-            configuration: profile.unreal_config.configuration.clone(),
-            platform: profile.unreal_config.platform.clone(),
-            batch: batch.as_ref().map(BuildBatch::info),
-        },
-    );
+    let _ = app.emit("pipeline-started", started);
 
     let thread_run_id = run_id.clone();
     std::thread::spawn(move || {
         let thread_control = Arc::clone(&control);
         let res = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            pipeline::execute_pipeline(
-                app_clone.clone(),
-                data_dir,
-                PipelineRun {
-                    profile,
-                    settings,
-                    mode,
-                    source,
-                    batch,
-                    keep_local_files,
-                    trigger,
-                    overrides,
-                },
-                thread_control,
-            )
+            job(app_clone.clone(), data_dir, thread_control)
         })) {
             Ok(inner) => inner,
             Err(_) => Err("Erro interno inesperado durante a execução da pipeline.".to_string()),

@@ -21,6 +21,8 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+const GAME_PLATFORMS: [&str; 3] = ["Win64", "Linux", "Android"];
+
 #[derive(Deserialize)]
 struct BuildVersionJson {
     #[serde(rename = "MajorVersion")]
@@ -69,7 +71,24 @@ fn normalize_path_key(p: &Path) -> String {
     crate::path_keys::normalize_path_key(&p.to_string_lossy())
 }
 
-fn read_engine_entry(id: String, dir: PathBuf, source: &str) -> Option<EngineInstallation> {
+/// A platform the engine cannot compile games for has no target file for it.
+fn installed_game_platforms(engine_dir: &Path) -> Vec<String> {
+    let binaries = engine_dir.join("Engine").join("Binaries");
+    GAME_PLATFORMS
+        .iter()
+        .filter(|platform| binaries.join(platform).join("UnrealGame.target").is_file())
+        .map(|platform| platform.to_string())
+        .collect()
+}
+
+/// `is_registered_by_launcher` comes from the lists the launcher keeps. Its installs also carry a `.egstore`
+/// folder, which finds the ones added by hand.
+fn read_engine_entry(
+    id: String,
+    dir: PathBuf,
+    source: &str,
+    is_registered_by_launcher: bool,
+) -> Option<EngineInstallation> {
     let run_uat = dir
         .join("Engine")
         .join("Build")
@@ -108,6 +127,14 @@ fn read_engine_entry(id: String, dir: PathBuf, source: &str) -> Option<EngineIns
         format!("Unreal Engine ({id})")
     };
 
+    // An engine compiled from source can sit in any folder, but only installed builds have this file.
+    let is_installed_build = dir
+        .join("Engine")
+        .join("Build")
+        .join("InstalledBuild.txt")
+        .is_file();
+    let is_from_launcher = is_registered_by_launcher || dir.join(".egstore").is_dir();
+
     Some(EngineInstallation {
         id,
         name,
@@ -120,11 +147,14 @@ fn read_engine_entry(id: String, dir: PathBuf, source: &str) -> Option<EngineIns
         install_dir: dir.to_string_lossy().to_string(),
         source: source.to_string(),
         is_valid: true,
+        is_launcher: is_installed_build && is_from_launcher,
+        game_platforms: installed_game_platforms(&dir),
     })
 }
 
 pub fn discover_unreal_engines(custom_paths: &[String]) -> Vec<EngineInstallation> {
     let mut candidates: Vec<(String, PathBuf, &str)> = Vec::new();
+    let mut launcher_dirs: HashSet<String> = HashSet::new();
 
     // 1. HKCU\SOFTWARE\Epic Games\Unreal Engine\Builds
     if let Ok(hkcu_builds) =
@@ -146,6 +176,7 @@ pub fn discover_unreal_engines(custom_paths: &[String]) -> Vec<EngineInstallatio
         for sub_name in hklm_ue.enum_keys().flatten() {
             if let Ok(sub) = hklm_ue.open_subkey(&sub_name) {
                 if let Ok(dir) = sub.get_value::<String, _>("InstalledDirectory") {
+                    launcher_dirs.insert(normalize_path_key(Path::new(&dir)));
                     candidates.push((sub_name, PathBuf::from(dir), "registry"));
                 }
             }
@@ -160,6 +191,7 @@ pub fn discover_unreal_engines(custom_paths: &[String]) -> Vec<EngineInstallatio
                 if let (Some(loc), Some(app)) = (item.install_location, item.app_name) {
                     if app.starts_with("UE_") {
                         let id = app.trim_start_matches("UE_").to_string();
+                        launcher_dirs.insert(normalize_path_key(Path::new(&loc)));
                         candidates.push((id, PathBuf::from(loc), "launcher"));
                     }
                 }
@@ -209,7 +241,7 @@ pub fn discover_unreal_engines(custom_paths: &[String]) -> Vec<EngineInstallatio
         if seen.contains(&key) {
             continue;
         }
-        if let Some(inst) = read_engine_entry(id, dir, src) {
+        if let Some(inst) = read_engine_entry(id, dir, src, launcher_dirs.contains(&key)) {
             seen.insert(key);
             engines.push(inst);
         }
@@ -1240,6 +1272,8 @@ CreatedProjectPaths=F:/Unreal Projects
             install_dir: "C:\\Program Files\\Epic Games\\UE_5.9".to_string(),
             source: "launcher".to_string(),
             is_valid: true,
+            is_launcher: false,
+            game_platforms: Vec::new(),
         }];
 
         let found = discover_unreal_projects(&engines, &[root.to_string_lossy().to_string()]);
@@ -1253,6 +1287,35 @@ CreatedProjectPaths=F:/Unreal Projects
         assert!(!beta.unwrap().has_cpp_source);
         assert_eq!(beta.unwrap().matched_engine_id, None);
 
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn only_installed_builds_of_the_launcher_count_as_launcher_engines() {
+        let root = std::env::temp_dir().join(format!("ubs_launcher_{}", uuid::Uuid::new_v4()));
+        let engine_dir = |name: &str, files: &[&str]| {
+            let dir = root.join(name);
+            for file in ["Engine/Build/BatchFiles/RunUAT.bat"].iter().chain(files) {
+                let path = dir.join(file);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, "").unwrap();
+            }
+            dir
+        };
+        let installed = "Engine/Build/InstalledBuild.txt";
+        let read = |dir: PathBuf, registered: bool| {
+            read_engine_entry("5.9".to_string(), dir, "registry", registered).unwrap()
+        };
+
+        let launcher = read(
+            engine_dir("launcher", &[installed, ".egstore/a.manifest", "Engine/Binaries/Win64/UnrealGame.target"]),
+            false,
+        );
+        assert!(launcher.is_launcher);
+        assert_eq!(launcher.game_platforms, vec!["Win64"]);
+        assert!(read(engine_dir("listed", &[installed]), true).is_launcher);
+        assert!(!read(engine_dir("own_installed_build", &[installed]), false).is_launcher);
+        assert!(!read(engine_dir("source", &[]), true).is_launcher);
         let _ = fs::remove_dir_all(&root);
     }
 
@@ -1287,6 +1350,8 @@ CreatedProjectPaths=F:/Unreal Projects
                 .to_string(),
             source: "registry".to_string(),
             is_valid: true,
+            is_launcher: false,
+            game_platforms: Vec::new(),
         }];
 
         let extra_root = outside.parent().unwrap().to_string_lossy().to_string();

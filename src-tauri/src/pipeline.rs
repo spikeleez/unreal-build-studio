@@ -57,7 +57,7 @@ use std::sync::Arc;
 use std::time::Instant;
 use tauri::{AppHandle, Emitter};
 
-fn emit_progress(
+pub(crate) fn emit_progress(
     app: &AppHandle,
     run_id: &str,
     stage: &str,
@@ -347,7 +347,7 @@ fn report_notifications(sink: &LogSink, results: &[WebhookTestResult]) {
     }
 }
 
-fn emit_stage_completed(
+pub(crate) fn emit_stage_completed(
     app: &AppHandle,
     run_id: &str,
     stage: &str,
