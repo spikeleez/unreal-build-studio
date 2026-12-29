@@ -1,7 +1,11 @@
 //! Tells whether a build copy has something that exists nowhere else.
 
 use super::checkout::common_git_dir;
-use crate::git_ops::{list_configured_submodules, resolve_git_dir, run_git_readonly_capture};
+use super::hard_links::has_other_links;
+use super::lfs::blobs_of;
+use super::process::run_with_input;
+use crate::git_ops::{git_cmd, list_configured_submodules, resolve_git_dir, run_git_readonly_capture};
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 use walkdir::WalkDir;
@@ -33,9 +37,26 @@ fn repository_was_touched(dir: &Path) -> bool {
 
 fn has_changes(dir: &Path) -> bool {
     let status = ["status", "--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=all"];
-    run_git_readonly_capture(dir, &status).map_or(true, |out| {
-        out.split('\0').filter_map(|entry| entry.get(3..)).any(|path| !is_build_output(path))
-    })
+    let Ok(listing) = run_git_readonly_capture(dir, &status) else {
+        return true;
+    };
+    // Git only compares sizes when they differ, so the content of an LFS file looks like a change to its pointer.
+    let changed: Vec<&str> = listing
+        .split('\0')
+        .filter_map(|entry| entry.get(3..))
+        .filter(|path| !is_build_output(path) && !has_other_links(&dir.join(path)))
+        .collect();
+    !changed.is_empty() && !match_the_commit(dir, &changed).unwrap_or(false)
+}
+
+fn match_the_commit(dir: &Path, paths: &[&str]) -> Result<bool, String> {
+    let mut hash_object = git_cmd(dir);
+    hash_object.args(["hash-object", "--stdin-paths"]);
+    let ids = String::from_utf8_lossy(&run_with_input(hash_object, paths.join("\n").into_bytes())?).to_string();
+    let committed: HashMap<String, String> =
+        blobs_of(dir, "HEAD")?.into_iter().map(|blob| (blob.path, blob.id)).collect();
+    Ok(ids.lines().count() == paths.len()
+        && paths.iter().zip(ids.lines()).all(|(path, id)| committed.get(*path).is_some_and(|known| known == id)))
 }
 
 fn is_build_output(path: &str) -> bool {

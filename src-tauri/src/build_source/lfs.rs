@@ -28,10 +28,15 @@ pub(super) struct LfsFile {
 }
 
 /// One file of a commit, as Git stores it.
-struct TreeBlob {
-    id: String,
-    path: String,
+pub(super) struct TreeBlob {
+    pub(super) id: String,
+    pub(super) path: String,
     size: u64,
+}
+
+pub(super) fn blobs_of(repo_dir: &Path, commit: &str) -> Result<Vec<TreeBlob>, String> {
+    let listing = run_git_readonly_capture(repo_dir, &["ls-tree", "-r", "-l", "-z", commit])?;
+    Ok(listing.split('\0').filter_map(parse_tree_line).collect())
 }
 
 /// What a commit takes on disk.
@@ -43,8 +48,7 @@ pub(super) struct CommitFiles {
 
 impl CommitFiles {
     pub(super) fn read(repo_dir: &Path, commit: &str) -> Result<Self, String> {
-        let listing = run_git_readonly_capture(repo_dir, &["ls-tree", "-r", "-l", "-z", commit])?;
-        let blobs: Vec<TreeBlob> = listing.split('\0').filter_map(parse_tree_line).collect();
+        let blobs = blobs_of(repo_dir, commit)?;
         let regular_bytes = blobs.iter().map(|blob| blob.size).sum();
         let candidates: Vec<TreeBlob> = blobs.into_iter().filter(|blob| blob.size < MAX_POINTER_BYTES).collect();
         Ok(Self { lfs: read_pointers(repo_dir, candidates)?, regular_bytes })

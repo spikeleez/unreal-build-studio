@@ -31,7 +31,7 @@ do projeto.
 - **No fim do clique** a pasta é renomeada e apagada em segundo plano, com sucesso, falha ou cancelamento. Se algum
   programa ainda segura um arquivo, o app tenta de novo por alguns minutos e ao abrir.
 - **Manter a cópia entre builds** (Opções de Git, Avançado) deixa a pasta no disco. A build seguinte compila só o C++
-  que mudou. Sem isso, o C++ da outra branch compila do zero. O cook não muda, porque usa o cache da Unreal.
+  que mudou. Sem isso, o C++ da outra branch compila do zero. O cook quase não muda, porque o cache da Unreal é do PC.
 - **Ao abrir**, o app apaga as cópias de versões antigas e de builds interrompidas (`leftovers.rs`). Continua no disco
   a que pode ter trabalho de alguém (`unsaved_work.rs`): branch aberta, arquivo alterado, commit próprio ou autosave.
 - Uma pasta escolhida à mão só é usada se estiver vazia ou se foi criada pelo app. Com uma branch aberta nela ou

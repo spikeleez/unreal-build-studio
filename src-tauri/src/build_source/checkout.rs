@@ -4,7 +4,7 @@ use super::lfs::{fill_pointers, CommitFiles, LfsStore};
 use super::process::run_observed;
 use super::SyncObserver;
 use crate::git_ops::{
-    get_primary_remote, git_cmd_for_submodules, is_ssh_auth_error, list_configured_submodules, resolve_git_dir,
+    get_primary_remote, git_cmd, git_cmd_for_submodules, is_ssh_auth_error, list_configured_submodules, resolve_git_dir,
     run_git_capture, run_git_cmd_capture, run_git_readonly_capture,
 };
 use crate::path_keys::{normalize_path_key, real_path};
@@ -92,14 +92,17 @@ impl WorktreeFiller<'_> {
             return false;
         }
         let object = format!("{commit}^{{commit}}");
-        let is_here = || run_git_readonly_capture(repository, &["cat-file", "-e", &object]).is_ok();
+        let is_here = || run_in_clone(repository, git_cmd(repository), &["cat-file", "-e", &object]).is_ok();
         if is_here() {
             return true;
         }
-        let remote = get_primary_remote(repository).unwrap_or_else(|| "origin".to_string());
+        let remote = run_in_clone(repository, git_cmd(repository), &["remote"])
+            .ok()
+            .and_then(|names| names.lines().next().map(str::to_string))
+            .unwrap_or_else(|| "origin".to_string());
         // Servers may refuse to send a commit asked by its id.
         for arguments in [["fetch", "--no-tags", &remote, commit].as_slice(), ["fetch", &remote].as_slice()] {
-            if run_git_cmd_capture(self.git(repository), arguments).is_ok() && is_here() {
+            if run_in_clone(repository, self.git(repository), arguments).is_ok() && is_here() {
                 return true;
             }
         }
@@ -134,13 +137,21 @@ fn submodule_commit(dir: &Path, commit: &str, path: &str) -> Option<String> {
     (mode == "160000").then(|| id.to_string())
 }
 
+/// Runs Git inside a clone of `.git/modules`. The folder the clone is configured for only exists while
+/// the open branch has the submodule, and Git does not even start without it.
+fn run_in_clone(repository: &Path, mut command: Command, args: &[&str]) -> Result<String, String> {
+    command.env("GIT_WORK_TREE", repository);
+    run_git_cmd_capture(command, args)
+}
+
 /// Links `dir` to a repository of this PC, unless it already is one of its worktrees.
 fn add_worktree(repository: &Path, dir: &Path, commit: &str) -> bool {
-    if is_worktree_of(repository, dir) {
+    if dir.join(".git").is_file() && common_git_dir(dir) == real_path(repository) {
         return true;
     }
-    run_git_capture(
+    run_in_clone(
         repository,
+        git_cmd(repository),
         &["worktree", "add", "--force", "--no-checkout", "--detach", &dir.to_string_lossy(), commit],
     )
     .is_ok()
@@ -177,7 +188,8 @@ pub(super) struct RegisteredWorktree {
 
 impl RegisteredWorktree {
     pub(super) fn forget(&self) {
-        let _ = run_git_capture(&self.repository, &["worktree", "remove", "--force", "--force", &self.path]);
+        let remove = ["worktree", "remove", "--force", "--force", &self.path];
+        let _ = run_in_clone(&self.repository, git_cmd(&self.repository), &remove);
     }
 }
 
@@ -191,8 +203,8 @@ pub(super) fn worktrees_inside(shared_git_dir: &Path, dir: &Path) -> Vec<Registe
     let dir_key = key_of(dir);
     let mut inside = Vec::new();
     for repository in repositories_in(shared_git_dir) {
-        let listing = run_git_readonly_capture(&repository, &["worktree", "list", "--porcelain"]).unwrap_or_default();
-        for path in listing.lines().filter_map(|line| line.strip_prefix("worktree ")) {
+        let listing = run_in_clone(&repository, git_cmd(&repository), &["worktree", "list", "--porcelain"]);
+        for path in listing.unwrap_or_default().lines().filter_map(|line| line.strip_prefix("worktree ")) {
             let key = key_of(Path::new(path));
             if key == dir_key || key.starts_with(&format!("{dir_key}\\")) {
                 inside.push(RegisteredWorktree { repository: repository.clone(), path: path.to_string() });

@@ -6,6 +6,7 @@
 
 mod build_copy;
 mod checkout;
+mod hard_links;
 mod leftovers;
 mod lfs;
 mod process;

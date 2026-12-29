@@ -1,6 +1,7 @@
 //! The separate folder where a branch that is not open is built.
 
 use super::checkout::{common_git_dir, is_worktree_of, worktrees_inside, RegisteredWorktree, WorktreeFiller};
+use super::hard_links::own_size_bytes;
 use super::lfs::CommitFiles;
 use super::unsaved_work::may_hold_work;
 use super::SyncObserver;
@@ -13,7 +14,6 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use uuid::Uuid;
-use walkdir::WalkDir;
 
 const PROFILE_ID_LEN: usize = 8;
 const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -331,34 +331,4 @@ fn space_needed(repo_root: &Path, commit: &str, copy_dir: &Path) -> Result<u64, 
     let files = CommitFiles::read(repo_root, commit)?;
     let drive = |path: &Path| drive_letter(&path.to_string_lossy());
     Ok(files.regular_bytes + files.copied_lfs_bytes(drive(repo_root) == drive(copy_dir)))
-}
-
-/// Files that are also somewhere else on the disk do not count.
-pub(super) fn own_size_bytes(dir: &Path) -> u64 {
-    WalkDir::new(dir)
-        .into_iter()
-        .flatten()
-        .filter(|entry| entry.file_type().is_file() && !has_other_links(entry.path()))
-        .filter_map(|entry| entry.metadata().ok())
-        .map(|meta| meta.len())
-        .sum()
-}
-
-#[cfg(windows)]
-fn has_other_links(path: &Path) -> bool {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
-
-    let Ok(file) = fs::File::open(path) else {
-        return false;
-    };
-    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
-    let answered = unsafe { GetFileInformationByHandle(file.as_raw_handle() as _, &mut info) } != 0;
-    answered && info.nNumberOfLinks > 1
-}
-
-#[cfg(unix)]
-fn has_other_links(path: &Path) -> bool {
-    use std::os::unix::fs::MetadataExt;
-    fs::metadata(path).is_ok_and(|meta| meta.nlink() > 1)
 }

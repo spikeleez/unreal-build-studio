@@ -422,7 +422,7 @@ fn lfs_files_take_no_space_and_cannot_change_the_repository() {
     assert!(fs::metadata(&asset).unwrap().permissions().readonly());
 
     let whole_copy = crate::output_mgr::dir_size_bytes(&workspace.active_project_dir);
-    assert_eq!(build_copy::own_size_bytes(&workspace.active_project_dir), whole_copy - "asset v1".len() as u64);
+    assert_eq!(hard_links::own_size_bytes(&workspace.active_project_dir), whole_copy - "asset v1".len() as u64);
 
     // The branch opened by hand still gets the content from the same object.
     remove_build_copy(&scenario.mine, &scenario.location()).unwrap();
@@ -605,6 +605,37 @@ fn build_copy_gets_the_submodules_of_its_branch() {
 }
 
 #[test]
+fn a_submodule_without_a_folder_in_the_open_branch_still_comes_from_this_pc() {
+    let (sandbox, _super_a, super_b, _sub_remote, _sub_v1, sub_v2) = setup_superproject_with_submodule("copy_no_folder");
+    allow_submodules_from_disk();
+    git_ok(&super_b, &["checkout", "feature"]);
+    fs::write(super_b.join(PROJECT), "{}").unwrap();
+    git_ok(&super_b, &["add", PROJECT]);
+    git_ok(&super_b, &["commit", "-m", "add project"]);
+    git_ok(&super_b, &["checkout", "develop"]);
+    fs::write(super_b.join(PROJECT), "{}").unwrap();
+    fs::remove_dir_all(super_b.join("Plugins")).unwrap();
+    fs::remove_dir_all(sandbox.root.join("sub_remote.git")).unwrap();
+    let config = config_for("feature", false);
+    let location = BuildCopyLocation::resolve("", &sandbox.root.join("copies").to_string_lossy(), "Game", "0123456789ab");
+
+    for _ in 0..2 {
+        let request = BuildSourceRequest {
+            uproject_path: &super_b.join(PROJECT),
+            config: &config,
+            build_copy: location.clone(),
+            pat: None,
+            pinned_commit: None,
+        };
+        let ws = sync_repository_for_build(&request, &mut TestObserver::default()).unwrap();
+        assert_eq!(git_ok(&ws.active_project_dir.join("Plugins/MyPlugin"), &["rev-parse", "HEAD"]), sub_v2);
+    }
+    release_build_copy(&super_b, &location, 1).unwrap();
+    assert!(!location.path.exists());
+    assert!(fs::read_dir(super_b.join(".git/modules/Plugins/MyPlugin/worktrees")).map_or(true, |mut left| left.next().is_none()));
+}
+
+#[test]
 fn submodules_inside_submodules_come_with_their_lfs_files() {
     if !has_git_lfs() {
         return;
@@ -743,6 +774,29 @@ fn a_finished_build_takes_its_copy_away() {
     // The project no longer keeps the copy, and nobody touched it.
     scenario.sync(&config_for("Test", false), None, &mut TestObserver::default()).unwrap();
     release();
+    assert!(!location.path.exists());
+}
+
+#[test]
+fn linked_files_do_not_look_like_work_of_someone() {
+    if !has_git_lfs() {
+        return;
+    }
+    let scenario = scenario_with_lfs("release_lfs");
+    let written = "Binaries/Sdk.uasset";
+    fs::create_dir_all(scenario.teammate.join("Binaries")).unwrap();
+    scenario.push_from_teammate("Test", written, "built once");
+    let location = scenario.location();
+    let keeps = GitProfileConfig { keep_build_copy: true, ..config_for("Test", true) };
+    for _ in 0..2 {
+        scenario.sync(&keeps, None, &mut TestObserver::default()).unwrap();
+        fs::write(location.path.join(written), "built again").unwrap();
+    }
+
+    let mut observer = TestObserver::default();
+    scenario.sync(&config_for("Test", true), None, &mut observer).unwrap();
+    assert!(!observer.said("pode ter alterações suas"), "{:?}", observer.lines);
+    release_build_copy(&scenario.mine, &location, 1).unwrap();
     assert!(!location.path.exists());
 }
 

@@ -1,9 +1,8 @@
 //! Finds the build copies nobody needs anymore: the ones older versions kept, and the ones of builds
 //! that were cut short.
 
-use super::build_copy::{
-    discard, is_temporary, looks_like_copy_name, own_size_bytes, was_made_by_app, DISCARDED_PREFIX,
-};
+use super::build_copy::{discard, is_temporary, looks_like_copy_name, was_made_by_app, DISCARDED_PREFIX};
+use super::hard_links::own_size_bytes;
 use super::unsaved_work::may_hold_work;
 use crate::path_keys::normalize_path_key;
 use serde::Serialize;
