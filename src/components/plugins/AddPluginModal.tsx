@@ -211,6 +211,7 @@ export const AddPluginModal: React.FC<{ open: boolean; onClose: () => void }> = 
       </div>
       {items.length > SEARCH_THRESHOLD && (
         <ForgeSearchField
+          className="shrink-0"
           value={search}
           onChange={setSearch}
           placeholder={t("Plugin ou projeto…", "Plugin or project…")}
