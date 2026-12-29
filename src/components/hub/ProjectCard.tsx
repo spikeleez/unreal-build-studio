@@ -54,16 +54,16 @@ const CardContent: React.FC<ProjectCardProps> = ({
         projectName={project.displayName}
         palette={palette}
       />
-      <div className="relative pl-[152px] @max-[760px]:pl-[116px] @max-[560px]:pl-[84px] pr-[14px] pt-[10px] pb-[12px] flex flex-col gap-[9px]">
-        <div className="flex @max-[900px]:flex-wrap items-start gap-x-[12px] gap-y-[6px] min-w-0">
-          <div className="min-w-0 flex-1 flex @max-[900px]:contents flex-wrap items-center gap-x-[12px] gap-y-[6px]">
+      <div className="relative pl-[172px] @max-[760px]:pl-[116px] @max-[560px]:pl-[84px] pr-[18px] py-[22px] flex flex-col gap-[18px] @max-[960px]:py-[16px] @max-[960px]:gap-[14px]">
+        <div className="flex @max-[960px]:flex-wrap items-start gap-x-[12px] gap-y-[10px] min-w-0">
+          <div className="min-w-0 flex-1 flex @max-[960px]:contents flex-wrap items-center gap-x-[12px] gap-y-[6px]">
             <h3
               title={profile.uprojectPath}
-              className="m-0 min-w-0 @max-[900px]:flex-1 truncate text-[17px] leading-[30px] font-semibold tracking-[-0.01em] text-[var(--label-primary)]"
+              className="m-0 min-w-0 @max-[960px]:flex-1 truncate text-[18px] leading-[30px] font-semibold tracking-[-0.01em] text-[var(--label-primary)]"
             >
               {project.displayName}
             </h3>
-            <div className="min-w-0 @max-[900px]:order-last @max-[900px]:basis-full flex flex-wrap items-center gap-[6px]">
+            <div className="min-w-0 @max-[960px]:order-last @max-[960px]:basis-full flex flex-wrap items-center gap-[6px]">
               {project.gitRoot && <ProjectBranchChip project={project} />}
               <ProjectVersionChip project={project} />
               <ProjectSteamChip project={project} />

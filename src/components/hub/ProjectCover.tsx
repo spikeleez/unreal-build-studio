@@ -15,13 +15,13 @@ export const ProjectCover: React.FC<{
 }> = ({ thumbnailUrl, projectName, palette }) => (
   <div
     aria-hidden="true"
-    className="forge-card-cover absolute inset-y-0 left-0 w-[196px] @max-[760px]:w-[170px] overflow-hidden pointer-events-none select-none"
+    className="forge-card-cover absolute inset-y-0 left-0 w-[220px] @max-[760px]:w-[170px] overflow-hidden pointer-events-none select-none"
     style={thumbnailUrl ? undefined : gradientOf(palette)}
   >
     {thumbnailUrl ? (
       <img src={thumbnailUrl} alt="" draggable={false} className="w-full h-full object-cover" />
     ) : (
-      <span className="absolute left-[16px] bottom-[4px] text-[48px] leading-[54px] font-black tracking-[-0.04em] text-white/25 @max-[560px]:hidden">
+      <span className="absolute left-[16px] bottom-[4px] text-[54px] leading-[60px] font-black tracking-[-0.04em] text-white/25 @max-[560px]:hidden">
         {getProjectInitials(projectName)}
       </span>
     )}

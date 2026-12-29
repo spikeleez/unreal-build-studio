@@ -13,37 +13,35 @@ other screen. Everything else is a **surface**: a single floating layer opened f
 │  ⌄ UE 5.9                                                6 projetos  ⋯  │
 │ ┌ Project card ───────────────────────────────────────────────────────┐ │
 │ │ cover  Egg Smash [⎇ develop] [0.1.0.22] [Steam] [Drive]   tools ⋯   │ │
-│ │        [Build] [Build + Steam] [Só Steam] [sequence]    ← run bar   │ │
-│ │        ✓ 0.1.0.21 · Development · há 3 h                ← status    │ │
+│ │        [Build Development ⌄]    ✓ 0.1.0.21 · Development · há 3 h   │ │
 │ └─────────────────────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
-A card has exactly these three rows, and in a wide window none of them wraps: a new option goes
-behind an arrow or a chip, not on a new row. The chips drop below the name only when they do not fit
-beside it. While its build runs, the run bar and the status line are replaced
+A card has exactly these two rows, with room around them, and in a wide window none of them wraps: a
+new option goes inside the run menu or a chip, not on a new row. The chips drop below the name only
+when they do not fit beside it. While its build runs, the run bar and the status line are replaced
 in place by the live panel (stages, progress, console, cancel, Steam Guard prompt). When it ends,
 the status line shows the result and the next useful action. Starting a build never navigates.
 
 - **Chips say what the next build uses and are the door to change it.** Branch, version, Steam and
   destination each open their own thing. A chip shows its problem when it is not configured.
-- **The run bar holds verbs only.** One click starts the run with what the chips show. The arrow
-  next to a verb holds per-run choices (platform, configuration, Steam branch, depots, which build
-  to upload). Nothing the user needs only once goes there.
-- **A button does not repeat a chip.** Its Steam branch is written on it only when it differs from the
-  one on the Steam chip.
-- **One button for all sequences.** It runs the last one used; its arrow lists every sequence to run,
-  edit or create, so the card has the same height with one or ten.
+- **One run button.** It shows and repeats the last action used on the project. Its arrow opens the menu
+  with every verb and sequence, where one click runs. A new kind of action is a new `RunAction` in
+  `useRunActions.tsx`, not a new button.
+- **The icon beside a menu item holds its choices** (platform, configuration, Steam branch, depots, which
+  build to upload), shown in the place of the menu. For a sequence it opens the editor. Opening the
+  choices never changes the button; only running does.
 - Every other option goes in the `Avançado` block of its surface, closed by default.
 
 ## 2. Where each thing lives
 
 | Thing | Door | Presentation |
 | --- | --- | --- |
-| Build, build + Steam, only Steam, sequences | Run bar | Buttons + popover |
-| Run another sequence | Arrow of the sequence button | Popover |
-| Edit a sequence (Shipping to default, Development to a dev branch) | Arrow of the sequence button | Surface `sequence` |
-| Which finished build goes to Steam (history, Drive, folder, ZIP) | Arrow of Só Steam | Popover |
+| Build, build + Steam, only Steam, sequences | Run button and its arrow | Button + popover |
+| Platform, configuration, Steam branch and depots of an action | Icon beside it in the run menu | Same popover |
+| Edit a sequence (Shipping to default, Development to a dev branch) | Run menu | Surface `sequence` |
+| Which finished build goes to Steam (history, Drive, folder, ZIP) | Icon beside Só Steam in the run menu | Same popover |
 | Publisher key of the default branch | Branch field of any Steam choice, surface `steam` | Inline (`SteamDefaultPublishField`) |
 | Branch of the build, pull yes/no | Branch chip | Popover |
 | Repository, worktree, submodules, token | Footer link of the branch popover, `⋯` | Surface `git` |
@@ -147,7 +145,8 @@ Rules for a slot:
 
 - Each card takes its accent from the project cover, so a project is recognized by color. Inside a
   card use the `--profile-*` variables as usual; the card scopes them.
-- One primary button per card. Other verbs are quiet buttons.
+- One button per card, softly tinted with the accent of the project. Solid color is for the action that
+  ends a popover or a surface.
 - Text: sentence case, no headlines, no explanations of how the app works, no numbered steps.
 - State changes morph in place (`motion` layout animations with `useMotionTokens`). Size never
   changes on hover or selection.

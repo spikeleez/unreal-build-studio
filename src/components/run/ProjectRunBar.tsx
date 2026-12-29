@@ -4,10 +4,8 @@ import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import { ForgeIconButton } from "../ForgeIconButton";
 import type { ProjectSlotProps } from "../hub/hubProject";
-import { BuildVerbButton } from "./BuildVerbButton";
 import { QueueNotice } from "./QueueNotice";
-import { SequenceButton } from "./SequenceButton";
-import { SteamOnlyButton } from "./SteamOnlyButton";
+import { RunActionButton } from "./RunActionButton";
 
 /** What a project can do in one click. */
 export const ProjectRunBar: React.FC<ProjectSlotProps> = ({ project }) => {
@@ -18,12 +16,7 @@ export const ProjectRunBar: React.FC<ProjectSlotProps> = ({ project }) => {
 
   return (
     <div className="min-w-0 flex flex-col gap-[8px]">
-      <div className="flex flex-wrap items-center gap-[8px] min-w-0">
-        <BuildVerbButton profile={profile} action="build" />
-        <BuildVerbButton profile={profile} action="build_and_steam" />
-        <SteamOnlyButton profile={profile} />
-        <SequenceButton profile={profile} />
-      </div>
+      <RunActionButton profile={profile} />
       <QueueNotice profileId={profile.id} />
       {problem && (
         <div role="alert" className="min-w-0 flex items-start gap-[7px] text-[var(--red)]">

@@ -5,7 +5,7 @@ Desktop App nativo em **Tauri 2.0 (Rust + React + TypeScript + Tailwind CSS)** p
 ## Funcionalidades Principais
 
 - **Hub**:
-  - Uma janela só. Cada projeto tem os botões **Build**, **Build + Steam** e **Só Steam**, e as listas de várias builds que rodam em um clique.
+  - Uma janela só. Cada projeto tem um botão que repete a última ação e um menu com **Build**, **Build + Steam**, **Só Steam** e as listas de várias builds.
   - Branch, pull e versão são escolhidos no próprio card. Unreal, Steam, Git, destino das builds, notificações e agendamento abrem cada um no seu lugar.
   - **Atividade** reúne fila, agendamentos e histórico, e *Tentar de novo* continua da etapa que falhou.
 - **GitHub & Branches / Commits**:

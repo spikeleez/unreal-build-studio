@@ -1,7 +1,7 @@
-## [v3.1.1] — Hotfix · Card do projeto mais compacto
+## [v3.1.2] — Hotfix · Um botão só no card do projeto
 
 ### Correções
 
-- **Card do projeto mais baixo**: nome, branch, versão, Steam e destino ficam na mesma linha, e todos os botões de build cabem em uma linha só. Se a janela for estreita, eles quebram de linha.
-- **Várias builds em um botão só**: ele roda a última lista usada, e a seta mostra todas as listas para rodar, editar ou criar outra.
-- **Build + Steam** e **Só Steam** mostram a branch da Steam no botão só quando ela é diferente da que já aparece no card.
+- **Um botão só no card**: ele mostra e repete a última ação usada no projeto. A seta abre o menu com **Build**, **Build + Steam**, **Só Steam** e as suas listas de builds, e um clique em um item já roda.
+- **Opções de cada ação no menu**: o ícone ao lado do item muda plataforma, configuração, branch da Steam e depots, ou abre a edição da lista.
+- **Card mais espaçoso e discreto**: mais respiro em volta das informações, e o resultado da última build fica na mesma linha do botão.

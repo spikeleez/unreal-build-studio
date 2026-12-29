@@ -11,6 +11,8 @@ export type ForgePopoverAlign = "start" | "end";
 export interface ForgePopoverProps {
   open: boolean;
   anchorRef: React.RefObject<HTMLElement | null>;
+  /** Element the panel lines up with, when the trigger is only a part of it. */
+  alignRef?: React.RefObject<HTMLElement | null>;
   onClose: () => void;
   children: React.ReactNode;
   align?: ForgePopoverAlign;
@@ -79,6 +81,7 @@ function computePlacement(
 export const ForgePopover: React.FC<ForgePopoverProps> = ({
   open,
   anchorRef,
+  alignRef = anchorRef,
   onClose,
   children,
   align = "start",
@@ -97,7 +100,7 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
   const [placement, setPlacement] = useState<PopoverPlacement | null>(null);
 
   const updatePlacement = useCallback(() => {
-    const anchor = anchorRef.current;
+    const anchor = alignRef.current;
     const panel = panelRef.current;
     if (!anchor || !panel) return;
     const rect = anchor.getBoundingClientRect();
@@ -114,7 +117,7 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
         ? prev
         : next
     );
-  }, [align, anchorRef, offset, width]);
+  }, [align, alignRef, offset, width]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -129,7 +132,7 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
     const panel = panelRef.current;
     const resizeObserver = new ResizeObserver(() => updatePlacement());
     if (panel) resizeObserver.observe(panel);
-    if (anchorRef.current) resizeObserver.observe(anchorRef.current);
+    if (alignRef.current) resizeObserver.observe(alignRef.current);
     window.addEventListener("resize", updatePlacement);
     window.addEventListener("scroll", updatePlacement, true);
     return () => {
@@ -137,7 +140,7 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
       window.removeEventListener("resize", updatePlacement);
       window.removeEventListener("scroll", updatePlacement, true);
     };
-  }, [anchorRef, open, updatePlacement]);
+  }, [alignRef, anchorRef, open, updatePlacement]);
 
   useLayoutEffect(() => {
     if (!open) return;

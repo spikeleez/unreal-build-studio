@@ -6,6 +6,16 @@ Seções marcadas como **Hotfix** são correções pequenas publicadas sem uma r
 
 ---
 
+## [v3.1.2] — Hotfix · Um botão só no card do projeto
+
+### Correções
+
+- **Um botão só no card**: ele mostra e repete a última ação usada no projeto. A seta abre o menu com **Build**, **Build + Steam**, **Só Steam** e as suas listas de builds, e um clique em um item já roda.
+- **Opções de cada ação no menu**: o ícone ao lado do item muda plataforma, configuração, branch da Steam e depots, ou abre a edição da lista.
+- **Card mais espaçoso e discreto**: mais respiro em volta das informações, e o resultado da última build fica na mesma linha do botão.
+
+---
+
 ## [v3.1.1] — Hotfix · Card do projeto mais compacto
 
 ### Correções
