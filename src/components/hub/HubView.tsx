@@ -4,6 +4,7 @@ import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { EngineInstallation } from "../../types/models";
 import { engineTitle } from "../../utils/format";
+import { PLUGIN_GROUP_KEY, PluginGroup } from "../plugins/PluginGroup";
 import { DetectedProjectsNotice } from "./DetectedProjectsNotice";
 import { EngineGroup } from "./EngineGroup";
 import { EngineMenu } from "./EngineMenu";
@@ -27,7 +28,7 @@ export interface HubViewProps {
   addGame: AddGameState["addGame"];
 }
 
-/** The page of the app: every engine with its projects. */
+/** The page of the app: every engine with its projects, then the plugins. */
 export const HubView: React.FC<HubViewProps> = ({
   dialogs,
   selection,
@@ -35,7 +36,7 @@ export const HubView: React.FC<HubViewProps> = ({
   addGame,
 }) => {
   const { t } = useI18n();
-  const { hubProjects, visibleEngines, openAutoDetect, showToast } = useWorkspace();
+  const { hubProjects, hubPlugins, visibleEngines, openAutoDetect, showToast } = useWorkspace();
   const { moveEngine, hideEngines } = useHubEngines();
   const { openDialog } = dialogs;
 
@@ -45,7 +46,7 @@ export const HubView: React.FC<HubViewProps> = ({
   );
 
   const removeProjects = (projects: HubProject[], engines: EngineInstallation[] = []) =>
-    openDialog({ kind: "remove", profiles: projects.map((p) => p.profile), engines });
+    openDialog({ kind: "remove", profiles: projects.map((p) => p.profile), engines, plugins: [] });
 
   const removeEngine = (engine: EngineInstallation, projects: HubProject[]) => {
     if (projects.length === 0) void hideEngines([engine]);
@@ -97,7 +98,7 @@ export const HubView: React.FC<HubViewProps> = ({
       )}
 
       {selection.active ? (
-        <HubSelectionList groups={groups} selection={selection} />
+        <HubSelectionList groups={groups} plugins={hubPlugins} selection={selection} />
       ) : (
         groups.map((group, index) => {
           const { engine } = group;
@@ -126,7 +127,26 @@ export const HubView: React.FC<HubViewProps> = ({
         })
       )}
 
-      <HubSelectionBar groups={groups} selection={selection} openDialog={openDialog} />
+      {!selection.active && (groups.length > 0 || hubPlugins.length > 0) && (
+        <PluginGroup
+          plugins={hubPlugins}
+          collapsed={collapsedGroups.isCollapsed(PLUGIN_GROUP_KEY)}
+          onCollapsedChange={(collapsed) =>
+            collapsedGroups.setCollapsed([PLUGIN_GROUP_KEY], collapsed)
+          }
+          onAdd={() => openDialog({ kind: "add_plugin" })}
+          onRemove={(plugins) =>
+            openDialog({ kind: "remove", profiles: [], engines: [], plugins })
+          }
+        />
+      )}
+
+      <HubSelectionBar
+        groups={groups}
+        plugins={hubPlugins}
+        selection={selection}
+        openDialog={openDialog}
+      />
 
       <HubDialogs {...dialogs} onProjectsRemoved={selection.stop} />
     </div>

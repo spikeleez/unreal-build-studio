@@ -16,15 +16,13 @@ import { describeSteamResult } from "../../utils/steamBranch";
 import { BuildStatusIcon } from "../BuildStatusIcon";
 import { useSteamRelease } from "../run/useSteamRelease";
 import type { HubProject, ProjectSlotProps } from "./hubProject";
+import { StatusLinkButton } from "./StatusLinkButton";
 
 interface StatusAction {
   id: string;
   label: string;
   run: () => void;
 }
-
-const LINK_CLASS =
-  "shrink-0 rounded-[5px] text-[12px] leading-[16px] font-medium text-[var(--profile-ink)] hover:underline underline-offset-[3px] cursor-pointer";
 
 function useStatusActions(project: HubProject, entry: BuildHistoryEntry): StatusAction[] {
   const { t } = useI18n();
@@ -37,7 +35,7 @@ function useStatusActions(project: HubProject, entry: BuildHistoryEntry): Status
     label: missing.length
       ? t("Enviar de novo", "Upload again")
       : t("Tentar de novo", "Try again"),
-    run: () => void retryRun(project.profile, entry),
+    run: () => void retryRun(entry),
   };
   if (entry.status === "failed") {
     const session = steamSessions.statusOf(project.profile.id);
@@ -111,9 +109,9 @@ const LastResult: React.FC<ProjectSlotProps & { last: BuildHistoryEntry }> = ({ 
         <span className="min-w-0 truncate">{details.join(" · ")}</span>
       </button>
       {actions.map((action) => (
-        <button key={action.id} type="button" onClick={action.run} className={LINK_CLASS}>
+        <StatusLinkButton key={action.id} onClick={action.run}>
           {action.label}
-        </button>
+        </StatusLinkButton>
       ))}
     </div>
   );

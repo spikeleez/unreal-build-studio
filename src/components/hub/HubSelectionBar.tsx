@@ -6,15 +6,17 @@ import { useI18n } from "../../i18n";
 import { countOf } from "../../utils/plural";
 import { ForgeButton } from "../ForgeUI";
 import { useMotionTokens } from "../motion/MotionPreference";
+import type { HubPlugin } from "../plugins/hubPlugin";
 import type { HubGroup } from "./hubGroups";
 import type { HubDialog } from "./useHubDialogs";
 import type { HubSelection } from "./useHubSelection";
 
 export const HubSelectionBar: React.FC<{
   groups: readonly HubGroup[];
+  plugins: readonly HubPlugin[];
   selection: HubSelection;
   openDialog: (dialog: HubDialog) => void;
-}> = ({ groups, selection, openDialog }) => {
+}> = ({ groups, plugins, selection, openDialog }) => {
   const { t } = useI18n();
   const motionTokens = useMotionTokens();
   useEscapeLayer(selection.active, selection.stop);
@@ -23,7 +25,9 @@ export const HubSelectionBar: React.FC<{
   const engines = groups
     .filter(selection.hasEngine)
     .flatMap((group) => (group.engine ? [group.engine] : []));
-  const nothingSelected = projects.length === 0 && engines.length === 0;
+  const chosenPlugins = plugins.filter(selection.hasPlugin);
+  const nothingSelected =
+    projects.length === 0 && engines.length === 0 && chosenPlugins.length === 0;
   const summary = [
     engines.length > 0 && countOf(engines.length, "engine", "engines"),
     projects.length > 0 &&
@@ -31,9 +35,10 @@ export const HubSelectionBar: React.FC<{
         countOf(projects.length, "projeto", "projetos"),
         countOf(projects.length, "project", "projects")
       ),
+    chosenPlugins.length > 0 && countOf(chosenPlugins.length, "plugin", "plugins"),
   ]
     .filter(Boolean)
-    .join(t(" e ", " and "));
+    .join(", ");
 
   return (
     <AnimatePresence>
@@ -51,7 +56,7 @@ export const HubSelectionBar: React.FC<{
           <ForgeButton
             size="sm"
             variant="ghost"
-            onClick={() => selection.toggleAll(groups, nothingSelected)}
+            onClick={() => selection.toggleAll(groups, plugins, nothingSelected)}
           >
             {nothingSelected ? t("Selecionar tudo", "Select everything") : t("Limpar", "Clear")}
           </ForgeButton>
@@ -63,7 +68,12 @@ export const HubSelectionBar: React.FC<{
             variant="danger"
             disabled={nothingSelected}
             onClick={() =>
-              openDialog({ kind: "remove", profiles: projects.map((p) => p.profile), engines })
+              openDialog({
+                kind: "remove",
+                profiles: projects.map((p) => p.profile),
+                engines,
+                plugins: chosenPlugins,
+              })
             }
           >
             <Trash2 className="w-[13px] h-[13px]" />

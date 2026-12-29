@@ -41,6 +41,7 @@ export const MainWindow: React.FC = () => {
         <TitleBarActions
           onAddGame={() => void addGame()}
           onAddEngine={() => dialogs.openDialog({ kind: "add_engine" })}
+          onAddPlugin={() => dialogs.openDialog({ kind: "add_plugin" })}
           hubMenu={
             <HubMenu
               collapsedGroups={collapsedGroups}

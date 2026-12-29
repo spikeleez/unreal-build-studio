@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ChevronLeft, X } from "lucide-react";
 import { ForgeIconButton } from "../../components/ForgeIconButton";
 import { ProjectCoverThumb } from "../../components/hub/ProjectCover";
+import { PluginIcon } from "../../components/plugins/PluginIcon";
 import { useMotionTokens } from "../../components/motion/MotionPreference";
 import { useDialogFocus } from "../../hooks/useDialogFocus";
 import { useEscapeLayer } from "../../hooks/useEscapeLayer";
@@ -24,6 +25,33 @@ function definitionOf(id: SurfaceId): SurfaceDefinition<SurfaceId> {
   return SURFACE_REGISTRY[id] as unknown as SurfaceDefinition<SurfaceId>;
 }
 
+/** Image and name of what the surface edits, or null when it belongs to the whole app. */
+function useSurfaceSubject(
+  request: SurfaceRequest,
+  definition: SurfaceDefinition<SurfaceId>
+): { image: React.ReactNode; name: string } | null {
+  const { profile, hubProjects, hubPlugins } = useWorkspace();
+
+  if (definition.scope === "project") {
+    const project = hubProjects.find((p) => p.profile.id === profile.id) ?? null;
+    const name = project?.displayName ?? profile.name;
+    return {
+      name,
+      image: <ProjectCoverThumb thumbnailUrl={project?.thumbnailUrl ?? null} projectName={name} />,
+    };
+  }
+  if (request.id === "plugin") {
+    const plugin = hubPlugins.find((p) => p.plugin.id === request.params.pluginId);
+    return plugin
+      ? {
+          name: plugin.displayName,
+          image: <PluginIcon iconUrl={plugin.iconUrl} className="shrink-0 w-[24px] h-[24px]" />,
+        }
+      : null;
+  }
+  return null;
+}
+
 const SurfaceHeader: React.FC<SurfaceFrameProps & { titleId: string }> = ({
   request,
   definition,
@@ -31,9 +59,7 @@ const SurfaceHeader: React.FC<SurfaceFrameProps & { titleId: string }> = ({
   titleId,
 }) => {
   const { t } = useI18n();
-  const { profile, hubProjects } = useWorkspace();
-  const project = hubProjects.find((p) => p.profile.id === profile.id) ?? null;
-  const projectName = project?.displayName ?? profile.name;
+  const subject = useSurfaceSubject(request, definition);
   const Icon = definition.icon;
 
   return (
@@ -43,12 +69,7 @@ const SurfaceHeader: React.FC<SurfaceFrameProps & { titleId: string }> = ({
           <ChevronLeft className="w-[16px] h-[16px]" />
         </ForgeIconButton>
       )}
-      {definition.projectScoped ? (
-        <ProjectCoverThumb
-          thumbnailUrl={project?.thumbnailUrl ?? null}
-          projectName={projectName}
-        />
-      ) : (
+      {subject?.image ?? (
         <Icon className="w-[17px] h-[17px] shrink-0 text-[var(--profile-ink)]" />
       )}
       <h2
@@ -56,9 +77,9 @@ const SurfaceHeader: React.FC<SurfaceFrameProps & { titleId: string }> = ({
         className="m-0 min-w-0 flex-1 truncate text-[15px] leading-[20px] font-semibold text-[var(--label-primary)]"
       >
         {t(definition.title.pt, definition.title.en)}
-        {definition.projectScoped && (
+        {subject && (
           <span className="ml-[8px] text-[12.5px] font-normal text-[var(--label-secondary)]">
-            {projectName}
+            {subject.name}
           </span>
         )}
       </h2>

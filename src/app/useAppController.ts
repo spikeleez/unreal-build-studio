@@ -28,6 +28,7 @@ import { useGitActions } from "./hooks/useGitActions";
 import { useHubProjects } from "./hooks/useHubProjects";
 import { useLivePreviews } from "./hooks/useLivePreviews";
 import { usePipelineRun } from "./hooks/usePipelineRun";
+import { usePlugins } from "./hooks/usePlugins";
 import { useProfileImport } from "./hooks/useProfileImport";
 import { useProfilesState } from "./hooks/useProfilesState";
 import { useProjectInspection } from "./hooks/useProjectInspection";
@@ -102,6 +103,12 @@ export function useAppController() {
     engines: visibleEngines,
     history,
     runningProfileId: pipeline.isRunning ? runs.runningProfileId ?? activeProfileId : null,
+  });
+  const plugins = usePlugins({
+    history,
+    runningId: pipeline.isRunning ? runs.runningProfileId : null,
+    showToast,
+    t,
   });
   const gitActions = useGitActions({
     activeProfile,
@@ -275,6 +282,7 @@ export function useAppController() {
     schedules,
     visibleEngines,
     hub,
+    plugins,
     steamSessions,
     cppCompile,
     gitActions,

@@ -6,6 +6,7 @@ import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry } from "../../types/models";
 import { buildTriggerLabel } from "../../utils/automationLabels";
 import { formatBytes } from "../../utils/format";
+import { isPluginRun } from "../../utils/pluginPackages";
 import { describeSteamResult } from "../../utils/steamBranch";
 import { ForgeButton, ForgeConfirmDialog } from "../ForgeUI";
 import { BuildLogIssues } from "./BuildLogIssues";
@@ -35,7 +36,7 @@ export const HistoryEntryDetails: React.FC<{ entry: BuildHistoryEntry }> = ({ en
   const engine = [
     entry.engineVersion && `UE ${entry.engineVersion}`,
     entry.platform,
-    entry.configuration,
+    !isPluginRun(entry) && entry.configuration,
     entry.configVariant,
   ]
     .filter(Boolean)

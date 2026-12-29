@@ -4,6 +4,7 @@ import { useI18n } from "../../i18n";
 import { engineTitle } from "../../utils/format";
 import { countOf } from "../../utils/plural";
 import { ForgeConfirmDialog } from "../ForgeUI";
+import { AddPluginModal } from "../plugins/AddPluginModal";
 import { AddEngineModal } from "./AddEngineModal";
 import { ProjectAuditModal, type ProjectFixRequest } from "./ProjectAuditModal";
 import type { HubDialog, HubDialogsState } from "./useHubDialogs";
@@ -25,7 +26,7 @@ const RemovalDialog: React.FC<{
   onRemoved: () => void;
 }> = ({ request, onClose, onRemoved }) => {
   const { t } = useI18n();
-  const { deleteProfiles, showToast } = useWorkspace();
+  const { deleteProfiles, removePlugins, showToast } = useWorkspace();
   const { hideEngines } = useHubEngines();
   const [removing, setRemoving] = useState(false);
   const [shown, setShown] = useState<RemovalRequest | null>(request);
@@ -38,9 +39,12 @@ const RemovalDialog: React.FC<{
     try {
       // Settings go first: deleting the active profile saves them again with another project.
       if (request.engines.length > 0) await hideEngines(request.engines);
+      if (request.plugins.length > 0) {
+        await removePlugins(request.plugins.map(({ plugin }) => plugin.id));
+      }
       const removed = await deleteProfiles(request.profiles);
       if (removed === request.profiles.length) {
-        const count = removed + request.engines.length;
+        const count = removed + request.engines.length + request.plugins.length;
         showToast(
           t(
             `${countOf(count, "item removido", "itens removidos")} do Hub.`,
@@ -59,35 +63,46 @@ const RemovalDialog: React.FC<{
 
   const profiles = shown?.profiles ?? [];
   const engines = shown?.engines ?? [];
-  const projectNames = listNames(profiles.map((p) => p.name));
-  const engineNames = listNames(engines.map(engineTitle));
-  const projectCount = countOf(profiles.length, "projeto", "projetos");
-  const projectCountEn = countOf(profiles.length, "project", "projects");
+  const plugins = shown?.plugins ?? [];
+  const configured = profiles.length + plugins.length;
 
-  const describeSubject = (): string => {
-    if (engines.length === 0) {
-      return profiles.length === 1 ? projectNames : t(projectCount, projectCountEn);
-    }
-    const engineText =
-      engines.length === 1 ? engineNames : countOf(engines.length, "engine", "engines");
-    if (profiles.length === 0) return engineText;
-    return t(`${engineText} e ${projectCount}`, `${engineText} and ${projectCountEn}`);
-  };
+  const kinds = [
+    {
+      title: "Engines",
+      names: engines.map(engineTitle),
+      count: countOf(engines.length, "engine", "engines"),
+    },
+    {
+      title: t("Projetos", "Projects"),
+      names: profiles.map((p) => p.name),
+      count: t(
+        countOf(profiles.length, "projeto", "projetos"),
+        countOf(profiles.length, "project", "projects")
+      ),
+    },
+    {
+      title: "Plugins",
+      names: plugins.map((p) => p.displayName),
+      count: countOf(plugins.length, "plugin", "plugins"),
+    },
+  ].filter((kind) => kind.names.length > 0);
 
-  const subject = describeSubject();
+  const subject =
+    kinds.length === 1 && kinds[0].names.length === 1
+      ? kinds[0].names[0]
+      : kinds.map((kind) => kind.count).join(", ");
   const details = [
-    engines.length > 1 && `Engines: ${engineNames}.`,
-    profiles.length > 0 &&
-      (profiles.length > 1 || engines.length > 0) &&
-      t(`Projetos: ${projectNames}.`, `Projects: ${projectNames}.`),
-    profiles.length > 0 &&
-      (profiles.length === 1
+    ...(engines.length + configured > 1
+      ? kinds.map((kind) => `${kind.title}: ${listNames(kind.names)}.`)
+      : []),
+    configured > 0 &&
+      (configured === 1
         ? t("As configurações dele neste app são apagadas.", "Its settings in this app are deleted.")
         : t(
             "As configurações deles neste app são apagadas.",
             "Their settings in this app are deleted."
           )),
-    profiles.length > 0
+    configured > 0
       ? t(
           "Os arquivos, o histórico e as builds no disco continuam.",
           "The files, history and builds on disk stay."
@@ -150,6 +165,7 @@ export const HubDialogs: React.FC<HubDialogsState & { onProjectsRemoved: () => v
   return (
     <>
       <AddEngineModal open={dialog?.kind === "add_engine"} onClose={closeDialog} />
+      <AddPluginModal open={dialog?.kind === "add_plugin"} onClose={closeDialog} />
       <ProjectAuditModal
         open={dialog?.kind === "audit"}
         profiles={hubProjects.map((p) => p.profile)}

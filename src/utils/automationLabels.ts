@@ -26,6 +26,8 @@ export function pipelineModeLabel(mode: PipelineActionMode, t: Translate): strin
       return t("Gerar arquivos de projeto", "Generate project files");
     case "steam_login_test":
       return t("Teste de login Steam", "Steam login test");
+    case "plugin_package":
+      return t("Pacote de plugin", "Plugin package");
   }
 }
 

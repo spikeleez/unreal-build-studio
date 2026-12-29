@@ -121,6 +121,11 @@ export function describePipelineSuccess(
           "The next uploads sign in without asking for Steam Guard."
         ),
       };
+    case "plugin_package":
+      return {
+        title: t("Plugin empacotado", "Plugin packaged"),
+        body: t("O pacote está pronto na pasta de destino.", "The package is ready in its folder."),
+      };
     default:
       return {
         title: t("Pipeline concluída", "Pipeline completed"),

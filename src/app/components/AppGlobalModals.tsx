@@ -8,19 +8,20 @@ import { UpdateDialog } from "../../components/shell/UpdateDialog";
 import { describeRunningTask } from "../../components/tray/runningTaskText";
 import { useElapsedSecs } from "../../hooks/useElapsedSecs";
 import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
+import { useRunningName } from "../hooks/useProjectName";
 import { useMcpApprovals } from "../hooks/useMcpApprovals";
 
 const RunningExitDialog: React.FC = () => {
   const { closeFlow } = useAppControllerContext();
-  const { profiles, progress, runningProfileId, runStartedAt, t } = useWorkspace();
+  const { progress, runStartedAt, t } = useWorkspace();
   const elapsedSecs = useElapsedSecs(closeFlow.activeTaskExitOpen ? runStartedAt : null);
-  const project = profiles.find((item) => item.id === runningProfileId);
+  const name = useRunningName();
   return (
     <ForgeConfirmDialog
       open={closeFlow.activeTaskExitOpen}
       title={t("Sair e cancelar a build?", "Quit and cancel the build?")}
       message={describeRunningTask(
-        project?.name ?? t("Projeto", "Project"),
+        name ?? t("Projeto", "Project"),
         progress?.stage,
         elapsedSecs,
         t

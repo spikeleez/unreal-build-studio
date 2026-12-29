@@ -79,6 +79,10 @@ export interface EngineInstallation {
   installDir: string;
   source: "registry" | "launcher" | "custom";
   isValid: boolean;
+  /** Installed by the Epic Games Launcher, not compiled from the source code. */
+  isLauncher: boolean;
+  /** Platforms this installation can compile games for. */
+  gamePlatforms: string[];
 }
 
 export interface IdeInstallation {
@@ -1130,7 +1134,8 @@ export type PipelineActionMode =
   | "steam_only"
   | "compile_cpp"
   | "generate_project_files"
-  | "steam_login_test";
+  | "steam_login_test"
+  | "plugin_package";
 
 export interface VdfPreview {
   appVdfName: string;

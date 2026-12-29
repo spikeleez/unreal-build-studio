@@ -3,6 +3,7 @@ import { Copy, Download } from "lucide-react";
 import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { formatLogsAsText } from "../../app/services/exporters";
+import { useRunningName } from "../../app/hooks/useProjectName";
 import { PANEL_DOCK_QUERY } from "../../app/surfaces/panelLayout";
 import type { SurfaceProps } from "../../app/surfaces/surfaceTypes";
 import { useElapsedSecs } from "../../hooks/useElapsedSecs";
@@ -11,6 +12,7 @@ import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry, LogLineEvent } from "../../types/models";
 import { displayVersion, formatDatePtBr, formatDurationSecs } from "../../utils/format";
 import { describePipelineStage } from "../../utils/pipelineStages";
+import { engineSeriesLabel, isPluginRun } from "../../utils/pluginPackages";
 import { BuildStatusIcon } from "../BuildStatusIcon";
 import { ForgeIconButton } from "../ForgeIconButton";
 import { ForgeSegmentedControl, type ForgeSegmentedOption } from "../ForgeSegmentedControl";
@@ -45,7 +47,7 @@ const SavedRunSummary: React.FC<{ entry: BuildHistoryEntry }> = ({ entry }) => {
       title={entry.profileName}
       details={[
         displayVersion(entry.version),
-        entry.configuration,
+        isPluginRun(entry) ? engineSeriesLabel(entry.engineVersion) : entry.configuration,
         formatDatePtBr(entry.startedAt, lang),
         formatDurationSecs(entry.durationSecs),
       ]
@@ -57,13 +59,13 @@ const SavedRunSummary: React.FC<{ entry: BuildHistoryEntry }> = ({ entry }) => {
 
 const LiveRunSummary: React.FC = () => {
   const { t } = useI18n();
-  const { hubProjects, isRunning, progress, runStartedAt } = useWorkspace();
+  const { isRunning, progress, runStartedAt } = useWorkspace();
   const elapsed = useElapsedSecs(runStartedAt);
-  const project = hubProjects.find((item) => item.isRunning);
+  const name = useRunningName();
   if (!isRunning) return <span className="flex-1" />;
   return (
     <RunSummary
-      title={project?.displayName ?? "Unreal Build Studio"}
+      title={name ?? "Unreal Build Studio"}
       details={`${describePipelineStage(progress?.stage, t).label} · ${formatDurationSecs(elapsed)}`}
     />
   );

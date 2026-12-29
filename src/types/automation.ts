@@ -1,4 +1,5 @@
 import type { BuildBatchInfo, BuildConfiguration, BuildSource, PipelineActionMode } from "./models";
+import type { PluginEngineTarget } from "./plugins";
 import type { VersionChoice } from "./versions";
 
 export type BuildTriggerKind = "manual" | "queue" | "schedule" | "git_commit" | "mcp";
@@ -52,6 +53,8 @@ export interface QueuedBuild {
   source?: BuildSource | null;
   /** Started by hand, so it runs even with the queue paused. */
   immediate?: boolean;
+  /** Engine of a `plugin_package`, whose `profileId` is the plugin. */
+  pluginTarget?: PluginEngineTarget | null;
 }
 
 export interface BuildVersionPin {
@@ -88,6 +91,7 @@ export interface EnqueueBuildRequest {
   source?: BuildSource | null;
   /** Saved sequence of the project to run in place of `mode`. */
   sequenceId?: string | null;
+  pluginTarget?: PluginEngineTarget | null;
 }
 
 /** What a click did: started right away or joined the queue. */

@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { ArrowDown, ArrowUp, ChevronsUp, Loader2, Pause, Play, X } from "lucide-react";
 import { useWorkspace } from "../../app/AppControllerContext";
-import { useProjectName } from "../../app/hooks/useProjectName";
+import { useProjectName, useRunningName } from "../../app/hooks/useProjectName";
 import { useElapsedSecs } from "../../hooks/useElapsedSecs";
 import { useI18n } from "../../i18n";
 import type { QueuedBuild } from "../../types/automation";
@@ -11,6 +11,7 @@ import {
   scheduleOverridesBadges,
 } from "../../utils/automationLabels";
 import { formatDurationSecs } from "../../utils/format";
+import { engineSeriesLabel } from "../../utils/pluginPackages";
 import { describePipelineStage } from "../../utils/pipelineStages";
 import { ForgeIconButton } from "../ForgeIconButton";
 import { ForgeButton, ForgeCallout, ForgeConfirmDialog } from "../ForgeUI";
@@ -18,9 +19,9 @@ import { SurfaceRows, SurfaceSection } from "../surface/ForgeSurface";
 
 const LiveRunRow: React.FC = () => {
   const { t } = useI18n();
-  const { hubProjects, openSurface, progress, runStartedAt } = useWorkspace();
+  const { openSurface, progress, runStartedAt } = useWorkspace();
   const elapsed = useElapsedSecs(runStartedAt);
-  const project = hubProjects.find((item) => item.isRunning);
+  const name = useRunningName();
 
   return (
     <button
@@ -32,7 +33,7 @@ const LiveRunRow: React.FC = () => {
       <Loader2 className="mt-[2px] w-[14px] h-[14px] shrink-0 animate-spin text-[var(--profile-ink)]" />
       <span className="min-w-0 flex-1 flex flex-col gap-[2px]">
         <span className="truncate text-[13px] leading-[17px] font-medium text-[var(--label-primary)]">
-          {project?.displayName ?? "Unreal Build Studio"}
+          {name ?? "Unreal Build Studio"}
         </span>
         <span className="truncate text-[11.5px] leading-[15px] text-[var(--label-secondary)]">
           {describePipelineStage(progress?.stage, t).label}
@@ -59,6 +60,7 @@ const QueuedBuildRow: React.FC<QueuedBuildRowProps> = ({ item, isFirst, isLast }
 
   const details = [
     pipelineModeLabel(item.mode, t),
+    item.pluginTarget && engineSeriesLabel(item.pluginTarget.engineVersion),
     ...scheduleOverridesBadges(item.overrides, t),
     item.batch &&
       item.batch.total > 1 &&

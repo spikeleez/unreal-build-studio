@@ -7,6 +7,7 @@ import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry } from "../../types/models";
 import { displayVersion, formatDurationSecs } from "../../utils/format";
 import { describeOutcome } from "../../utils/runResults";
+import { engineSeriesLabel, isPluginRun } from "../../utils/pluginPackages";
 import { BuildStatusIcon } from "../BuildStatusIcon";
 import { useMotionTokens } from "../motion/MotionPreference";
 import { HistoryEntryDetails } from "./HistoryEntryDetails";
@@ -40,7 +41,7 @@ export const HistoryEntryRow: React.FC<HistoryEntryRowProps> = ({
   const details = [
     describeOutcome(entry, project, t),
     displayVersion(entry.version),
-    entry.configuration,
+    isPluginRun(entry) ? engineSeriesLabel(entry.engineVersion) : entry.configuration,
     entry.gitBranch,
     entry.batch && entry.batch.total > 1 && t(`${entry.batch.index} de ${entry.batch.total}`, `${entry.batch.index} of ${entry.batch.total}`),
     formatDurationSecs(entry.durationSecs).replace(" ", "\u00a0"),

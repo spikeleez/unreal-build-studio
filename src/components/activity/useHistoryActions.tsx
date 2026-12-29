@@ -15,6 +15,7 @@ import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry } from "../../types/models";
 import { isSamePath } from "../../utils/paths";
+import { isPluginRun } from "../../utils/pluginPackages";
 import { findMissingDeliveries, isWaitingToGoLive } from "../../utils/runResults";
 import { usePackagedBuilds } from "../run/usePackagedBuilds";
 import { useSteamRelease } from "../run/useSteamRelease";
@@ -33,6 +34,7 @@ export function useHistoryActions(entry: BuildHistoryEntry): HistoryAction[] {
   const { t } = useI18n();
   const {
     openSurface,
+    hubPlugins,
     profile: activeProfile,
     profiles,
     refreshDiskAndSdk,
@@ -44,12 +46,18 @@ export function useHistoryActions(entry: BuildHistoryEntry): HistoryAction[] {
   } = useWorkspace();
 
   const releaseActions = useSteamRelease(entry);
-  const packages = usePackagedBuilds(entry.profileId, entry.outputPath !== "");
-  const isFolderOnDisk = Boolean(
-    packages?.some(
-      ({ storage, location }) => storage === "folder" && isSamePath(location, entry.outputPath)
-    )
+  const plugin = hubPlugins.find((item) => item.plugin.id === entry.profileId) ?? null;
+  const packages = usePackagedBuilds(
+    entry.profileId,
+    entry.outputPath !== "" && !isPluginRun(entry)
   );
+  const isFolderOnDisk = isPluginRun(entry)
+    ? entry.outputSizeBytes > 0
+    : Boolean(
+        packages?.some(
+          ({ storage, location }) => storage === "folder" && isSamePath(location, entry.outputPath)
+        )
+      );
   const project = profiles.find((item) => item.id === entry.profileId) ?? null;
   const succeeded = entry.status === "success";
   const driveLink = entry.cloudUploads?.find((upload) => upload.webViewLink)?.webViewLink;
@@ -112,12 +120,12 @@ export function useHistoryActions(entry: BuildHistoryEntry): HistoryAction[] {
       run: () => void startPipeline("steam_only", entry.outputPath, project),
     });
   }
-  if (project) {
+  if (project || plugin) {
     actions.push({
       id: "retry",
       label: retryLabel(),
       icon: <RotateCcw className={ICON_CLASS} />,
-      run: () => void retryRun(project, entry),
+      run: () => void retryRun(entry),
     });
   }
   if (succeeded && entry.outputPath) {

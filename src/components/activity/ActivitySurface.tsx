@@ -14,7 +14,7 @@ const ALL_PROJECTS = "all";
 /** What will run, what is running and what already ran, in one place. */
 export const ActivitySurface: React.FC<SurfaceProps<"activity">> = ({ params }) => {
   const { t } = useI18n();
-  const { hubProjects } = useWorkspace();
+  const { hubPlugins, hubProjects } = useWorkspace();
   const [project, setProject] = useState(params.profileId ?? ALL_PROJECTS);
   const [openEntryId, setOpenEntryId] = useRememberedState<string | null>("activity.entry", null);
 
@@ -23,11 +23,13 @@ export const ActivitySurface: React.FC<SurfaceProps<"activity">> = ({ params }) 
     if (params.historyEntryId) setOpenEntryId(params.historyEntryId);
   }, [params, setOpenEntryId]);
 
-  const profileId = hubProjects.some((item) => item.profile.id === project) ? project : null;
+  const isPlugin = hubPlugins.some((item) => item.plugin.id === project);
+  const isProject = hubProjects.some((item) => item.profile.id === project);
+  const profileId = isPlugin || isProject ? project : null;
 
   return (
     <SurfaceBody>
-      {hubProjects.length > 1 && (
+      {hubProjects.length + hubPlugins.length > 1 && (
         <ForgeSelect
           aria-label={t("Projeto", "Project")}
           value={profileId ?? ALL_PROJECTS}
@@ -39,10 +41,19 @@ export const ActivitySurface: React.FC<SurfaceProps<"activity">> = ({ params }) 
               {item.displayName}
             </option>
           ))}
+          {hubPlugins.length > 0 && (
+            <optgroup label="Plugins">
+              {hubPlugins.map((item) => (
+                <option key={item.plugin.id} value={item.plugin.id}>
+                  {item.displayName}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </ForgeSelect>
       )}
       <QueueSection />
-      <UpcomingSection profileId={profileId} />
+      {!isPlugin && <UpcomingSection profileId={profileId} />}
       <HistorySection
         profileId={profileId}
         openEntryId={openEntryId}
