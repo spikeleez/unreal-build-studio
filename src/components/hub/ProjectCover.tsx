@@ -19,11 +19,13 @@ const CoverContent: React.FC<ProjectCoverProps & { initialsClassName: string }> 
     </span>
   );
 
-/** Left side of a card: the project image, or the initials of the project. */
+/** Left side of a card: the project image dissolving into the card, or the initials of the project. */
 export const ProjectCover: React.FC<ProjectCoverProps> = (props) => (
   <div
     aria-hidden="true"
-    className="absolute inset-y-[14px] left-[14px] w-[176px] @max-[960px]:w-[146px] @max-[760px]:w-[116px] @max-[560px]:w-[54px] rounded-[11px] overflow-hidden bg-[var(--fill-primary)] flex items-center justify-center pointer-events-none select-none"
+    className={`absolute inset-y-0 left-0 w-[206px] @max-[960px]:w-[174px] @max-[760px]:w-[142px] @max-[560px]:w-[78px] overflow-hidden flex items-center justify-center pointer-events-none select-none ${
+      props.thumbnailUrl ? "forge-card-cover" : ""
+    }`}
   >
     <CoverContent
       {...props}

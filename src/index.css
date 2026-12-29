@@ -202,6 +202,11 @@
   border-color: var(--divider-strong);
 }
 
+/* The cover dissolves into the card instead of ending in an edge. */
+.forge-card-cover {
+  mask-image: linear-gradient(90deg, #000 40%, transparent 100%);
+}
+
 .forge-progress-fill {
   background-color: var(--profile-accent);
 }

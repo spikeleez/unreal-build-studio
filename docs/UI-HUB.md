@@ -146,7 +146,8 @@ Rules for a slot:
 ## 5. Look and motion
 
 - Two themes, **Escuro** and **Claro**, defined only by the variables in `src/index.css`. Components never
-  use a literal color, a gradient, a glow or a blur.
+  use a literal color, a gradient, a glow or a blur. The one exception is the mask that dissolves the
+  project cover into its card.
 - The window is `--window-background`, cards are `--surface-card`, and everything that floats (menus,
   popovers, dialogs, surfaces) is `--surface-popover`.
 - Hover is always `--fill-hover` and a selected item is always `--fill-selected`. The accent is kept for the
