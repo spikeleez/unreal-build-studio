@@ -91,7 +91,7 @@ export const HubView: React.FC<HubViewProps> = ({
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1240px] px-[24px] pt-[10px] pb-[36px] flex flex-col gap-[22px]">
+    <div className="w-full px-[32px] pt-[10px] pb-[36px] flex flex-col gap-[26px]">
       <DetectedProjectsNotice />
 
       {groups.length === 0 && (

@@ -14,7 +14,9 @@ import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry } from "../../types/models";
+import { isSamePath } from "../../utils/paths";
 import { findMissingDeliveries, isWaitingToGoLive } from "../../utils/runResults";
+import { usePackagedBuilds } from "../run/usePackagedBuilds";
 import { useSteamRelease } from "../run/useSteamRelease";
 
 export interface HistoryAction {
@@ -42,6 +44,12 @@ export function useHistoryActions(entry: BuildHistoryEntry): HistoryAction[] {
   } = useWorkspace();
 
   const releaseActions = useSteamRelease(entry);
+  const packages = usePackagedBuilds(entry.profileId, entry.outputPath !== "");
+  const isFolderOnDisk = Boolean(
+    packages?.some(
+      ({ storage, location }) => storage === "folder" && isSamePath(location, entry.outputPath)
+    )
+  );
   const project = profiles.find((item) => item.id === entry.profileId) ?? null;
   const succeeded = entry.status === "success";
   const driveLink = entry.cloudUploads?.find((upload) => upload.webViewLink)?.webViewLink;
@@ -75,7 +83,7 @@ export function useHistoryActions(entry: BuildHistoryEntry): HistoryAction[] {
         openSurface("console", { params: { historyEntryId: entry.id }, returnTo: "activity" }),
     });
   }
-  if (entry.outputPath && entry.outputSizeBytes > 0) {
+  if (isFolderOnDisk) {
     actions.push({
       id: "folder",
       label: t("Abrir pasta", "Open folder"),

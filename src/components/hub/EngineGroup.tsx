@@ -80,7 +80,7 @@ export const EngineGroup: React.FC<EngineGroupProps> = ({
             transition={motionTokens.disclosure}
             className="overflow-hidden"
           >
-            <div className="pt-[8px] flex flex-col gap-[8px]">
+            <div className="pt-[10px] flex flex-col gap-[12px]">
               {projects.map((project) => (
                 <ProjectCard
                   key={project.profile.id}

@@ -9,7 +9,7 @@ other screen. Everything else is a **surface**: a single floating layer opened f
 ```
 ┌ Title bar ──────────────────────────────────────────────────────────────┐
 │ logo  Unreal…  [+ Adicionar] [⋯ Organizar] [Atividade] [Ajustes]   – □ × │
-├──────────────────────────── Hub (one centered column) ──────────────────┤
+├────────────────────────────── Hub (one fluid column) ────────────────────┤
 │  ⌄ UE 5.9                                                6 projetos  ⋯  │
 │ ┌ Project card ───────────────────────────────────────────────────────┐ │
 │ │ cover  Egg Smash [⎇ develop] [0.1.0.22] [Steam] [Drive]   tools ⋯   │ │
@@ -17,6 +17,8 @@ other screen. Everything else is a **surface**: a single floating layer opened f
 │ └─────────────────────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
+
+The column fills the window with the same margin on both sides, whatever the window size.
 
 A card has exactly these two rows, with room around them, and in a wide window none of them wraps: a
 new option goes inside the run menu or a chip, not on a new row. The chips drop below the name only

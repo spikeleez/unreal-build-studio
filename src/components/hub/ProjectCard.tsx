@@ -54,7 +54,7 @@ const CardContent: React.FC<ProjectCardProps> = ({
         projectName={project.displayName}
         palette={palette}
       />
-      <div className="relative pl-[172px] @max-[760px]:pl-[116px] @max-[560px]:pl-[84px] pr-[18px] py-[22px] flex flex-col gap-[18px] @max-[960px]:py-[16px] @max-[960px]:gap-[14px]">
+      <div className="relative pl-[212px] @max-[960px]:pl-[180px] @max-[760px]:pl-[148px] @max-[560px]:pl-[84px] pr-[22px] py-[24px] flex flex-col gap-[20px] @max-[960px]:py-[18px] @max-[960px]:gap-[16px]">
         <div className="flex @max-[960px]:flex-wrap items-start gap-x-[12px] gap-y-[10px] min-w-0">
           <div className="min-w-0 flex-1 flex @max-[960px]:contents flex-wrap items-center gap-x-[12px] gap-y-[6px]">
             <h3
