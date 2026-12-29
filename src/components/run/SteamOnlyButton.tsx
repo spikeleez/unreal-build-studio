@@ -5,6 +5,7 @@ import type { BuildProfile, PackagedBuild } from "../../types/models";
 import { toBuildConfiguration } from "../../utils/buildConfigurations";
 import {
   findNewestPackage,
+  findOwnSteamBranch,
   resolveVerb,
   suggestSteamBranch,
   withVerbChoice,
@@ -33,6 +34,7 @@ export const SteamOnlyButton: React.FC<{ profile: BuildProfile }> = ({ profile }
   const step = resolveVerb(profile, "steam_only");
   const newest = findNewestPackage(packages ?? [], step);
   const selected = picked ?? newest;
+  const ownBranch = findOwnSteamBranch(profile, step);
   const label = actionLabel("steam_only", t);
   const icon = <StepIcon step={step} />;
   const describe = (build: PackagedBuild) =>
@@ -70,7 +72,7 @@ export const SteamOnlyButton: React.FC<{ profile: BuildProfile }> = ({ profile }
       <RunSplitButton
         icon={icon}
         label={label}
-        detail={hasSteam && newest ? describe(newest) : undefined}
+        detail={hasSteam && newest ? (ownBranch ? describe(newest) : packageTitle(newest)) : undefined}
         title={
           newest
             ? t(

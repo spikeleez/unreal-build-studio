@@ -4,6 +4,7 @@ import { useI18n } from "../../i18n";
 import type { BuildProfile } from "../../types/models";
 import {
   describeStep,
+  findOwnSteamBranch,
   resolveVerb,
   withVerbChoice,
   type BuildStepChange,
@@ -31,6 +32,7 @@ export const BuildVerbButton: React.FC<BuildVerbButtonProps> = ({ profile, actio
   const uploads = action === "build_and_steam";
   const hasSteam = profile.steamConfig.appId.trim() !== "";
   const step = resolveVerb(profile, action);
+  const ownBranch = findOwnSteamBranch(profile, step);
   const label = actionLabel(action, t);
   const icon = <StepIcon step={step} />;
 
@@ -45,7 +47,7 @@ export const BuildVerbButton: React.FC<BuildVerbButtonProps> = ({ profile, actio
         primary={!uploads}
         icon={icon}
         label={label}
-        detail={uploads && !hasSteam ? undefined : describeStep(step)}
+        detail={uploads && !hasSteam ? undefined : ownBranch ? describeStep(step) : step.configuration}
         title={
           uploads
             ? t(`Gerar e enviar: ${stepSummary(step)}`, `Build and upload: ${stepSummary(step)}`)
