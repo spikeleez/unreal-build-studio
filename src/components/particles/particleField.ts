@@ -18,7 +18,7 @@ export interface Particle {
 }
 
 /** What the field asks of one particle in this frame, summed over every influence. */
-interface Response {
+export interface Response {
   pushX: number;
   pushY: number;
   glow: number;
@@ -53,16 +53,28 @@ export interface ParticleField {
   /** Areas with text, where no particle shows. */
   shields: readonly Rect[];
   pointer: Pointer | null;
+  tuning: ParticleTuning;
   time: number;
   sinceRipple: number;
   travel: number;
 }
 
-/** A source of movement and light. Adds its part to the response of a particle that rests at home. */
-type Influence = (particle: Particle, field: ParticleField, response: Response) => void;
+/** What the user can change in the behavior. Every number but `spacing` is a factor, where 1 is the default. */
+export interface ParticleTuning {
+  influences: readonly Influence[];
+  spacing: number;
+  radius: number;
+  force: number;
+  waveStrength: number;
+  waveSpeed: number;
+  persistence: number;
+  clickWave: boolean;
+}
 
-const SPACING = 17.5;
-const MAX_PARTICLES = 6_000;
+/** A source of movement and light. Changes the response of a particle, given where it rests. */
+export type Influence = (particle: Particle, field: ParticleField, response: Response) => void;
+
+const MAX_PARTICLES = 16_000;
 const JITTER = 0.62;
 const MAX_STEP_S = 1 / 30;
 
@@ -95,11 +107,20 @@ const MIN_RIPPLE_POWER = 0.3;
 const MAX_RIPPLES = 14;
 const CLICK_POWER = 1.7;
 
+const SWIRL_ANGLE = Math.PI * 0.38;
+const SWIRL_COS = Math.cos(SWIRL_ANGLE);
+const SWIRL_SIN = Math.sin(SWIRL_ANGLE);
+
 const SHIELD_FEATHER = 16;
+const REST_OFFSET = 0.05;
 export const VISIBLE_GLOW = 0.02;
 
 function approach(rate: number, dt: number): number {
   return 1 - Math.exp(-rate * dt);
+}
+
+function rippleLife({ tuning }: ParticleField): number {
+  return RIPPLE_LIFE_S / tuning.waveSpeed;
 }
 
 function screen(a: number, b: number): number {
@@ -107,12 +128,13 @@ function screen(a: number, b: number): number {
 }
 
 /** The pointer opens a hollow around itself, edged by a ring that wobbles like a speaker. */
-const halo: Influence = (particle, { halo: { x, y, energy }, time }, response) => {
+export const halo: Influence = (particle, { halo: { x, y, energy }, time, tuning }, response) => {
   if (energy < ENERGY_REST) return;
   const dx = particle.homeX - x;
   const dy = particle.homeY - y;
   const squared = dx * dx + dy * dy;
-  if (squared > HALO_REACH * HALO_REACH || squared < 0.01) return;
+  const reach = HALO_REACH * tuning.radius;
+  if (squared > reach * reach || squared < 0.01) return;
 
   const distance = Math.sqrt(squared);
   const angle = Math.atan2(dy, dx);
@@ -120,18 +142,18 @@ const halo: Influence = (particle, { halo: { x, y, energy }, time }, response) =
     0.09 * Math.sin(angle * 3 + time * 1.7) +
     0.05 * Math.sin(angle * 5 - time * 2.3) +
     0.05 * Math.sin(time * 3.1);
-  const radius = HALO_RADIUS * (0.75 + 0.25 * energy) * (1 + wobble);
+  const radius = HALO_RADIUS * tuning.radius * (0.75 + 0.25 * energy) * (1 + wobble);
   const offset = distance - radius;
   const band = offset / (offset < 0 ? HALO_INNER_WIDTH : HALO_OUTER_WIDTH);
-  const falloff = 1 - distance / HALO_REACH;
-  const push = (HALO_PUSH * falloff * falloff * energy) / distance;
+  const falloff = 1 - distance / reach;
+  const push = (HALO_PUSH * tuning.force * falloff * falloff * energy) / distance;
   response.pushX += dx * push;
   response.pushY += dy * push;
   response.glow = screen(response.glow, HALO_GLOW * energy * Math.exp(-band * band));
 };
 
 /** Fronts that spread from where the pointer passed. Each one pushes a particle as it goes by. */
-const ripples: Influence = (particle, field, response) => {
+export const ripples: Influence = (particle, field, response) => {
   for (const ripple of field.ripples) {
     const dx = particle.homeX - ripple.x;
     const dy = particle.homeY - ripple.y;
@@ -142,15 +164,21 @@ const ripples: Influence = (particle, field, response) => {
 
     const distance = Math.sqrt(squared);
     const offset = (distance - ripple.radius) / RIPPLE_WIDTH;
-    const fade = 1 - ripple.age / RIPPLE_LIFE_S;
+    const fade = 1 - ripple.age / rippleLife(field);
     const crest = Math.exp(-offset * offset) * ripple.power * fade;
-    response.pushX += (dx / distance) * crest * RIPPLE_PUSH;
-    response.pushY += (dy / distance) * crest * RIPPLE_PUSH;
+    const push = crest * RIPPLE_PUSH * field.tuning.force;
+    response.pushX += (dx / distance) * push;
+    response.pushY += (dy / distance) * push;
     response.glow = screen(response.glow, crest * RIPPLE_GLOW);
   }
 };
 
-const INFLUENCES: readonly Influence[] = [halo, ripples];
+/** Turns the push sideways, so the particles lean around the pointer. Goes after the ones that push. */
+export const swirl: Influence = (_particle, _field, response) => {
+  const { pushX, pushY } = response;
+  response.pushX = pushX * SWIRL_COS - pushY * SWIRL_SIN;
+  response.pushY = pushX * SWIRL_SIN + pushY * SWIRL_COS;
+};
 
 /** 0 over a shielded area, 1 away from it. */
 function exposure(particle: Particle, shields: readonly Rect[]): number {
@@ -165,9 +193,21 @@ function exposure(particle: Particle, shields: readonly Rect[]): number {
   return nearest / SHIELD_FEATHER;
 }
 
+function isAtRest(particle: Particle, response: Response): boolean {
+  return (
+    response.pushX === 0 &&
+    response.pushY === 0 &&
+    response.glow === 0 &&
+    particle.glow < VISIBLE_GLOW &&
+    Math.abs(particle.x) + Math.abs(particle.y) < REST_OFFSET &&
+    Math.abs(particle.vx) + Math.abs(particle.vy) < REST_OFFSET
+  );
+}
+
 function advanceParticle(particle: Particle, field: ParticleField, dt: number): boolean {
   const response: Response = { pushX: 0, pushY: 0, glow: 0 };
-  for (const influence of INFLUENCES) influence(particle, field, response);
+  for (const influence of field.tuning.influences) influence(particle, field, response);
+  if (isAtRest(particle, response)) return false;
 
   particle.vx += ((response.pushX - particle.x) * SPRING - particle.vx * DAMPING) * dt;
   particle.vy += ((response.pushY - particle.y) * SPRING - particle.vy * DAMPING) * dt;
@@ -189,8 +229,8 @@ function advanceParticle(particle: Particle, field: ParticleField, dt: number): 
   return particle.glow > VISIBLE_GLOW;
 }
 
-function createParticles({ width, height }: Size): Particle[] {
-  const spacing = Math.max(SPACING, Math.sqrt((width * height) / MAX_PARTICLES));
+function createParticles({ width, height }: Size, preferredSpacing: number): Particle[] {
+  const spacing = Math.max(preferredSpacing, Math.sqrt((width * height) / MAX_PARTICLES));
   const columns = Math.ceil(width / spacing) + 1;
   const rows = Math.ceil(height / spacing) + 1;
   const particles: Particle[] = [];
@@ -215,30 +255,33 @@ function createParticles({ width, height }: Size): Particle[] {
 }
 
 function addRipple(field: ParticleField, x: number, y: number, power: number): void {
+  if (field.tuning.waveStrength === 0) return;
   if (field.ripples.length >= MAX_RIPPLES) field.ripples.shift();
-  field.ripples.push({ x, y, power, age: 0, radius: 0 });
+  field.ripples.push({ x, y, power: power * field.tuning.waveStrength, age: 0, radius: 0 });
 }
 
 function advanceRipples(field: ParticleField, dt: number): void {
+  const life = rippleLife(field);
   for (const ripple of field.ripples) {
     ripple.age += dt;
-    const remaining = 1 - Math.min(1, ripple.age / RIPPLE_LIFE_S);
+    const remaining = 1 - Math.min(1, ripple.age / life);
     ripple.radius = RIPPLE_REACH * Math.sqrt(ripple.power) * (1 - remaining * remaining);
   }
-  field.ripples = field.ripples.filter((ripple) => ripple.age < RIPPLE_LIFE_S);
+  field.ripples = field.ripples.filter((ripple) => ripple.age < life);
 }
 
-function advanceHalo({ halo: center, pointer }: ParticleField, dt: number): void {
+function advanceHalo({ halo: center, pointer, tuning }: ParticleField, dt: number): void {
   if (pointer) {
     const follow = approach(HALO_FOLLOW, dt);
     center.x += (pointer.x - center.x) * follow;
     center.y += (pointer.y - center.y) * follow;
   }
-  center.energy *= Math.exp(-dt / ENERGY_FADE_S);
+  center.energy *= Math.exp(-dt / (ENERGY_FADE_S * tuning.persistence));
 }
 
-export function createParticleField(): ParticleField {
+export function createParticleField(tuning: ParticleTuning): ParticleField {
   return {
+    tuning,
     size: { width: 0, height: 0 },
     particles: [],
     halo: { x: 0, y: 0, energy: 0 },
@@ -253,7 +296,13 @@ export function createParticleField(): ParticleField {
 
 export function resizeField(field: ParticleField, size: Size): void {
   field.size = size;
-  field.particles = createParticles(size);
+  field.particles = createParticles(size, field.tuning.spacing);
+}
+
+export function tuneField(field: ParticleField, tuning: ParticleTuning): void {
+  const spacingChanged = tuning.spacing !== field.tuning.spacing;
+  field.tuning = tuning;
+  if (spacingChanged) resizeField(field, field.size);
 }
 
 /** Movement is what feeds the field: the faster the pointer goes, the louder its ripples. */
@@ -280,7 +329,7 @@ export function releasePointer(field: ParticleField): void {
 }
 
 export function pressPointer(field: ParticleField, x: number, y: number): void {
-  addRipple(field, x, y, CLICK_POWER);
+  if (field.tuning.clickWave) addRipple(field, x, y, CLICK_POWER);
 }
 
 /** Returns false once everything is back at rest and there is nothing left to draw. */

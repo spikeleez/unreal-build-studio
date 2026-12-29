@@ -282,6 +282,65 @@ impl AppearanceSettings {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleColorMode {
+    #[default]
+    Solid,
+    Rainbow,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ParticleStyle {
+    #[default]
+    Echo,
+    Magnet,
+    Ripples,
+    Swirl,
+}
+
+/// Background particles of the Hub. Everything but `spacing` (pixels) is a percentage.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ParticleSettings {
+    pub enabled: bool,
+    pub color_mode: ParticleColorMode,
+    pub color: String,
+    pub color_speed: u16,
+    pub opacity: u16,
+    pub spacing: u16,
+    pub size: u16,
+    pub style: ParticleStyle,
+    pub radius: u16,
+    pub force: u16,
+    pub wave_strength: u16,
+    pub wave_speed: u16,
+    pub persistence: u16,
+    pub click_wave: bool,
+}
+
+impl Default for ParticleSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            color_mode: ParticleColorMode::default(),
+            color: "#d97757".to_string(),
+            color_speed: 100,
+            opacity: 100,
+            spacing: 18,
+            size: 100,
+            style: ParticleStyle::default(),
+            radius: 100,
+            force: 100,
+            wave_strength: 100,
+            wave_speed: 100,
+            persistence: 100,
+            click_wave: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct EngineInstallation {
@@ -1533,8 +1592,8 @@ pub struct GlobalSettings {
     pub hidden_engines: Vec<String>,
     #[serde(default)]
     pub app_accent: ProfileAccentColor,
-    #[serde(default = "default_true")]
-    pub ambient_particles: bool,
+    #[serde(default)]
+    pub particles: ParticleSettings,
     #[serde(default)]
     pub appearance: AppearanceSettings,
     #[serde(default)]

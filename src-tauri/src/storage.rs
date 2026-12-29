@@ -141,7 +141,7 @@ pub fn default_global_settings() -> GlobalSettings {
         engine_order: Vec::new(),
         hidden_engines: Vec::new(),
         app_accent: ProfileAccentColor::Mint,
-        ambient_particles: true,
+        particles: crate::models::ParticleSettings::default(),
         appearance: crate::models::AppearanceSettings::default(),
         mcp: crate::models::McpSettings::default(),
         output_channels: crate::models::default_output_channels(),

@@ -1,102 +1,50 @@
-import React, { useEffect, useRef } from "react";
-import type { ThemeMode } from "../../types/models";
-import {
-  advanceField,
-  createParticleField,
-  movePointer,
-  pressPointer,
-  releasePointer,
-  resizeField,
-} from "./particleField";
-import { drawField, type ParticlePalette } from "./particleRenderer";
+import React from "react";
+import type { ParticleSettings, ThemeMode } from "../../types/models";
 import { measureShields } from "./particleShields";
+import type { ParticleStage } from "./particleStage";
+import { useParticleStage } from "./useParticleStage";
 
-const FRAME_S = 1 / 60;
-const MAX_PIXEL_RATIO = 2;
 const MODAL_SELECTOR = '[aria-modal="true"]';
 const FLOATING_SELECTOR = '[role="dialog"], [role="menu"]';
-
-function readPalette(canvas: HTMLCanvasElement): ParticlePalette {
-  const style = getComputedStyle(canvas);
-  return { calm: style.color, crest: style.getPropertyValue("--profile-accent").trim() };
-}
 
 function isOverHub({ target }: PointerEvent): boolean {
   if (document.querySelector(MODAL_SELECTOR)) return false;
   return !(target instanceof Element && target.closest(FLOATING_SELECTOR));
 }
 
+function followWindow(stage: ParticleStage): () => void {
+  const events = new AbortController();
+  const options = { signal: events.signal, passive: true, capture: true };
+  const resize = () => stage.resize({ width: window.innerWidth, height: window.innerHeight });
+
+  window.addEventListener("resize", resize, options);
+  window.addEventListener(
+    "pointermove",
+    (event) => (isOverHub(event) ? stage.move(event.clientX, event.clientY) : stage.leave()),
+    options
+  );
+  window.addEventListener(
+    "pointerdown",
+    (event) => {
+      if (isOverHub(event)) stage.press(event.clientX, event.clientY);
+    },
+    options
+  );
+  document.documentElement.addEventListener("pointerleave", stage.leave, { signal: events.signal });
+
+  resize();
+  return () => events.abort();
+}
+
 /**
  * Dashes that only show around a moving pointer: they step aside, ripple outwards and settle back.
  * Never takes a click from the page, and stops drawing while the pointer rests.
  */
-export const ParticleBackground: React.FC<{ theme: ThemeMode }> = ({ theme }) => {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const paletteRef = useRef<ParticlePalette | null>(null);
-
-  // Read again by the next frame, when the document already has the new theme.
-  useEffect(() => {
-    paletteRef.current = null;
-  }, [theme]);
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const context = canvas?.getContext("2d");
-    if (!canvas || !context) return;
-
-    const field = createParticleField();
-    const events = new AbortController();
-    let frame: number | null = null;
-    let last: number | null = null;
-
-    const tick = (now: number) => {
-      const elapsed = last === null ? FRAME_S : (now - last) / 1000;
-      last = now;
-      field.shields = measureShields();
-      const active = advanceField(field, elapsed);
-      paletteRef.current ??= readPalette(canvas);
-      drawField(context, field, paletteRef.current);
-      frame = active ? requestAnimationFrame(tick) : null;
-    };
-    const wake = () => {
-      if (frame !== null) return;
-      last = null;
-      frame = requestAnimationFrame(tick);
-    };
-
-    const resize = () => {
-      const size = { width: window.innerWidth, height: window.innerHeight };
-      const ratio = Math.min(MAX_PIXEL_RATIO, window.devicePixelRatio || 1);
-      canvas.width = Math.round(size.width * ratio);
-      canvas.height = Math.round(size.height * ratio);
-      context.setTransform(ratio, 0, 0, ratio, 0, 0);
-      resizeField(field, size);
-    };
-    const move = (event: PointerEvent) => {
-      if (!isOverHub(event)) return releasePointer(field);
-      movePointer(field, event.clientX, event.clientY);
-      wake();
-    };
-    const press = (event: PointerEvent) => {
-      if (!isOverHub(event)) return;
-      pressPointer(field, event.clientX, event.clientY);
-      wake();
-    };
-
-    const options = { signal: events.signal, passive: true, capture: true };
-    window.addEventListener("resize", resize, options);
-    window.addEventListener("pointermove", move, options);
-    window.addEventListener("pointerdown", press, options);
-    document.documentElement.addEventListener("pointerleave", () => releasePointer(field), {
-      signal: events.signal,
-    });
-
-    resize();
-    return () => {
-      if (frame !== null) cancelAnimationFrame(frame);
-      events.abort();
-    };
-  }, []);
+export const ParticleBackground: React.FC<{ settings: ParticleSettings; theme: ThemeMode }> = ({
+  settings,
+  theme,
+}) => {
+  const canvasRef = useParticleStage(settings, theme, followWindow, measureShields);
 
   return (
     <canvas
