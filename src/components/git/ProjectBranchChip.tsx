@@ -11,7 +11,7 @@ import { BranchPicker } from "./BranchPicker";
 
 export const ProjectBranchChip: React.FC<ProjectSlotProps> = ({ project }) => {
   const { t } = useI18n();
-  const { busyGitRoot, openBranch, openSurface, saveSpecificProfile, showToast } = useWorkspace();
+  const { openSurface, saveSpecificProfile, showToast } = useWorkspace();
   const [open, setOpen] = useState(false);
   const chipRef = useRef<HTMLButtonElement>(null);
   const { profile, gitRoot } = project;
@@ -66,9 +66,7 @@ export const ProjectBranchChip: React.FC<ProjectSlotProps> = ({ project }) => {
             project={project}
             repoRoot={gitRoot}
             target={target}
-            opening={busyGitRoot === gitRoot}
             onChange={save}
-            onOpenBranch={(branch) => openBranch(project, branch)}
             onDone={close}
             onOpenRepository={() => {
               setOpen(false);
