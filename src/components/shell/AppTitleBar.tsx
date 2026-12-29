@@ -22,12 +22,13 @@ export const AppTitleBar: React.FC<{
       />
       <span
         data-tauri-drag-region
+        data-particle-shield
         className="min-w-0 truncate text-[12.5px] leading-[16px] font-medium text-[var(--label-secondary)]"
       >
         Unreal Build Studio
       </span>
     </div>
-    <div className="h-full flex items-center gap-[10px] shrink-0">
+    <div data-particle-shield className="h-full flex items-center gap-[10px] shrink-0">
       {children}
       <WindowControls onRequestClose={onRequestClose} />
     </div>

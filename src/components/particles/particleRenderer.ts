@@ -1,57 +1,57 @@
-import { WAVE_REACH, WELL_RADIUS, type Particle, type ParticleField } from "./particleField";
+import { VISIBLE_GLOW, type Particle, type ParticleField } from "./particleField";
 
-const LINK_DISTANCE = 92;
-const REST_ALPHA = 0.18;
-const DEPTH_ALPHA = 0.24;
-const NEAR_ALPHA = 0.34;
-const LINK_ALPHA = 0.3;
-const WAVE_ALPHA = 0.14;
-
-/** 1 under the pointer, 0 outside its reach. */
-function closeness(particle: Particle, { well }: ParticleField): number {
-  const distance = Math.hypot(well.x - particle.x, well.y - particle.y);
-  return Math.max(0, 1 - distance / WELL_RADIUS) * well.presence;
+export interface ParticlePalette {
+  /** Color of a particle that is fading in or out. */
+  calm: string;
+  /** Color of a particle on the crest of a wave. */
+  crest: string;
 }
 
-function drawLinks(context: CanvasRenderingContext2D, near: { particle: Particle; glow: number }[]): void {
-  context.lineWidth = 1;
-  for (let i = 0; i < near.length; i++) {
-    for (let j = i + 1; j < near.length; j++) {
-      const a = near[i];
-      const b = near[j];
-      const distance = Math.hypot(a.particle.x - b.particle.x, a.particle.y - b.particle.y);
-      if (distance >= LINK_DISTANCE) continue;
-      context.globalAlpha = LINK_ALPHA * (1 - distance / LINK_DISTANCE) * Math.sqrt(Math.min(a.glow, b.glow));
-      context.beginPath();
-      context.moveTo(a.particle.x, a.particle.y);
-      context.lineTo(b.particle.x, b.particle.y);
-      context.stroke();
-    }
-  }
+const LEVELS = 10;
+const MIN_ALPHA = 0.12;
+const MAX_ALPHA = 0.95;
+const MIN_WIDTH = 1.3;
+const MAX_WIDTH = 2.5;
+const MIN_LENGTH = 1;
+const MAX_LENGTH = 7.5;
+
+function lerp(from: number, to: number, amount: number): number {
+  return from + (to - from) * amount;
 }
 
-export function drawField(context: CanvasRenderingContext2D, field: ParticleField, color: string): void {
+function traceDash(context: CanvasRenderingContext2D, particle: Particle): void {
+  const norm = Math.hypot(particle.dirX, particle.dirY) || 1;
+  const half = lerp(MIN_LENGTH, MAX_LENGTH, particle.glow) / 2 / norm;
+  const x = particle.homeX + particle.x;
+  const y = particle.homeY + particle.y;
+  context.moveTo(x - particle.dirX * half, y - particle.dirY * half);
+  context.lineTo(x + particle.dirX * half, y + particle.dirY * half);
+}
+
+/** Draws the dashes of each brightness level in a single stroke, which keeps thousands of them cheap. */
+export function drawField(
+  context: CanvasRenderingContext2D,
+  field: ParticleField,
+  { calm, crest }: ParticlePalette
+): void {
   context.clearRect(0, 0, field.size.width, field.size.height);
-  context.fillStyle = color;
-  context.strokeStyle = color;
+  context.lineCap = "round";
 
-  const near: { particle: Particle; glow: number }[] = [];
+  const levels: Particle[][] = Array.from({ length: LEVELS }, () => []);
   for (const particle of field.particles) {
-    const glow = closeness(particle, field);
-    if (glow > 0.02) near.push({ particle, glow });
-    context.globalAlpha = REST_ALPHA + DEPTH_ALPHA * particle.depth + NEAR_ALPHA * glow;
-    context.beginPath();
-    context.arc(particle.x, particle.y, 0.9 + particle.depth * 1.2 + glow * 0.5, 0, Math.PI * 2);
-    context.fill();
+    if (particle.glow <= VISIBLE_GLOW) continue;
+    levels[Math.min(LEVELS - 1, Math.floor(particle.glow * LEVELS))].push(particle);
   }
-  drawLinks(context, near);
 
-  context.lineWidth = 1;
-  for (const wave of field.waves) {
-    context.globalAlpha = WAVE_ALPHA * (1 - wave.radius / WAVE_REACH);
+  levels.forEach((particles, level) => {
+    if (particles.length === 0) return;
+    const strength = level / (LEVELS - 1);
+    context.globalAlpha = lerp(MIN_ALPHA, MAX_ALPHA, strength);
+    context.lineWidth = lerp(MIN_WIDTH, MAX_WIDTH, strength);
+    context.strokeStyle = `color-mix(in srgb, ${crest} ${Math.round(Math.min(1, strength * 1.6) * 100)}%, ${calm})`;
     context.beginPath();
-    context.arc(wave.x, wave.y, wave.radius, 0, Math.PI * 2);
+    for (const particle of particles) traceDash(context, particle);
     context.stroke();
-  }
+  });
   context.globalAlpha = 1;
 }

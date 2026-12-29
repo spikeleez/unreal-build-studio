@@ -26,7 +26,10 @@ export const DetectedProjectsNotice: React.FC = () => {
           transition={motionTokens.disclosure}
           className="overflow-hidden shrink-0"
         >
-          <div className="min-h-[44px] rounded-[13px] border border-[var(--divider)] bg-[var(--fill-tertiary)] pl-[14px] pr-[8px] py-[6px] flex items-center gap-[10px]">
+          <div
+            data-particle-shield="box"
+            className="min-h-[44px] rounded-[13px] border border-[var(--divider)] bg-[var(--fill-tertiary)] pl-[14px] pr-[8px] py-[6px] flex items-center gap-[10px]"
+          >
             <Radar className="w-[15px] h-[15px] shrink-0 text-[var(--label-secondary)]" />
             <span className="min-w-0 flex-1 truncate text-[12.5px] leading-[16px] text-[var(--label-primary)]">
               {t(

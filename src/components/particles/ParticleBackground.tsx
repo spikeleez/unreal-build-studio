@@ -1,21 +1,42 @@
 import React, { useEffect, useRef } from "react";
 import type { ThemeMode } from "../../types/models";
-import { advanceField, createParticleField, emitWave, resizeField } from "./particleField";
-import { drawField } from "./particleRenderer";
+import {
+  advanceField,
+  createParticleField,
+  movePointer,
+  pressPointer,
+  releasePointer,
+  resizeField,
+} from "./particleField";
+import { drawField, type ParticlePalette } from "./particleRenderer";
+import { measureShields } from "./particleShields";
 
-const FRAME_MS = 1000 / 60;
-/** Leaves the processor to the build while the person is in another window. */
-const BACKGROUND_INTERVAL_MS = 1000 / 24;
+const FRAME_S = 1 / 60;
 const MAX_PIXEL_RATIO = 2;
+const MODAL_SELECTOR = '[aria-modal="true"]';
+const FLOATING_SELECTOR = '[role="dialog"], [role="menu"]';
 
-/** Dots that drift behind the Hub and answer to the pointer. Never takes a click from the page. */
+function readPalette(canvas: HTMLCanvasElement): ParticlePalette {
+  const style = getComputedStyle(canvas);
+  return { calm: style.color, crest: style.getPropertyValue("--profile-accent").trim() };
+}
+
+function isOverHub({ target }: PointerEvent): boolean {
+  if (document.querySelector(MODAL_SELECTOR)) return false;
+  return !(target instanceof Element && target.closest(FLOATING_SELECTOR));
+}
+
+/**
+ * Dashes that only show around a moving pointer: they step aside, ripple outwards and settle back.
+ * Never takes a click from the page, and stops drawing while the pointer rests.
+ */
 export const ParticleBackground: React.FC<{ theme: ThemeMode }> = ({ theme }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const colorRef = useRef<string | null>(null);
+  const paletteRef = useRef<ParticlePalette | null>(null);
 
   // Read again by the next frame, when the document already has the new theme.
   useEffect(() => {
-    colorRef.current = null;
+    paletteRef.current = null;
   }, [theme]);
 
   useEffect(() => {
@@ -24,10 +45,24 @@ export const ParticleBackground: React.FC<{ theme: ThemeMode }> = ({ theme }) =>
     if (!canvas || !context) return;
 
     const field = createParticleField();
-    const pointer = { inside: false, held: false };
     const events = new AbortController();
-    let frame = 0;
-    let last = performance.now();
+    let frame: number | null = null;
+    let last: number | null = null;
+
+    const tick = (now: number) => {
+      const elapsed = last === null ? FRAME_S : (now - last) / 1000;
+      last = now;
+      field.shields = measureShields();
+      const active = advanceField(field, elapsed);
+      paletteRef.current ??= readPalette(canvas);
+      drawField(context, field, paletteRef.current);
+      frame = active ? requestAnimationFrame(tick) : null;
+    };
+    const wake = () => {
+      if (frame !== null) return;
+      last = null;
+      frame = requestAnimationFrame(tick);
+    };
 
     const resize = () => {
       const size = { width: window.innerWidth, height: window.innerHeight };
@@ -37,57 +72,28 @@ export const ParticleBackground: React.FC<{ theme: ThemeMode }> = ({ theme }) =>
       context.setTransform(ratio, 0, 0, ratio, 0, 0);
       resizeField(field, size);
     };
-
-    const track = (event: PointerEvent) => {
-      field.well.x = event.clientX;
-      field.well.y = event.clientY;
-      pointer.inside = true;
+    const move = (event: PointerEvent) => {
+      if (!isOverHub(event)) return releasePointer(field);
+      movePointer(field, event.clientX, event.clientY);
+      wake();
     };
-    const release = () => {
-      pointer.held = false;
-    };
-    const leave = () => {
-      pointer.inside = false;
-      release();
-    };
-
-    const tick = (now: number) => {
-      frame = requestAnimationFrame(tick);
-      const elapsed = now - last;
-      if (!document.hasFocus() && elapsed < BACKGROUND_INTERVAL_MS) return;
-      last = now;
-      advanceField(field, pointer, elapsed / FRAME_MS);
-      colorRef.current ??= getComputedStyle(canvas).color;
-      drawField(context, field, colorRef.current);
+    const press = (event: PointerEvent) => {
+      if (!isOverHub(event)) return;
+      pressPointer(field, event.clientX, event.clientY);
+      wake();
     };
 
     const options = { signal: events.signal, passive: true, capture: true };
     window.addEventListener("resize", resize, options);
-    window.addEventListener("pointermove", track, options);
-    window.addEventListener(
-      "pointerdown",
-      (event) => {
-        track(event);
-        pointer.held = true;
-      },
-      options
-    );
-    window.addEventListener(
-      "pointerup",
-      (event) => {
-        if (pointer.held) emitWave(field, event.clientX, event.clientY);
-        release();
-      },
-      options
-    );
-    window.addEventListener("pointercancel", release, options);
-    window.addEventListener("blur", leave, options);
-    document.documentElement.addEventListener("pointerleave", leave, { signal: events.signal });
+    window.addEventListener("pointermove", move, options);
+    window.addEventListener("pointerdown", press, options);
+    document.documentElement.addEventListener("pointerleave", () => releasePointer(field), {
+      signal: events.signal,
+    });
 
     resize();
-    frame = requestAnimationFrame(tick);
     return () => {
-      cancelAnimationFrame(frame);
+      if (frame !== null) cancelAnimationFrame(frame);
       events.abort();
     };
   }, []);

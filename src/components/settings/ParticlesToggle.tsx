@@ -18,8 +18,8 @@ export const ParticlesToggle: React.FC = () => {
           motionOff
             ? t("Ligue as animações para usar.", "Turn animations on to use it.")
             : t(
-                "Seguem o mouse. Clique para espalhar, segure para juntar.",
-                "They follow the mouse. Click to scatter, hold to gather."
+                "Aparecem em volta do mouse quando ele se move.",
+                "They show around the mouse while it moves."
               )
         }
         checked={settings.ambientParticles !== false && !motionOff}
