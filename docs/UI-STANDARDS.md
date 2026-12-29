@@ -121,6 +121,10 @@ only when no existing one fits, and then every surface uses it.
 - Use the tokens from `useMotionTokens()` (`popover`, `dialog`, `disclosure`, `swap`, ...).
 - Motion is quiet: windows fade in with a few pixels of travel, everything else only fades. No springs,
   no `scale`, no hover or press movement, no looping decoration besides the optional background particles.
+- Blocks that open in place use `ForgeCollapse` (`SurfaceDisclosure` and `SurfaceReveal` already do). It takes
+  longer for taller blocks and never draws React again per frame. Never drive a height from state on every frame.
+- A window made of many sections that open in place, like Ajustes, sets `height` in the surface registry, so
+  it stays still while they open.
 - Selection never changes a control's size: keep the same `font-weight` in both states and use
   `transition-colors`, never `transition-all` (it animates weight and box-shadow and makes
   tabs flicker). Draw the selected state with `ForgeChoiceButton`, whose highlight fades in.

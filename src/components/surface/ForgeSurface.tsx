@@ -1,9 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
 import { ChevronRight } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { ForgeSwitchTrack } from "../ForgeUI";
-import { useMotionTokens } from "../motion/MotionPreference";
+import { ForgeCollapse } from "../motion/ForgeCollapse";
 
 export const SurfaceBody: React.FC<{ children: React.ReactNode; className?: string }> = ({
   children,
@@ -12,6 +11,16 @@ export const SurfaceBody: React.FC<{ children: React.ReactNode; className?: stri
   <div className={`px-[22px] pt-[4px] pb-[24px] flex flex-col gap-[22px] ${className}`}>
     {children}
   </div>
+);
+
+/** Rows of a `SurfaceDisclosure` that show up only while another option is on. */
+export const SurfaceReveal: React.FC<{ open: boolean; children: React.ReactNode }> = ({
+  open,
+  children,
+}) => (
+  <ForgeCollapse open={open}>
+    <div className="divide-y divide-[var(--divider)]">{children}</div>
+  </ForgeCollapse>
 );
 
 /** Stays at the bottom of the surface, for the few that only apply on a final click. */
@@ -170,7 +179,6 @@ export const SurfaceDisclosure: React.FC<SurfaceDisclosureProps> = ({
   flush = false,
   children,
 }) => {
-  const motionTokens = useMotionTokens();
   const contentId = useId();
   const sectionRef = useRef<HTMLElement>(null);
   const openedByClickRef = useRef(false);
@@ -182,10 +190,8 @@ export const SurfaceDisclosure: React.FC<SurfaceDisclosureProps> = ({
     sectionRef.current?.scrollIntoView({ block: "start" });
   }, [revealed]);
 
-  const revealContent = () => {
-    if (!openedByClickRef.current) return;
-    openedByClickRef.current = false;
-    sectionRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  const keepInView = () => {
+    if (openedByClickRef.current) sectionRef.current?.scrollIntoView({ block: "nearest" });
   };
 
   const toggle = () => {
@@ -223,29 +229,17 @@ export const SurfaceDisclosure: React.FC<SurfaceDisclosureProps> = ({
           }`}
         />
       </button>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            id={contentId}
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={motionTokens.disclosure}
-            onAnimationComplete={revealContent}
-            className="overflow-clip"
-          >
-            <div
-              className={
-                flush
-                  ? "border-t border-[var(--divider)] divide-y divide-[var(--divider)]"
-                  : "px-[14px] pt-[6px] pb-[16px] flex flex-col gap-[16px]"
-              }
-            >
-              {children}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <ForgeCollapse open={open} id={contentId} onOpening={keepInView}>
+        <div
+          className={
+            flush
+              ? "border-t border-[var(--divider)] divide-y divide-[var(--divider)]"
+              : "px-[14px] pt-[6px] pb-[16px] flex flex-col gap-[16px]"
+          }
+        >
+          {children}
+        </div>
+      </ForgeCollapse>
     </section>
   );
 };

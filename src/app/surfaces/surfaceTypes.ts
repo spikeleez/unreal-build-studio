@@ -1,6 +1,5 @@
 export type SettingsSectionId =
   | "appearance"
-  | "particles"
   | "general"
   | "alerts"
   | "accounts"

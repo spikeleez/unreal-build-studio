@@ -175,9 +175,9 @@ Rules for a slot:
   outwards and settle back, and nothing is drawn while the pointer rests. No lines between them, and never gathered
   under the pointer. Text that sits directly on the window background carries `data-particle-shield`, which
   keeps them off it (`"box"` for an element with a translucent fill).
-  They are off by default. **Ajustes › Partículas no fundo** turns them on and changes color (one color or RGB),
+  They are off by default. **Ajustes › Aparência** turns them on and changes color (one color or RGB),
   look and motion, with a live preview. A new motion style is an entry in `STYLE_INFLUENCES`, a new slider is an
-  entry in `ParticlesSection`.
+  entry in `ParticleRows`.
 - A running build only shows in its card and progress bar. The window never changes color with a run.
 - Text: sentence case, no headlines, no explanations of how the app works, no numbered steps.
 - State changes fade in place with `useMotionTokens`. Size never

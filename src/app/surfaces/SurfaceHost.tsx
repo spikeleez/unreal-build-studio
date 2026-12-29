@@ -1,13 +1,15 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
+import React, { useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, animate, motion, type AnimationPlaybackControls } from "motion/react";
 import { ChevronLeft, X } from "lucide-react";
 import { ForgeIconButton } from "../../components/ForgeIconButton";
 import { ProjectCoverThumb } from "../../components/hub/ProjectCover";
 import { PluginIcon } from "../../components/plugins/PluginIcon";
+import { isCollapsingInside } from "../../components/motion/ForgeCollapse";
 import { useMotionTokens } from "../../components/motion/MotionPreference";
 import { useDialogFocus } from "../../hooks/useDialogFocus";
 import { useEscapeLayer } from "../../hooks/useEscapeLayer";
+import { useLatestRef } from "../../hooks/useLatestRef";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useI18n } from "../../i18n";
 import { useAppControllerContext, useWorkspace } from "../AppControllerContext";
@@ -101,32 +103,68 @@ const SurfaceContent: React.FC<{
   return <Content params={params} />;
 };
 
-/** Follows the content height so the window grows and shrinks smoothly instead of jumping. */
-function useContentHeight(contentKey: string): [React.RefObject<HTMLDivElement | null>, number | null] {
-  const ref = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState<number | null>(null);
+/**
+ * Follows the content height so the window grows and shrinks smoothly instead of jumping. It writes
+ * to the element, because drawing the whole surface again on every frame is what makes it stutter.
+ */
+function useFollowContentHeight(
+  frameRef: React.RefObject<HTMLDivElement | null>,
+  contentRef: React.RefObject<HTMLDivElement | null>,
+  contentKey: string,
+  enabled: boolean
+): void {
+  const { resize } = useMotionTokens();
+  const resizeRef = useLatestRef(resize);
+  const heightRef = useRef<number | null>(null);
 
   useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const measure = () => setHeight(element.offsetHeight);
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [contentKey]);
+    const frame = frameRef.current;
+    const content = contentRef.current;
+    if (!frame || !content) return;
+    if (!enabled) {
+      heightRef.current = null;
+      frame.style.height = "";
+      return;
+    }
 
-  return [ref, height];
+    let controls: AnimationPlaybackControls | null = null;
+    const apply = (height: number) => {
+      heightRef.current = height;
+      frame.style.height = `${height}px`;
+    };
+    const follow = () => {
+      const target = content.offsetHeight;
+      const current = heightRef.current;
+      controls?.stop();
+      if (current === null || isCollapsingInside(content)) {
+        apply(target);
+      } else if (current !== target) {
+        controls = animate(current, target, {
+          ...resizeRef.current(Math.abs(target - current)),
+          onUpdate: apply,
+        });
+      }
+    };
+    follow();
+    const observer = new ResizeObserver(follow);
+    observer.observe(content);
+    return () => {
+      observer.disconnect();
+      controls?.stop();
+    };
+  }, [contentKey, contentRef, enabled, frameRef, resizeRef]);
 }
 
 const SurfaceWindow: React.FC<SurfaceFrameProps> = (props) => {
   const { request, definition, onClose } = props;
   const motionTokens = useMotionTokens();
   const dialogRef = useRef<HTMLDivElement>(null);
-  const [contentRef, contentHeight] = useContentHeight(request.id);
+  const frameRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const titleId = "surface-window-title";
 
   useDialogFocus(true, dialogRef);
+  useFollowContentHeight(frameRef, contentRef, request.id, definition.height === undefined);
 
   return (
     <motion.div
@@ -144,19 +182,14 @@ const SurfaceWindow: React.FC<SurfaceFrameProps> = (props) => {
         aria-labelledby={titleId}
         tabIndex={-1}
         className="outline-none w-full max-h-full overflow-hidden rounded-[18px] border border-[var(--divider-strong)] forge-floating-surface shadow-[var(--shadow-popover)] flex flex-col"
-        style={{ maxWidth: definition.width }}
+        style={{ maxWidth: definition.width, height: definition.height }}
       >
         <SurfaceHeader {...props} titleId={titleId} />
-        <motion.div
-          initial={false}
-          animate={{ height: contentHeight ?? "auto" }}
-          transition={motionTokens.disclosure}
-          className="min-h-0 overflow-y-auto overscroll-contain"
-        >
+        <div ref={frameRef} className="min-h-0 overflow-y-auto overscroll-contain">
           <div ref={contentRef} key={request.id} className="forge-choice-fade-in">
             <SurfaceContent request={request} definition={definition} />
           </div>
-        </motion.div>
+        </div>
       </motion.div>
     </motion.div>
   );

@@ -8,7 +8,7 @@ import type { NotificationMode, NotificationSoundPreset } from "../../types/mode
 import { playNotificationSound } from "../../utils/sound";
 import { ForgeSlider } from "../ForgeSlider";
 import { ForgeButton, ForgeSelect } from "../ForgeUI";
-import { SurfaceDisclosure, SurfaceRow, SurfaceToggleRow } from "../surface/ForgeSurface";
+import { SurfaceDisclosure, SurfaceReveal, SurfaceRow, SurfaceToggleRow } from "../surface/ForgeSurface";
 import type { SettingsSectionProps } from "./settingsSection";
 import { useSettingsEditor } from "./useSettingsEditor";
 
@@ -92,7 +92,7 @@ export const AlertsSection: React.FC<SettingsSectionProps> = ({ revealed }) => {
           </ForgeButton>
         )}
       </SurfaceRow>
-      {hasSound && (
+      <SurfaceReveal open={hasSound}>
         <SurfaceRow label={t("Som", "Sound")}>
           <ForgeSelect
             aria-label={t("Som", "Sound")}
@@ -110,8 +110,6 @@ export const AlertsSection: React.FC<SettingsSectionProps> = ({ revealed }) => {
             ))}
           </ForgeSelect>
         </SurfaceRow>
-      )}
-      {hasSound && (
         <SurfaceRow label={t("Volume", "Volume")}>
           <ForgeSlider
             label={t("Volume", "Volume")}
@@ -124,42 +122,38 @@ export const AlertsSection: React.FC<SettingsSectionProps> = ({ revealed }) => {
             }}
           />
         </SurfaceRow>
-      )}
-      {mode !== "off" && (
-        <>
-          <SurfaceToggleRow
-            label={t("Avisar quando der certo", "Tell me about successes")}
-            checked={settings.notifyOnSuccess ?? true}
-            onChange={(v) => void patchSettings({ notifyOnSuccess: v })}
-          />
-          <SurfaceToggleRow
-            label={t("Avisar quando falhar", "Tell me about failures")}
-            checked={settings.notifyOnFailure ?? true}
-            onChange={(v) => void patchSettings({ notifyOnFailure: v })}
-          />
-        </>
-      )}
-      {hasSound && (
-        <>
-          <SurfaceToggleRow
-            label={t("Som curto ao fim de cada etapa", "Short sound after each stage")}
-            checked={settings.notifyOnStageComplete ?? true}
-            onChange={(v) => void patchSettings({ notifyOnStageComplete: v })}
-          />
-          <SurfaceToggleRow
-            label={t("Tocar som com o app aberto na frente", "Play sounds while the app is in front")}
-            checked={settings.notifySoundWhenFocused ?? true}
-            onChange={(v) => void patchSettings({ notifySoundWhenFocused: v })}
-          />
-        </>
-      )}
-      {hasBanner && (
+      </SurfaceReveal>
+      <SurfaceReveal open={mode !== "off"}>
+        <SurfaceToggleRow
+          label={t("Avisar quando der certo", "Tell me about successes")}
+          checked={settings.notifyOnSuccess ?? true}
+          onChange={(v) => void patchSettings({ notifyOnSuccess: v })}
+        />
+        <SurfaceToggleRow
+          label={t("Avisar quando falhar", "Tell me about failures")}
+          checked={settings.notifyOnFailure ?? true}
+          onChange={(v) => void patchSettings({ notifyOnFailure: v })}
+        />
+      </SurfaceReveal>
+      <SurfaceReveal open={hasSound}>
+        <SurfaceToggleRow
+          label={t("Som curto ao fim de cada etapa", "Short sound after each stage")}
+          checked={settings.notifyOnStageComplete ?? true}
+          onChange={(v) => void patchSettings({ notifyOnStageComplete: v })}
+        />
+        <SurfaceToggleRow
+          label={t("Tocar som com o app aberto na frente", "Play sounds while the app is in front")}
+          checked={settings.notifySoundWhenFocused ?? true}
+          onChange={(v) => void patchSettings({ notifySoundWhenFocused: v })}
+        />
+      </SurfaceReveal>
+      <SurfaceReveal open={hasBanner}>
         <SurfaceToggleRow
           label={t("Mostrar aviso com o app aberto na frente", "Show alerts while the app is in front")}
           checked={settings.notifyBannerWhenFocused ?? false}
           onChange={(v) => void patchSettings({ notifyBannerWhenFocused: v })}
         />
-      )}
+      </SurfaceReveal>
     </SurfaceDisclosure>
   );
 };

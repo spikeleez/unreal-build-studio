@@ -1,8 +1,7 @@
-## [v3.2.1] — Hotfix · Partículas novas e conteúdo do pacote do plugin
+## [v3.2.2] — Hotfix · Ajustes mais fluidos e tudo de aparência junto
 
 ### Correções
 
-- **Partículas novas no fundo**: traços que se afastam do mouse, formam ondas conforme o movimento e voltam para o lugar. Somem com o mouse parado e não passam por cima dos textos.
-- **Desligadas por padrão**: ligue em **Ajustes › Partículas no fundo**.
-- **Do seu jeito**: cor única ou RGB, que muda sozinha, opacidade, espaçamento, tamanho, quatro animações e a força e a velocidade das ondas, com uma prévia ao vivo. **Restaurar padrão** desfaz tudo em um clique.
-- **Conteúdo do pacote à vista**: o card do plugin mostra se o pacote sai pronto para usar ou só com o código-fonte, e um clique troca. A janela de adicionar plugin tem a mesma escolha.
+- **Ajustes sem travadas**: abrir e fechar uma seção agora é um movimento só e contínuo, também nas seções grandes. A janela fica parada no lugar enquanto o conteúdo abre, e a tela acompanha a seção até ela aparecer inteira.
+- **Opções que aparecem ao ligar algo**, como as das partículas, dos avisos e dos assistentes de IA, abrem do mesmo jeito em vez de surgirem de uma vez.
+- **Aparência**: a seção **Tamanho, fonte e animações** mudou de nome e agora também tem as **Partículas no fundo**.

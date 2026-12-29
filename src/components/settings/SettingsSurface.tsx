@@ -8,14 +8,12 @@ import { DataSection } from "./DataSection";
 import { EnvironmentSection } from "./EnvironmentSection";
 import { GeneralSection } from "./GeneralSection";
 import { McpSection } from "./McpSection";
-import { ParticlesSection } from "./ParticlesSection";
 import type { SettingsSectionProps } from "./settingsSection";
 import { ThemePicker } from "./ThemePicker";
 import { UpdatesSection } from "./UpdatesSection";
 
 const SECTIONS: readonly { id: SettingsSectionId; component: React.FC<SettingsSectionProps> }[] = [
   { id: "appearance", component: AppearanceSection },
-  { id: "particles", component: ParticlesSection },
   { id: "general", component: GeneralSection },
   { id: "alerts", component: AlertsSection },
   { id: "accounts", component: AccountsSection },
