@@ -63,6 +63,7 @@ the status line shows the result and the next useful action. Starting a build ne
 | Live log | Live panel, activity entry | Surface `console` |
 | Add a plugin, found in the projects of the PC or picked by hand | Title bar › Adicionar › Plugin | `ForgeModal` |
 | Engines and platforms of the next plugin package | Run button of the plugin and its arrow | Button + popover |
+| Whether the package is ready to use or only source code | Chip of the plugin card, and the window that adds plugins | Popover |
 | Contents, destination, ZIP and flags of a plugin package | Footer link of that popover, `⋯`, destination chip | Surface `plugin` |
 | Remove several projects, plugins and engines, check projects, collapse all, reload | Title bar › Organizar | Menu; the removal replaces the cards with a compact list |
 | Collapse one engine | Its header | Inline, remembered between launches |
@@ -136,6 +137,7 @@ export interface ProjectSlotProps { project: HubProject }
 | Steam chip | `src/components/steam/ProjectSteamChip.tsx` |
 | Steam surface | `src/components/steam/SteamSurface.tsx` |
 | Steam Guard prompt | `src/components/steam/SteamGuardInline.tsx` |
+| Plugin contents chip | `src/components/plugins/PluginContentsChip.tsx` |
 | Plugin run button | `src/components/plugins/PluginPackageButton.tsx` |
 | Plugin surface | `src/components/plugins/PluginSurface.tsx` |
 

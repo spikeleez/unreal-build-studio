@@ -22,8 +22,11 @@ export interface PluginsDeps {
 
 export interface PluginsState {
   hubPlugins: HubPlugin[];
-  /** Adds every file it can and returns how many entered the Hub. */
-  addPlugins: (upluginPaths: readonly string[]) => Promise<number>;
+  /** Adds every file it can, all with the same options, and returns how many entered the Hub. */
+  addPlugins: (
+    upluginPaths: readonly string[],
+    config?: Partial<PluginPackageConfig>
+  ) => Promise<number>;
   removePlugins: (pluginIds: readonly string[]) => Promise<void>;
   changePluginConfig: (pluginId: string, change: Partial<PluginPackageConfig>) => void;
   /** Writes a change that is still waiting for its delay, before a run reads the plugin. */
@@ -69,10 +72,16 @@ export function usePlugins({ history, runningId, showToast, t }: PluginsDeps): P
   useEffect(() => void refreshPlugins(), [refreshPlugins]);
 
   const addPlugins = useCallback<PluginsState["addPlugins"]>(
-    async (upluginPaths) => {
+    async (upluginPaths, config) => {
       const added: PluginProfile[] = [];
       try {
-        for (const path of upluginPaths) added.push(await pluginsApi.add(path));
+        for (const path of upluginPaths) {
+          const plugin = await pluginsApi.add(path);
+          added.push(plugin);
+          if (!config) continue;
+          const packageConfig = { ...plugin.packageConfig, ...config };
+          added[added.length - 1] = await pluginsApi.save({ ...plugin, packageConfig });
+        }
       } finally {
         update([...pluginsRef.current, ...added]);
         await inspectPaths(added.map((plugin) => plugin.upluginPath));

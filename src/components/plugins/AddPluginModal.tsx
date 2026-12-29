@@ -5,17 +5,19 @@ import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useLatestRef } from "../../hooks/useLatestRef";
 import { useI18n } from "../../i18n";
-import type { DiscoveredPlugin } from "../../types/plugins";
+import type { DiscoveredPlugin, PluginContents } from "../../types/plugins";
 import {
   matchesPluginSearch,
   toDetectedPlugins,
   type DetectedPlugin,
 } from "../../utils/detectedPlugins";
+import { DEFAULT_PLUGIN_CONTENTS } from "../../utils/pluginContents";
 import { countOf } from "../../utils/plural";
 import { collectProjectSearchRoots } from "../../utils/projectSearchRoots";
 import { ForgeCheckRow } from "../ForgeCheckRow";
 import { ForgeButton, ForgeModal, ForgeSearchField, ForgeSelect } from "../ForgeUI";
 import { SurfaceRows } from "../surface/ForgeSurface";
+import { PluginContentsField } from "./PluginContentsField";
 import { PluginIcon } from "./PluginIcon";
 
 /** Lists longer than this get a search field. */
@@ -63,6 +65,7 @@ export const AddPluginModal: React.FC<{ open: boolean; onClose: () => void }> = 
   /** Chosen copy of each selected plugin, by the key of the plugin. */
   const [selected, setSelected] = useState<ReadonlyMap<string, string>>(new Map());
   const [search, setSearch] = useState("");
+  const [contents, setContents] = useState<PluginContents>(DEFAULT_PLUGIN_CONTENTS);
   const [adding, setAdding] = useState(false);
 
   const items = useMemo(
@@ -75,6 +78,7 @@ export const AddPluginModal: React.FC<{ open: boolean; onClose: () => void }> = 
     if (!open) return;
     setSelected(new Map());
     setSearch("");
+    setContents(DEFAULT_PLUGIN_CONTENTS);
   }, [open]);
 
   const choose = (item: DetectedPlugin, upluginPath: string | null) =>
@@ -88,7 +92,7 @@ export const AddPluginModal: React.FC<{ open: boolean; onClose: () => void }> = 
   const add = async (paths: readonly string[]) => {
     setAdding(true);
     try {
-      const added = await addPlugins(paths);
+      const added = await addPlugins(paths, { contents });
       onClose();
       showToast(
         t(
@@ -209,6 +213,7 @@ export const AddPluginModal: React.FC<{ open: boolean; onClose: () => void }> = 
           <RefreshCw className={`w-[14px] h-[14px] ${scanning ? "animate-spin" : ""}`} />
         </ForgeButton>
       </div>
+      <PluginContentsField value={contents} onChange={setContents} />
       {items.length > SEARCH_THRESHOLD && (
         <ForgeSearchField
           className="shrink-0"

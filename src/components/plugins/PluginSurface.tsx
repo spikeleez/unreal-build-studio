@@ -5,11 +5,11 @@ import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
 import type { SurfaceProps } from "../../app/surfaces/surfaceTypes";
 import { useI18n } from "../../i18n";
-import type { PluginContents } from "../../types/plugins";
 import { countOf } from "../../utils/plural";
+import { pluginContentsChoices } from "../../utils/pluginContents";
 import { pluginEngines, rememberedEngines } from "../../utils/pluginPackages";
 import { ForgeIconButton } from "../ForgeIconButton";
-import { ForgeSegmentedControl, type ForgeSegmentedOption } from "../ForgeSegmentedControl";
+import { ForgeSegmentedControl } from "../ForgeSegmentedControl";
 import { ForgeFieldLabel, ForgeTextField } from "../ForgeUI";
 import {
   SurfaceBody,
@@ -52,7 +52,7 @@ const PluginOptions: React.FC<{ plugin: HubPlugin }> = ({ plugin }) => {
   const outputPreview = useOutputPreview(plugin);
   const { id, packageConfig: config } = plugin.plugin;
   const patch = (change: Partial<typeof config>) => changePluginConfig(id, change);
-  const isSource = config.contents === "source_only";
+  const contentsChoices = pluginContentsChoices(t);
   const outputRoot = config.outputRootDir || settings.defaultBuildsRoot;
   const besides = plugin.dependencies.filter((dependency) => dependency.upluginPath);
 
@@ -61,31 +61,17 @@ const PluginOptions: React.FC<{ plugin: HubPlugin }> = ({ plugin }) => {
     if (folder) patch({ outputRootDir: folder });
   };
 
-  const contents: readonly ForgeSegmentedOption<PluginContents>[] = [
-    { id: "ready_to_use", label: t("Pronto para usar", "Ready to use") },
-    { id: "source_only", label: t("Só o código-fonte", "Source code only") },
-  ];
   const advancedCount = [config.unversioned, Boolean(config.extraArgs.trim())].filter(Boolean).length;
 
   return (
     <SurfaceBody>
       <SurfaceSection
         title={t("Conteúdo do pacote", "Package contents")}
-        hint={
-          isSource
-            ? t(
-                "A build serve de teste e o pacote sai sem Binaries e Intermediate, como a Fab pede.",
-                "The build is a test and the package goes without Binaries and Intermediate, as Fab asks."
-              )
-            : t(
-                "Já compilado: quem instalar não precisa compilar nada.",
-                "Already compiled: whoever installs it does not have to compile anything."
-              )
-        }
+        hint={contentsChoices.find((choice) => choice.id === config.contents)?.hint}
       >
         <ForgeSegmentedControl
           label={t("Conteúdo do pacote", "Package contents")}
-          options={contents}
+          options={contentsChoices}
           value={config.contents}
           onChange={(next) => patch({ contents: next })}
         />
