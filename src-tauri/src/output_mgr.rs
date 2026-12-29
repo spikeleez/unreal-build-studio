@@ -124,7 +124,7 @@ fn is_windows_reserved_name(segment: &str) -> bool {
     )
 }
 
-fn sanitize_segment(name: &str) -> String {
+pub(crate) fn sanitize_segment(name: &str) -> String {
     let mut cleaned = name
         .chars()
         .map(|c| match c {

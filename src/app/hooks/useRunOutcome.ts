@@ -10,6 +10,7 @@ import type {
   PipelineStageCompletedEvent,
 } from "../../types/models";
 import { normalizeThemeMode } from "../../utils/format";
+import { engineSeriesLabel, isPluginRun } from "../../utils/pluginPackages";
 import { describeSteamResult, getAutoLiveBranch } from "../../utils/steamBranch";
 import {
   describePipelineSuccess,
@@ -110,10 +111,15 @@ export function useRunOutcome({
       (nextProfiles ?? profilesRef.current).find((p) => p.id === finishedProfileId) ?? null;
     if (profile?.id === activeProfileId) void refreshDiskAndSdk(profile, settings);
 
+    const describeRun = (): string =>
+      entry && isPluginRun(entry)
+        ? engineSeriesLabel(entry.engineVersion)
+        : `#${entry?.buildNumber ?? profile?.versionConfig.buildNumber ?? 1}`;
+
     const bannerBase = {
-      subtitle: `${entry?.profileName || profile?.name || "Unreal Build Studio"} · #${
-        entry?.buildNumber ?? profile?.versionConfig.buildNumber ?? 1
-      }`,
+      subtitle: [entry?.profileName || profile?.name || "Unreal Build Studio", describeRun()].join(
+        " · "
+      ),
       theme: normalizeThemeMode(settings?.theme),
       accentColor: settings?.appAccent || ("mint" as const),
       language,

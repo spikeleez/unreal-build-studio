@@ -5,7 +5,10 @@ use crate::models::{
     EnqueueBuildRequest, GitTargetMode, PipelineActionMode, QueueMoveDirection, QueuedBuild,
     RunReceipt, ScheduleBuildOverrides,
 };
-use crate::run_launcher::{launch_pipeline, LaunchError, PipelineLaunchRequest, RunOutcome};
+use crate::run_launcher::{
+    launch_pipeline, launch_plugin_package, LaunchError, PipelineLaunchRequest, PluginLaunchRequest, RunOutcome,
+};
+use crate::services::PluginService;
 use crate::storage;
 use serde::Serialize;
 use std::path::PathBuf;
@@ -136,22 +139,36 @@ fn queue_entries(
     trigger: &BuildTrigger,
     immediate: bool,
 ) -> Vec<NewQueuedBuild> {
-    let total = requests.len();
     let (configurations, platforms) = package_kinds(profile, &requests);
-    let batch = (total > 1).then(|| BuildBatch {
-        id: Uuid::new_v4().to_string(),
+    let kinds = BuildBatch {
         name: name.to_string(),
-        total,
         configurations,
         platforms,
         ..Default::default()
+    };
+    linked_entries(&profile.name, requests, kinds, trigger, immediate)
+}
+
+/// Links the builds of one click, when there is more than one, with what `shared` says about all of them.
+fn linked_entries(
+    owner_name: &str,
+    requests: Vec<EnqueueBuildRequest>,
+    shared: BuildBatch,
+    trigger: &BuildTrigger,
+    immediate: bool,
+) -> Vec<NewQueuedBuild> {
+    let total = requests.len();
+    let batch = (total > 1).then(|| BuildBatch {
+        id: Uuid::new_v4().to_string(),
+        total,
+        ..shared
     });
     requests
         .into_iter()
         .enumerate()
         .map(|(position, request)| NewQueuedBuild {
             request,
-            profile_name: profile.name.clone(),
+            profile_name: owner_name.to_string(),
             trigger: trigger.clone(),
             batch: batch.clone().map(|batch| BuildBatch { index: position + 1, ..batch }),
             immediate,
@@ -203,7 +220,21 @@ pub fn start_or_enqueue(
     name: &str,
     trigger: &BuildTrigger,
 ) -> Result<RunReceipt, String> {
-    let builds = queue_entries(profile, requests, name, trigger, true);
+    start_or_enqueue_entries(app, queue_entries(profile, requests, name, trigger, true))
+}
+
+/// Packages of a plugin, one for each engine of the click. Blocking: call from a worker thread.
+pub fn start_or_enqueue_plugin(
+    app: &AppHandle,
+    plugin_name: &str,
+    requests: Vec<EnqueueBuildRequest>,
+    trigger: &BuildTrigger,
+) -> Result<RunReceipt, String> {
+    let builds = linked_entries(plugin_name, requests, BuildBatch::default(), trigger, true);
+    start_or_enqueue_entries(app, builds)
+}
+
+fn start_or_enqueue_entries(app: &AppHandle, builds: Vec<NewQueuedBuild>) -> Result<RunReceipt, String> {
     let total = builds.len();
     let batch_id = builds
         .first()
@@ -306,6 +337,19 @@ pub fn apply_schedule_overrides(profile: &mut BuildProfile, overrides: &Schedule
 /// Launches a build the queue already marked as running.
 fn launch_item(app: &AppHandle, item: &QueuedBuild, run_id: &str) -> Result<(), LaunchError> {
     let data_dir = app.state::<BuildQueueState>().data_dir.clone();
+    if let Some(target) = &item.plugin_target {
+        let plugin = PluginService::new(data_dir).get(&item.profile_id).map_err(LaunchError::Failed)?;
+        return launch_plugin_package(
+            app,
+            PluginLaunchRequest {
+                plugin,
+                target: target.clone(),
+                batch: item.batch.clone(),
+                trigger: item.trigger.clone(),
+                run_id: run_id.to_string(),
+            },
+        );
+    }
     let profile = storage::get_profile(&data_dir, &item.profile_id).map_err(LaunchError::Failed)?;
     let keep_local_files =
         with_queue(app, |queue| queue.is_package_needed_later(item)).map_err(LaunchError::Failed)?;

@@ -10,6 +10,7 @@ import {
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import { ForgeMenu } from "../ForgeMenu";
+import { PLUGIN_GROUP_KEY } from "../plugins/PluginGroup";
 import { TitleBarButton } from "../shell/TitleBarButton";
 import { buildHubGroups } from "./hubGroups";
 import type { CollapsedGroups } from "./useCollapsedGroups";
@@ -25,18 +26,20 @@ export const HubMenu: React.FC<HubMenuProps> = ({ collapsedGroups, onSelectMany,
   const { t } = useI18n();
   const {
     closeSurface,
+    hubPlugins,
     hubProjects,
     refreshHubProjects,
+    refreshPlugins,
     rescanEnvironment,
     visibleEngines,
   } = useWorkspace();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
-  const groupKeys = useMemo(
-    () => buildHubGroups(visibleEngines, hubProjects).map((group) => group.key),
-    [visibleEngines, hubProjects]
-  );
+  const groupKeys = useMemo(() => {
+    const keys = buildHubGroups(visibleEngines, hubProjects).map((group) => group.key);
+    return keys.length > 0 || hubPlugins.length > 0 ? [...keys, PLUGIN_GROUP_KEY] : keys;
+  }, [visibleEngines, hubProjects, hubPlugins]);
   const allCollapsed = groupKeys.length > 0 && groupKeys.every(collapsedGroups.isCollapsed);
   const label = t("Organizar", "Organize");
 
@@ -59,7 +62,7 @@ export const HubMenu: React.FC<HubMenuProps> = ({ collapsedGroups, onSelectMany,
           [
             {
               id: "select",
-              label: t("Remover projetos e engines", "Remove projects and engines"),
+              label: t("Remover vários do Hub", "Remove several from the Hub"),
               icon: <ListChecks className="w-[15px] h-[15px]" />,
               disabled: groupKeys.length === 0,
               onSelect: () => {
@@ -98,6 +101,7 @@ export const HubMenu: React.FC<HubMenuProps> = ({ collapsedGroups, onSelectMany,
               icon: <RefreshCw className="w-[15px] h-[15px]" />,
               onSelect: () => {
                 void refreshHubProjects();
+                void refreshPlugins();
                 void rescanEnvironment();
               },
             },

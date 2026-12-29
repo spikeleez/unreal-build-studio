@@ -6,16 +6,20 @@ import { BrandIconUnreal } from "../BrandIcons";
 import { ForgeCheckRow } from "../ForgeCheckRow";
 import { ForgeButton } from "../ForgeUI";
 import { SurfaceRows, SurfaceSection } from "../surface/ForgeSurface";
+import type { HubPlugin } from "../plugins/hubPlugin";
+import { PluginIcon } from "../plugins/PluginIcon";
 import { hasRunningProject, type HubGroup } from "./hubGroups";
 import type { HubSelection } from "./useHubSelection";
 
 /** Takes the place of the cards while selecting, so dozens of projects fit on the screen. */
 export const HubSelectionList: React.FC<{
   groups: readonly HubGroup[];
+  plugins: readonly HubPlugin[];
   selection: HubSelection;
-}> = ({ groups, selection }) => {
+}> = ({ groups, plugins, selection }) => {
   const { t } = useI18n();
   const runningTag = t("Build em andamento", "Build running");
+  const allPluginsSelected = plugins.every((p) => p.isRunning || selection.hasPlugin(p));
 
   return (
     <>
@@ -80,6 +84,37 @@ export const HubSelectionList: React.FC<{
           </SurfaceSection>
         );
       })}
+      {plugins.length > 0 && (
+        <SurfaceSection
+          title="Plugins"
+          action={
+            <ForgeButton
+              size="sm"
+              variant="ghost"
+              onClick={() => selection.togglePlugins(plugins, !allPluginsSelected)}
+            >
+              {allPluginsSelected
+                ? t("Limpar plugins", "Clear plugins")
+                : t("Todos os plugins", "All plugins")}
+            </ForgeButton>
+          }
+        >
+          <SurfaceRows>
+            {plugins.map((plugin) => (
+              <ForgeCheckRow
+                key={plugin.plugin.id}
+                title={plugin.displayName}
+                detail={plugin.plugin.upluginPath}
+                tag={plugin.isRunning ? runningTag : undefined}
+                icon={<PluginIcon iconUrl={plugin.iconUrl} className="w-[18px] h-[18px]" />}
+                checked={selection.hasPlugin(plugin)}
+                disabled={plugin.isRunning}
+                onChange={(checked) => selection.togglePlugins([plugin], checked)}
+              />
+            ))}
+          </SurfaceRows>
+        </SurfaceSection>
+      )}
     </>
   );
 };

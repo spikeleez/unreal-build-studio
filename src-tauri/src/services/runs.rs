@@ -1,4 +1,4 @@
-use super::run_blocking;
+use super::{plugins, run_blocking};
 use crate::build_packages::{entry_id_of, list_packages, resolve_upload_content};
 use crate::build_sequences::{
     find_sequence, package_id_of, requests_for_steps, retry_request, ResolvedStep,
@@ -120,6 +120,9 @@ pub(crate) async fn retry(
             .iter()
             .find(|entry| entry.id == entry_id)
             .ok_or_else(|| "Esta build não está mais no histórico.".to_string())?;
+        if let Some(request) = entry.request.clone().filter(|request| request.plugin_target.is_some()) {
+            return plugins::start(&app, vec![request], &entry.profile_id, &trigger);
+        }
         let profile = storage::get_profile(&state.data_dir, &entry.profile_id)?;
         let is_package_available = list_packages(&profile.id, &history, &|path| path.exists())
             .iter()

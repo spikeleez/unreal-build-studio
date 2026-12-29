@@ -6,7 +6,8 @@ import type {
   GlobalSettings,
 } from "../../types/models";
 import { projectsNotInHub } from "../../utils/detectedItems";
-import { getParentDir, normalizePathKey } from "../../utils/paths";
+import { normalizePathKey } from "../../utils/paths";
+import { collectProjectSearchRoots } from "../../utils/projectSearchRoots";
 import { countOf } from "../../utils/plural";
 import type { Translate } from "../types";
 import type { ActiveProjectActions } from "./useActiveProject";
@@ -38,15 +39,6 @@ export interface AutoDetectState {
   rescan: () => Promise<void>;
   dismiss: () => void;
   apply: (engineDirs: string[], projects: DiscoveredUnrealProject[]) => Promise<void>;
-}
-
-/** Parent folders of known projects, so sibling projects are found by discovery. */
-function collectProjectSearchRoots(profiles: BuildProfile[]): string[] {
-  const roots = profiles
-    .map((p) => p.uprojectPath.trim())
-    .filter(Boolean)
-    .map((p) => getParentDir(getParentDir(p)));
-  return Array.from(new Set(roots.filter(Boolean)));
 }
 
 /** Finds engines and projects on the PC. Only the first launch searches by itself, and it only suggests. */

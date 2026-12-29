@@ -87,6 +87,7 @@ pub(super) fn mode_label(mode: &PipelineActionMode) -> &'static str {
         PipelineActionMode::CompileCpp => "Compilar C++",
         PipelineActionMode::GenerateProjectFiles => "Gerar arquivos de projeto",
         PipelineActionMode::SteamLoginTest => "Teste de login Steam",
+        PipelineActionMode::PluginPackage => "Empacotar plugin",
     }
 }
 

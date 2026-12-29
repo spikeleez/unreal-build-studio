@@ -957,6 +957,8 @@ mod tests {
             install_dir: format!("C:\\UE_{id}"),
             source: "launcher".to_string(),
             is_valid: true,
+            is_launcher: true,
+            game_platforms: Vec::new(),
         }
     }
 

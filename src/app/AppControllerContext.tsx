@@ -73,6 +73,7 @@ function flattenWorkspace(c: AppController, profile: BuildProfile, settings: Glo
     openAutoDetect: c.autoDetect.openModal,
     importProfile: c.profileImport.openFilePickerAndPreview,
     ...c.hub,
+    ...c.plugins,
     steamSessions: c.steamSessions,
     ...c.cppCompile,
     ...c.gitActions,

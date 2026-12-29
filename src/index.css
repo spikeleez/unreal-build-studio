@@ -8,6 +8,10 @@
 :root {
   --ui-font-family: "Inter", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-code-terminal: "JetBrains Mono", "Cascadia Mono", "Consolas", monospace;
+
+  /* Behind plugin art without a background. It follows the art, not the theme. */
+  --cover-dark: #3a3a37;
+  --cover-light: #e8e6dc;
 }
 
 /* Flat neutral palette. The accent is reserved for the main action, progress and links. */

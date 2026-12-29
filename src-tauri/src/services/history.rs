@@ -2,7 +2,8 @@ use crate::models::{
     ArtifactCleanupResult, BuildHistoryEntry, BuildLogSummary, BuildProfile, DiskVolumeInfo,
     GlobalSettings, PackagedBuild,
 };
-use crate::{build_packages, cloud_storage, log_summary, output_mgr, storage};
+use crate::services::PluginService;
+use crate::{build_packages, cloud_storage, log_summary, output_mgr, plugins, storage};
 use std::fs;
 use std::path::PathBuf;
 
@@ -61,7 +62,15 @@ impl HistoryService {
     pub(crate) fn delete_artifacts(&self, ids: &[String]) -> Result<ArtifactCleanupResult, String> {
         let profiles = storage::list_profiles(&self.data_dir).unwrap_or_default();
         let settings = storage::load_settings(&self.data_dir).ok();
-        let stop_roots = artifact_stop_roots(&profiles, settings.as_ref());
+        let mut stop_roots = artifact_stop_roots(&profiles, settings.as_ref());
+        if let Some(settings) = &settings {
+            let hub_plugins = PluginService::new(self.data_dir.clone()).list().unwrap_or_default();
+            stop_roots.extend(
+                hub_plugins
+                    .iter()
+                    .map(|plugin| plugins::output_root(&plugin.package_config, &settings.default_builds_root)),
+            );
+        }
         storage::modify_history(&self.data_dir, |history| {
             output_mgr::delete_artifacts_for_entries(history, ids, &stop_roots)
         })

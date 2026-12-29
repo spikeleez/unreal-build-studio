@@ -1,5 +1,5 @@
 import React, { useRef, useState } from "react";
-import { Cpu, Gamepad2, History, Plus, Radar, Settings, Upload } from "lucide-react";
+import { Cpu, Gamepad2, History, Plus, Puzzle, Radar, Settings, Upload } from "lucide-react";
 import { useAppControllerContext, useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import { ForgeMenu } from "../ForgeMenu";
@@ -10,6 +10,7 @@ import { UpdateButton } from "./UpdateButton";
 export interface TitleBarActionsProps {
   onAddGame: () => void;
   onAddEngine: () => void;
+  onAddPlugin: () => void;
   /** Menu of the actions over the whole Hub. */
   hubMenu: React.ReactNode;
 }
@@ -17,6 +18,7 @@ export interface TitleBarActionsProps {
 export const TitleBarActions: React.FC<TitleBarActionsProps> = ({
   onAddGame,
   onAddEngine,
+  onAddPlugin,
   hubMenu,
 }) => {
   const { t } = useI18n();
@@ -82,6 +84,12 @@ export const TitleBarActions: React.FC<TitleBarActionsProps> = ({
               label: "Unreal Engine",
               icon: <Cpu className="w-[15px] h-[15px]" />,
               onSelect: onAddEngine,
+            },
+            {
+              id: "plugin",
+              label: "Plugin",
+              icon: <Puzzle className="w-[15px] h-[15px]" />,
+              onSelect: onAddPlugin,
             },
           ],
           [

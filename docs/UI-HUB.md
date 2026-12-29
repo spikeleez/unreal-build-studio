@@ -34,6 +34,10 @@ the status line shows the result and the next useful action. Starting a build ne
 - **The icon beside a menu item holds its choices** (platform, configuration, Steam branch, depots, which
   build to upload), shown in the place of the menu. For a sequence it opens the editor. Opening the
   choices never changes the button; only running does.
+- **Plugins are cards too**, in a group of their own after the engines, because one plugin is packaged for
+  several engines. They share the frame of the project card (`HubCard`), the split button and the live panel.
+  The first click of the button asks for the engine and the next ones repeat it. Only engines installed by
+  the Epic Games Launcher are offered.
 - Every other option goes in the `Avançado` block of its surface, closed by default.
 
 ## 2. Where each thing lives
@@ -57,7 +61,10 @@ the status line shows the result and the next useful action. Starting a build ne
 | Schedules, queue and history | Title bar › Atividade, status line | Surface `activity` (one timeline) |
 | Create or edit a schedule | Activity, `⋯` › Agendar build | Surface `schedule` |
 | Live log | Live panel, activity entry | Surface `console` |
-| Remove several projects and engines, check projects, collapse all, reload | Title bar › Organizar | Menu; the removal replaces the cards with a compact list |
+| Add a plugin, found in the projects of the PC or picked by hand | Title bar › Adicionar › Plugin | `ForgeModal` |
+| Engines and platforms of the next plugin package | Run button of the plugin and its arrow | Button + popover |
+| Contents, destination, ZIP and flags of a plugin package | Footer link of that popover, `⋯`, destination chip | Surface `plugin` |
+| Remove several projects, plugins and engines, check projects, collapse all, reload | Title bar › Organizar | Menu; the removal replaces the cards with a compact list |
 | Collapse one engine | Its header | Inline, remembered between launches |
 | Erase everything the app saved | Ajustes › Dados do app | `ForgeConfirmDialog`, then the app restarts |
 | Theme, language, updates, accounts, engines, MCP | Title bar › Ajustes | Surface `settings` |
@@ -79,6 +86,7 @@ the status line shows the result and the next useful action. Starting a build ne
 // src/app/surfaces/surfaceTypes.ts
 openSurface("steam");                                   // active project
 openSurface("steam", { profileId: project.profile.id }); // activates that project first
+openSurface("plugin", { params: { pluginId } });          // surfaces of a plugin say which one
 openSurface("settings", { params: { section: "accounts" }, returnTo: "destination" });
 closeSurface();
 ```
@@ -115,6 +123,8 @@ export interface HubProject {
 export interface ProjectSlotProps { project: HubProject }
 ```
 
+`PluginCard` mounts the slots of a plugin, which receive a `HubPlugin` (`src/components/plugins/hubPlugin.ts`).
+
 | Slot | File |
 | --- | --- |
 | Run bar | `src/components/run/ProjectRunBar.tsx` |
@@ -126,12 +136,15 @@ export interface ProjectSlotProps { project: HubProject }
 | Steam chip | `src/components/steam/ProjectSteamChip.tsx` |
 | Steam surface | `src/components/steam/SteamSurface.tsx` |
 | Steam Guard prompt | `src/components/steam/SteamGuardInline.tsx` |
+| Plugin run button | `src/components/plugins/PluginPackageButton.tsx` |
+| Plugin surface | `src/components/plugins/PluginSurface.tsx` |
 
 Actions behind the slots live in one hook per domain, composed by `useAppController`:
 
 | Hook | Holds |
 | --- | --- |
 | `src/app/hooks/useProjectRuns.ts` | start, queue, upload, sequences |
+| `src/app/hooks/usePlugins.ts` | plugins of the Hub and their options |
 | `src/app/hooks/useGitActions.ts` | open a branch in the project folder, submodules |
 | `src/app/hooks/usePipelineRun.ts` | progress, logs, outcome, Steam Guard state |
 

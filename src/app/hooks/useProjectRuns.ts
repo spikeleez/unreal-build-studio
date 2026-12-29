@@ -40,7 +40,13 @@ export interface ProjectRuns {
   runVerb: (profile: BuildProfile, action: BuildAction, change?: BuildStepChange) => Promise<void>;
   runSequence: (profile: BuildProfile, sequence: BuildSequence) => Promise<void>;
   /** Repeats a run of the history. What it already packaged is only sent to Steam. */
-  retryRun: (profile: BuildProfile, entry: BuildHistoryEntry) => Promise<void>;
+  retryRun: (entry: BuildHistoryEntry) => Promise<void>;
+  /** Shows the run on the card of `ownerId` at once, and takes it back when `start` fails. */
+  launch: (
+    ownerId: string,
+    mode: PipelineActionMode,
+    start: () => Promise<RunReceipt>
+  ) => Promise<void>;
   /** Runs a single stage, such as the Steam sign-in. */
   startPipeline: (
     mode: PipelineActionMode,
@@ -84,19 +90,15 @@ export function useProjectRuns({
   };
 
   /** The card reacts to the click at once. The events of the run and of the queue take over from there. */
-  const launch = async (
-    profile: BuildProfile,
-    mode: PipelineActionMode,
-    start: () => Promise<RunReceipt>
-  ): Promise<void> => {
+  const launch: ProjectRuns["launch"] = async (ownerId, mode, start) => {
     const wasIdle = !pipeline.isRunning;
     setStartProblem(null);
     if (wasIdle) {
-      setRunningProfileId(profile.id);
+      setRunningProfileId(ownerId);
       pipeline.beginRun(mode, t);
     }
     try {
-      await saveLatest(profile.id);
+      await saveLatest(ownerId);
       const receipt = await start();
       if (receipt.queued && wasIdle) {
         pipeline.markStopped();
@@ -107,7 +109,7 @@ export function useProjectRuns({
         pipeline.markStopped();
         setRunningProfileId(null);
       }
-      setStartProblem({ profileId: profile.id, message: String(e) });
+      setStartProblem({ profileId: ownerId, message: String(e) });
     }
   };
 
@@ -119,7 +121,7 @@ export function useProjectRuns({
   ): Promise<void> => {
     const builds = steps.some((step) => step.action !== "steam_only");
     const version = builds ? getVersionChoice(profile.id) : null;
-    return launch(profile, ACTION_MODES[steps[0]?.action ?? "build"], async () => {
+    return launch(profile.id, ACTION_MODES[steps[0]?.action ?? "build"], async () => {
       const receipt = await start(version && { version });
       if (version) resetVersionChoice(profile.id);
       return receipt;
@@ -139,8 +141,8 @@ export function useProjectRuns({
       runsApi.runSequence(profile.id, sequence.id, overrides)
     );
 
-  const retryRun: ProjectRuns["retryRun"] = (profile, entry) =>
-    launch(profile, entry.request?.mode ?? "full_pipeline", () => runsApi.retry(entry.id));
+  const retryRun: ProjectRuns["retryRun"] = (entry) =>
+    launch(entry.profileId, entry.request?.mode ?? "full_pipeline", () => runsApi.retry(entry.id));
 
   const startPipeline: ProjectRuns["startPipeline"] = async (
     mode,
@@ -183,6 +185,7 @@ export function useProjectRuns({
     runVerb,
     runSequence,
     retryRun,
+    launch,
     startPipeline,
   };
 }

@@ -89,11 +89,8 @@ impl ResolvedStep {
             ..shared.clone()
         };
         EnqueueBuildRequest {
-            profile_id: profile_id.to_string(),
-            mode,
-            overrides,
             source: self.source.filter(|_| !self.action.builds()),
-            sequence_id: None,
+            ..EnqueueBuildRequest::new(profile_id, mode, overrides)
         }
     }
 }
