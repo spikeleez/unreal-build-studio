@@ -117,7 +117,7 @@ export const TrayNotificationView: React.FC = () => {
                   void api.hideTrayNotification();
                   void api.showMainWindow(payload.screenTarget || "history");
                 }}
-                className="w-full h-[40px] rounded-[12px] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] border border-[var(--border-control)] text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] cursor-pointer transition-colors"
+                className="w-full h-[40px] rounded-[12px] bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[13px] leading-[16px] font-semibold text-[var(--label-primary)] cursor-pointer transition-colors"
               >
                 {t("Ver resultado", "View result")}
               </button>

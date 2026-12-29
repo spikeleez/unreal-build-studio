@@ -18,6 +18,7 @@ Seções marcadas como **Hotfix** são correções pequenas publicadas sem uma r
 - **Visual novo, com cores chapadas**: sem gradientes nem brilhos, e a janela não muda mais de cor durante a build. O fundo, os cards e os menus usam tons neutros, e a cor aparece só na ação principal, no progresso e nos links.
 - **Imagem do projeto sem moldura**: ela ocupa a lateral do card e some aos poucos na horizontal.
 - **Partículas novas no fundo**: discretas, vagam sozinhas e orbitam o mouse. Clique para espalhar e segure para juntar. Dá para desligar em **Ajustes**.
+- **Botões e campos sem borda**: só a cor de fundo desenha cada um, em todas as janelas.
 - **Só dois temas, Escuro e Claro**: o tema Preto e a escolha de cor do app saíram. Quem usava o Preto passa para o Escuro.
 - **Seleções iguais em todo o app**: passar o mouse e selecionar têm sempre a mesma cor, e a linha da engine fica do tamanho dos cards.
 - **Animações discretas**: as janelas abrem com um leve esmaecer. Saíram os saltos, os aumentos de tamanho e os efeitos ao passar o mouse.

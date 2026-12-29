@@ -22,7 +22,7 @@
   --fill-secondary: rgba(250, 249, 245, 0.05);
   --fill-primary: rgba(250, 249, 245, 0.07);
   --fill-hover: rgba(250, 249, 245, 0.06);
-  --fill-selected: rgba(250, 249, 245, 0.1);
+  --fill-selected: rgba(250, 249, 245, 0.13);
   --surface-control: #30302e;
   --surface-control-hover: #3a3a37;
   --surface-input: #30302e;
@@ -32,10 +32,8 @@
   --label-tertiary: #85837b;
   --divider: rgba(250, 249, 245, 0.09);
   --divider-strong: rgba(250, 249, 245, 0.17);
-  --border-control: rgba(250, 249, 245, 0.1);
   --segmented-bg: rgba(250, 249, 245, 0.05);
   --segmented-active-bg: #3a3a37;
-  --shadow-control: none;
   --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.4);
 
   --profile-accent: #d97757;
@@ -63,20 +61,18 @@
   --fill-secondary: #f5f4ed;
   --fill-primary: rgba(20, 20, 19, 0.045);
   --fill-hover: rgba(20, 20, 19, 0.045);
-  --fill-selected: rgba(20, 20, 19, 0.08);
-  --surface-control: #ffffff;
-  --surface-control-hover: #f5f4ed;
-  --surface-input: #ffffff;
+  --fill-selected: rgba(20, 20, 19, 0.11);
+  --surface-control: #efede4;
+  --surface-control-hover: #e8e6dc;
+  --surface-input: #f0eee6;
   --surface-code: #f5f4ed;
   --label-primary: #141413;
   --label-secondary: #73726c;
   --label-tertiary: #8f8d85;
   --divider: rgba(20, 20, 19, 0.1);
   --divider-strong: rgba(20, 20, 19, 0.18);
-  --border-control: rgba(20, 20, 19, 0.14);
   --segmented-bg: rgba(20, 20, 19, 0.05);
   --segmented-active-bg: #ffffff;
-  --shadow-control: none;
   --shadow-popover: 0 12px 32px rgba(20, 20, 19, 0.12);
 
   --profile-accent: #d97757;
@@ -181,7 +177,6 @@
 
 .forge-tab-active {
   background-color: var(--fill-selected);
-  border: 1px solid var(--divider);
 }
 
 @keyframes forge-choice-fade-in {
@@ -198,8 +193,7 @@
 }
 
 .forge-card-highlighted {
-  background-color: var(--fill-selected);
-  border-color: var(--divider-strong);
+  background-color: var(--fill-primary);
 }
 
 /* The cover dissolves into the card instead of ending in an edge. */

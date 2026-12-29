@@ -5,9 +5,9 @@ export type TrayButtonVariant = "primary" | "secondary" | "danger";
 const BUTTON_VARIANT_CLASSES: Record<TrayButtonVariant, string> = {
   primary: "forge-btn-primary",
   secondary:
-    "bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] border border-[var(--border-control)] text-[var(--label-primary)]",
+    "bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--label-primary)]",
   danger:
-    "bg-[var(--tint-red)] hover:border-[var(--red)]/50 border border-[var(--red)]/25 text-[var(--red)]",
+    "bg-[var(--tint-red)] hover:bg-[var(--red)]/25 text-[var(--red)]",
 };
 
 export const TrayButton: React.FC<{

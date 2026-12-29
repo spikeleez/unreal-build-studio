@@ -202,7 +202,7 @@ export const CloudFolderSection: React.FC<CloudFolderSectionProps> = ({
   const { t } = useI18n();
   if (accounts.length === 0) {
     return (
-      <div className="rounded-[13px] border border-dashed border-[var(--border-control)] px-[16px] py-[22px] flex flex-col items-center gap-[12px] text-center">
+      <div className="rounded-[13px] border border-dashed border-[var(--divider-strong)] px-[16px] py-[22px] flex flex-col items-center gap-[12px] text-center">
         <BrandIconDrive className="w-[22px] h-[22px] text-[var(--label-secondary)]" />
         <span className="text-[12.5px] leading-[17px] text-[var(--label-secondary)]">
           {t("Nenhuma conta conectada neste PC.", "No account connected on this PC.")}

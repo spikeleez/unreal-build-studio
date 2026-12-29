@@ -3,22 +3,22 @@ import React from "react";
 export type ForgeChoiceVariant = "ghost" | "outlined" | "surface";
 
 const INACTIVE_CLASS: Record<ForgeChoiceVariant, string> = {
-  ghost: "border-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)]",
+  ghost: "text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)]",
   outlined:
-    "border-[var(--divider)] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)]",
-  surface: "border-transparent text-[var(--label-secondary)] hover:text-[var(--label-primary)]",
+    "bg-[var(--fill-tertiary)] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)]",
+  surface: "text-[var(--label-secondary)] hover:text-[var(--label-primary)]",
 };
 
 const ACTIVE_CLASS: Record<ForgeChoiceVariant, string> = {
-  ghost: "border-transparent text-[var(--label-primary)]",
-  outlined: "border-transparent text-[var(--label-primary)]",
-  surface: "border-transparent text-[var(--label-primary)]",
+  ghost: "text-[var(--label-primary)]",
+  outlined: "text-[var(--label-primary)]",
+  surface: "text-[var(--label-primary)]",
 };
 
 const INDICATOR_CLASS: Record<ForgeChoiceVariant, string> = {
   ghost: "forge-tab-active",
   outlined: "forge-tab-active",
-  surface: "bg-[var(--segmented-active-bg)] border border-[var(--divider)]",
+  surface: "bg-[var(--segmented-active-bg)]",
 };
 
 /**
@@ -54,7 +54,7 @@ export const ForgeChoiceButton: React.FC<{
       title={title}
       disabled={disabled}
       onClick={onClick}
-      className={`relative border cursor-pointer transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed ${
+      className={`relative cursor-pointer transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed ${
         active ? ACTIVE_CLASS[variant] : INACTIVE_CLASS[variant]
       } ${className}`}
     >

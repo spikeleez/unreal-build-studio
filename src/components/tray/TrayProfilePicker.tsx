@@ -32,7 +32,7 @@ export const TrayProfilePicker: React.FC<{
             ? t("Espere a build terminar para trocar de projeto", "Wait for the build to finish to switch projects")
             : undefined
         }
-        className="w-full rounded-[9px] border border-solid forge-card-highlighted px-[10px] py-[7px] flex items-center gap-[8px] text-left cursor-pointer disabled:cursor-default"
+        className="w-full rounded-[9px] forge-card-highlighted px-[10px] py-[7px] flex items-center gap-[8px] text-left cursor-pointer disabled:cursor-default"
       >
         <span className="flex-1 min-w-0 flex flex-col gap-[1px]">
           <span className="text-[12px] leading-[15px] font-semibold text-[var(--label-primary)] truncate">

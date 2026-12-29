@@ -152,6 +152,8 @@ Rules for a slot:
   popovers, dialogs, surfaces) is `--surface-popover`.
 - Hover is always `--fill-hover` and a selected item is always `--fill-selected`. The accent is kept for the
   main action, progress, switches and links. Green, yellow and red only tell a state.
+- Buttons, chips, selects and fields have no border: the fill alone draws them, and a field shows the accent
+  border only while focused. Borders are for containers (cards, windows, lists).
 - One neutral button per card. Solid color is for the action that ends a popover or a surface.
 - `src/components/particles/` draws the optional dots behind the Hub: a pure simulation (a new behavior is a
   new `Force`), its renderer and the canvas. It is the only decoration that moves on its own.

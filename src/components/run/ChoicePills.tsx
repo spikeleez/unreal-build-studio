@@ -33,10 +33,10 @@ export const ChoicePills = <T extends string>({
           aria-checked={selected}
           title={option.title}
           onClick={() => onChange(option.id)}
-          className={`h-[30px] max-w-full min-w-0 rounded-[9px] border px-[10px] inline-flex items-center gap-[6px] text-[12px] leading-[16px] font-medium cursor-pointer transition-colors duration-150 ${
+          className={`h-[30px] max-w-full min-w-0 rounded-[9px] px-[10px] inline-flex items-center gap-[6px] text-[12px] leading-[16px] font-medium cursor-pointer transition-colors duration-150 ${
             selected
-              ? "border-[var(--divider-strong)] bg-[var(--fill-selected)] text-[var(--label-primary)]"
-              : "border-[var(--divider)] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)]"
+              ? "bg-[var(--fill-selected)] text-[var(--label-primary)]"
+              : "bg-[var(--fill-tertiary)] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)]"
           }`}
         >
           {option.icon && <span className="shrink-0 flex items-center">{option.icon}</span>}

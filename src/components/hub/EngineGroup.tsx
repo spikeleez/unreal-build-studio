@@ -89,7 +89,7 @@ export const EngineGroup: React.FC<EngineGroupProps> = ({
                 <button
                   type="button"
                   onClick={onAddGame}
-                  className="h-[64px] rounded-[18px] border border-dashed border-[var(--divider-strong)] flex items-center justify-center gap-[8px] text-[13px] leading-[17px] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors"
+                  className="h-[64px] rounded-[18px] bg-[var(--fill-tertiary)] flex items-center justify-center gap-[8px] text-[13px] leading-[17px] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors"
                 >
                   <Plus className="w-[15px] h-[15px]" />
                   {t("Adicionar jogo", "Add a game")}

@@ -67,7 +67,7 @@ export const TrayFailureBanner: React.FC<{
       type="button"
       onClick={onViewLog}
       title={snapshot.lastError ?? undefined}
-      className="w-full flex items-start gap-[8px] rounded-[9px] bg-[var(--tint-red)] border border-[var(--red)]/20 px-[10px] py-[7px] text-left cursor-pointer hover:border-[var(--red)]/50 transition-colors"
+      className="w-full flex items-start gap-[8px] rounded-[9px] bg-[var(--tint-red)] px-[10px] py-[7px] text-left cursor-pointer hover:bg-[var(--red)]/25 transition-colors"
     >
       <AlertTriangle className="w-[13px] h-[13px] text-[var(--red)] shrink-0 mt-[1px]" />
       <span className="flex-1 min-w-0 flex flex-col gap-[2px]">

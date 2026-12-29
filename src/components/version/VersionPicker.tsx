@@ -165,7 +165,7 @@ export const VersionPicker: React.FC<VersionPickerProps> = ({
       >
         <div
           className={`h-[34px] rounded-[9px] border bg-[var(--surface-input)] pl-[10px] pr-[4px] flex items-center gap-[8px] transition-colors focus-within:border-[var(--profile-accent)] ${
-            isCustom ? "border-[var(--divider-strong)]" : "border-[var(--border-control)]"
+            isCustom ? "border-[var(--divider-strong)]" : "border-transparent"
           }`}
         >
           <input

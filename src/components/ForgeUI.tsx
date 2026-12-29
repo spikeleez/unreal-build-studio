@@ -53,7 +53,7 @@ export const ForgeButton: React.FC<
       ? "forge-btn-danger border border-transparent font-semibold"
       : variant === "ghost"
       ? "bg-transparent hover:bg-[var(--fill-hover)] text-[var(--label-secondary)] hover:text-[var(--label-primary)] border border-transparent font-medium"
-      : "bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--label-primary)] border border-[var(--border-control)] shadow-[var(--shadow-control)] font-semibold";
+      : "bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--label-primary)] border border-transparent font-semibold";
 
   return (
     <button
@@ -94,7 +94,7 @@ export const ForgeTextField: React.FC<
   }
 > = ({ actionLabel, onAction, actionDisabled, className = "", ...props }) => (
   <div
-    className={`flex h-[var(--density-control-h)] w-full items-center gap-[10px] rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[var(--density-control-px)] shadow-[var(--shadow-control)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
+    className={`flex h-[var(--density-control-h)] w-full items-center gap-[10px] rounded-[12px] border border-transparent bg-[var(--surface-input)] px-[var(--density-control-px)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
   >
     <input
       {...props}
@@ -122,7 +122,7 @@ export const ForgeSearchField: React.FC<{
   const { t } = useI18n();
   return (
     <div
-      className={`flex h-[var(--density-control-h)] w-full items-center gap-[10px] rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[var(--density-control-px)] shadow-[var(--shadow-control)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
+      className={`flex h-[var(--density-control-h)] w-full items-center gap-[10px] rounded-[12px] border border-transparent bg-[var(--surface-input)] px-[var(--density-control-px)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
     >
       <Search className="w-[18px] h-[18px] text-[var(--label-secondary)] shrink-0" />
       <input
@@ -154,7 +154,7 @@ export const ForgeSelect: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>
   <div className="relative w-full">
     <select
       {...props}
-      className={`h-[var(--density-control-h)] w-full appearance-none rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-control)] shadow-[var(--shadow-control)] pl-[var(--density-control-px)] pr-[36px] text-[13px] leading-[16px] text-[var(--label-primary)] outline-none focus:border-[var(--profile-accent)] cursor-pointer transition-colors disabled:opacity-50 ${className}`}
+      className={`h-[var(--density-control-h)] w-full appearance-none rounded-[12px] border border-transparent bg-[var(--surface-control)] pl-[var(--density-control-px)] pr-[36px] text-[13px] leading-[16px] text-[var(--label-primary)] outline-none focus:border-[var(--profile-accent)] cursor-pointer transition-colors disabled:opacity-50 ${className}`}
     >
       {children}
     </select>
@@ -227,7 +227,7 @@ export const ForgeCheckboxMark: React.FC<{ checked: boolean }> = ({ checked }) =
     className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[6px] border transition-colors duration-150 ${
       checked
         ? "forge-btn-primary border-transparent"
-        : "bg-[var(--surface-input)] border-[var(--border-control)] group-hover:border-[var(--label-secondary)]"
+        : "bg-[var(--surface-input)] border-[var(--divider-strong)] group-hover:border-[var(--label-secondary)]"
     }`}
   >
     <Check

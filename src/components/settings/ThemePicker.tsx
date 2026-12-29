@@ -81,10 +81,10 @@ export const ThemePicker: React.FC = () => {
               role="radio"
               aria-checked={active}
               onClick={() => void changeTheme(option.id)}
-              className={`rounded-[13px] border p-[8px] flex flex-col gap-[8px] cursor-pointer transition-colors ${
+              className={`rounded-[13px] p-[8px] flex flex-col gap-[8px] cursor-pointer transition-colors ${
                 active
-                  ? "border-[var(--label-secondary)] bg-[var(--fill-selected)]"
-                  : "border-[var(--divider)] bg-[var(--fill-tertiary)] hover:bg-[var(--fill-hover)]"
+                  ? "bg-[var(--fill-selected)]"
+                  : "bg-[var(--fill-tertiary)] hover:bg-[var(--fill-hover)]"
               }`}
             >
               <ThemePreview option={option} />

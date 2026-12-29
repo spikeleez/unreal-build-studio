@@ -104,7 +104,7 @@ export const WebhookMessageEditor: React.FC<{
           {...insertion.bind("bodyTemplate")}
           onChange={(e) => patch({ bodyTemplate: e.target.value })}
           placeholder={"{#cloud}Download: {cloudLink}{/cloud}"}
-          className="w-full min-h-[62px] resize-y rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[12px] py-[10px] font-mono-code text-[12px] leading-[18px] text-[var(--label-primary)] placeholder:text-[var(--label-tertiary)] outline-none focus:border-[var(--profile-accent)]"
+          className="w-full min-h-[62px] resize-y rounded-[12px] border border-transparent bg-[var(--surface-input)] px-[12px] py-[10px] font-mono-code text-[12px] leading-[18px] text-[var(--label-primary)] placeholder:text-[var(--label-tertiary)] outline-none focus:border-[var(--profile-accent)]"
         />
       </ForgeFieldLabel>
 
