@@ -6,7 +6,9 @@ Seções marcadas como **Hotfix** são correções pequenas publicadas sem uma r
 
 ---
 
-## [Hotfix pendente]
+## [v3.1.1] — Hotfix · Card do projeto mais compacto
+
+### Correções
 
 - **Card do projeto mais baixo**: nome, branch, versão, Steam e destino ficam na mesma linha, e todos os botões de build cabem em uma linha só. Se a janela for estreita, eles quebram de linha.
 - **Várias builds em um botão só**: ele roda a última lista usada, e a seta mostra todas as listas para rodar, editar ou criar outra.
