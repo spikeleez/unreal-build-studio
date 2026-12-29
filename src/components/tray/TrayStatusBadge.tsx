@@ -5,7 +5,7 @@ export type TrayStatus = "ready" | "running" | "failed";
 
 const STATUS_CLASSES: Record<TrayStatus, { dot: string; text: string }> = {
   ready: { dot: "bg-[var(--green)]", text: "text-[var(--green)]" },
-  running: { dot: "bg-[var(--cyan)] animate-pulse", text: "text-[var(--cyan)]" },
+  running: { dot: "bg-[var(--label-secondary)]", text: "text-[var(--label-secondary)]" },
   failed: { dot: "bg-[var(--red)]", text: "text-[var(--red)]" },
 };
 

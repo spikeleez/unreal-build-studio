@@ -153,6 +153,9 @@ Rules for a slot:
 - Hover is always `--fill-hover` and a selected item is always `--fill-selected`. The accent is kept for the
   main action, progress, switches and links. Green, yellow and red only tell a state.
 - One neutral button per card. Solid color is for the action that ends a popover or a surface.
+- `src/components/particles/` draws the optional dots behind the Hub: a pure simulation (a new behavior is a
+  new `Force`), its renderer and the canvas. It is the only decoration that moves on its own.
+- A running build only shows in its card and progress bar. The window never changes color with a run.
 - Text: sentence case, no headlines, no explanations of how the app works, no numbered steps.
 - State changes fade in place with `useMotionTokens`. Size never
   changes on hover or selection.
