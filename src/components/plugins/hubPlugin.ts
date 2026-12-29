@@ -9,6 +9,7 @@ export interface HubPlugin {
   pluginDir: string;
   version: string;
   iconUrl: string | null;
+  hasCode: boolean;
   dependencies: PluginInspection["dependencies"];
   /** The `.uplugin` was moved, deleted or is on a disconnected drive. */
   isMissing: boolean;
@@ -33,6 +34,7 @@ export function toHubPlugin(
     pluginDir: getParentDir(plugin.upluginPath),
     version: info?.version ?? "",
     iconUrl: info?.iconDataUrl ?? null,
+    hasCode: info?.hasCode ?? false,
     dependencies: info?.dependencies ?? [],
     isMissing: info === null,
     lastRun: history.find((entry) => entry.profileId === plugin.id) ?? null,

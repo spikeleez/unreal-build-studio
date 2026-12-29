@@ -11,6 +11,7 @@ import { RunLivePanel } from "../hub/RunLivePanel";
 import { QueueNotice } from "../run/QueueNotice";
 import { StartProblemNotice } from "../run/StartProblemNotice";
 import type { PluginSlotProps } from "./hubPlugin";
+import { PluginContentsChip } from "./PluginContentsChip";
 import { PluginCover } from "./PluginIcon";
 import { PluginMenu } from "./PluginMenu";
 import { PluginPackageButton } from "./PluginPackageButton";
@@ -44,6 +45,7 @@ export const PluginCard: React.FC<PluginSlotProps & { onRemove: () => void }> = 
               {plugin.version}
             </span>
           )}
+          <PluginContentsChip plugin={plugin} />
           <ForgeChip
             icon={<Folder className="w-[13px] h-[13px]" />}
             label={t(`Os pacotes vão para ${outputRoot}`, `Packages go to ${outputRoot}`)}
