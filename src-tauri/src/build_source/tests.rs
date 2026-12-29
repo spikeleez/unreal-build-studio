@@ -795,25 +795,32 @@ fn linked_files_do_not_look_like_work_of_someone() {
 
     let mut observer = TestObserver::default();
     scenario.sync(&config_for("Test", true), None, &mut observer).unwrap();
-    assert!(!observer.said("pode ter alterações suas"), "{:?}", observer.lines);
+    assert!(!observer.said("foi guardada em"), "{:?}", observer.lines);
     release_build_copy(&scenario.mine, &location, 1).unwrap();
     assert!(!location.path.exists());
 }
 
 #[test]
-fn a_copy_with_work_of_someone_outlives_the_build() {
-    let scenario = Scenario::new("release_work");
+fn work_found_in_the_copy_is_set_aside_before_a_build() {
+    let scenario = Scenario::new("set_aside");
     let location = scenario.location();
-    let copy = old_copy(&scenario, location.path.file_name().unwrap().to_str().unwrap());
-    fs::write(copy.join("level.txt"), "new level").unwrap();
-    git_ok(&copy, &["add", "."]);
-    git_ok(&copy, &["commit", "-m", "work on a detached head"]);
+    let name = location.path.file_name().unwrap().to_str().unwrap();
+    for (round, saved_name) in [(1, format!("{name}-guardada")), (2, format!("{name}-guardada-2"))] {
+        let copy = old_copy(&scenario, name);
+        fs::write(copy.join(PROJECT), format!("work {round}")).unwrap();
 
-    let mut observer = TestObserver::default();
-    scenario.sync(&config_for("Test", false), None, &mut observer).unwrap();
-    assert!(observer.said("pode ter alterações suas"), "{:?}", observer.lines);
-    release_build_copy(&scenario.mine, &location, 1).unwrap();
-    assert!(copy.is_dir());
+        let mut observer = TestObserver::default();
+        let config = GitProfileConfig { keep_build_copy: round == 2, ..config_for("Test", false) };
+        let ws = scenario.sync(&config, None, &mut observer).unwrap();
+        assert!(observer.said("foi guardada em"), "{:?}", observer.lines);
+        assert_ne!(read_text(ws.active_project_dir.join(PROJECT)), format!("work {round}"));
+
+        let saved = scenario.sandbox.root.join("copies").join(saved_name);
+        assert_eq!(read_text(saved.join(PROJECT)), format!("work {round}"));
+        assert!(git_ok(&saved, &["status", "--porcelain"]).contains(PROJECT));
+        remove_build_copy(&scenario.mine, &location).unwrap();
+        assert!(!location.path.exists() && saved.is_dir());
+    }
 }
 
 #[test]

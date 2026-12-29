@@ -34,6 +34,7 @@ do projeto.
   que mudou. Sem isso, o C++ da outra branch compila do zero. O cook quase não muda, porque o cache da Unreal é do PC.
 - **Ao abrir**, o app apaga as cópias de versões antigas e de builds interrompidas (`leftovers.rs`). Continua no disco
   a que pode ter trabalho de alguém (`unsaved_work.rs`): branch aberta, arquivo alterado, commit próprio ou autosave.
+- Uma build nunca escreve por cima desse trabalho: a cópia antiga é guardada ao lado, com `-guardada` no nome.
 - Uma pasta escolhida à mão só é usada se estiver vazia ou se foi criada pelo app. Com uma branch aberta nela ou
   arquivos alterados por alguém, a build é recusada.
 

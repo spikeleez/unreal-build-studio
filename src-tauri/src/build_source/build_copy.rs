@@ -21,8 +21,10 @@ const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const FREE_SPACE_MARGIN_BYTES: u64 = 5 * 1024 * 1024 * 1024;
 /// File inside the Git folder of the worktrees created by the app.
 const OWNER_MARKER: &str = "unreal-build-studio";
-/// Content of the marker in the copies that end with the build.
+/// Content of the marker in the copies that end with the build, and in the ones that stay on request.
+/// Older versions left it empty.
 const TEMPORARY: &str = "temporary";
+const KEPT: &str = "kept";
 /// Copies on their way out are renamed first, so the next build never waits for the disk.
 pub(super) const DISCARDED_PREFIX: &str = ".apagando-";
 /// Unreal tools may still hold files for a moment after a build.
@@ -139,7 +141,7 @@ fn remove_with_attempts(project_dir: &Path, location: &BuildCopyLocation, attemp
     discard(&location.path, attempts)
 }
 
-/// Ends the copy of the builds that just finished, unless it stays between builds or has more than they left there.
+/// Ends the copy of the builds that just finished, unless it stays between builds.
 pub fn release_build_copy(project_dir: &Path, location: &BuildCopyLocation, attempts: usize) -> Result<(), String> {
     if is_temporary(&location.path) {
         remove_with_attempts(project_dir, location, attempts)
@@ -190,19 +192,47 @@ pub(super) fn checkout(
     observer: &mut dyn SyncObserver,
 ) -> Result<(), String> {
     let copy_dir = &location.path;
-    if is_reusable(location, repo_root)? {
-        observer.log("info", &format!("Usando a pasta de build em {}", copy_dir.display()));
-        if location.is_managed || was_made_by_app(copy_dir) {
-            let holds_work = !keeps_copy && !is_temporary(copy_dir) && may_hold_work(copy_dir);
-            if holds_work {
-                observer.log("warn", "Essa pasta pode ter alterações suas, então ela continua no disco depois da build.");
-            }
-            mark_as_ours(copy_dir, !keeps_copy && !holds_work).map_err(|e| e.to_string())?;
-        }
-    } else {
+    let mut reuses = is_reusable(location, repo_root)?;
+    let is_ours = reuses && (location.is_managed || was_made_by_app(copy_dir));
+    let only_builds_wrote = is_temporary(copy_dir) || (keeps_copy && marker_of(copy_dir).as_deref() == Some(KEPT));
+    if is_ours && !only_builds_wrote && may_hold_work(copy_dir) {
+        let saved_dir = set_aside(copy_dir, repo_root)?;
+        observer.log(
+            "warn",
+            &format!(
+                "A pasta de build anterior pode ter alterações suas e foi guardada em {}. Apague quando não precisar dela.",
+                saved_dir.display()
+            ),
+        );
+        reuses = false;
+    }
+    if !reuses {
         create(copy_dir, repo_root, commit, keeps_copy, observer)?;
+    } else {
+        observer.log("info", &format!("Usando a pasta de build em {}", copy_dir.display()));
+        if is_ours {
+            mark(copy_dir, keeps_copy).map_err(|e| e.to_string())?;
+        }
     }
     filler.fill(copy_dir, commit, observer)
+}
+
+/// Takes a copy someone may have worked in out of the way of the build, with everything it has.
+fn set_aside(copy_dir: &Path, repo_root: &Path) -> Result<PathBuf, String> {
+    let name = copy_dir.file_name().unwrap_or_default().to_string_lossy();
+    let saved_dir = std::iter::once(String::new())
+        .chain((2u32..).map(|copy| format!("-{copy}")))
+        .map(|suffix| copy_dir.with_file_name(format!("{name}-guardada{suffix}")))
+        .find(|candidate| !candidate.exists())
+        .ok_or_else(|| format!("Sem lugar para guardar {}.", copy_dir.display()))?;
+    rename_when_free(copy_dir, &saved_dir, PATIENT_ATTEMPTS).map_err(|e| {
+        format!(
+            "A pasta de build em {} pode ter alterações suas e está aberta em outro programa. Feche o programa e tente de novo. Detalhe: {e}",
+            copy_dir.display()
+        )
+    })?;
+    run_git_capture(repo_root, &["worktree", "repair", &saved_dir.to_string_lossy()])?;
+    Ok(saved_dir)
 }
 
 fn create(
@@ -227,7 +257,7 @@ fn create(
         repo_root,
         &["worktree", "add", "--force", "--no-checkout", "--detach", &copy_dir.to_string_lossy(), commit],
     )
-    .and_then(|_| mark_as_ours(copy_dir, !keeps_copy).map_err(|e| e.to_string()))
+    .and_then(|_| mark(copy_dir, keeps_copy).map_err(|e| e.to_string()))
     .map_err(|e| format!("Não foi possível criar a pasta de build: {e}"))
 }
 
@@ -279,8 +309,12 @@ fn owner_marker(copy_dir: &Path) -> Option<PathBuf> {
     resolve_git_dir(copy_dir).map(|git_dir| git_dir.join(OWNER_MARKER))
 }
 
-fn mark_as_ours(copy_dir: &Path, is_temporary: bool) -> std::io::Result<()> {
-    owner_marker(copy_dir).map_or(Ok(()), |marker| fs::write(marker, if is_temporary { TEMPORARY } else { "" }))
+fn mark(copy_dir: &Path, keeps_copy: bool) -> std::io::Result<()> {
+    owner_marker(copy_dir).map_or(Ok(()), |marker| fs::write(marker, if keeps_copy { KEPT } else { TEMPORARY }))
+}
+
+fn marker_of(copy_dir: &Path) -> Option<String> {
+    owner_marker(copy_dir).and_then(|marker| fs::read_to_string(marker).ok())
 }
 
 pub(super) fn was_made_by_app(copy_dir: &Path) -> bool {
@@ -289,9 +323,7 @@ pub(super) fn was_made_by_app(copy_dir: &Path) -> bool {
 
 /// Nobody works in a copy that only exists while a build runs, whatever a stopped build left in it.
 pub(super) fn is_temporary(copy_dir: &Path) -> bool {
-    owner_marker(copy_dir)
-        .and_then(|marker| fs::read_to_string(marker).ok())
-        .is_some_and(|content| content.trim() == TEMPORARY)
+    marker_of(copy_dir).as_deref() == Some(TEMPORARY)
 }
 
 /// `EggSmash-7f9c1b52`, or the whole profile id in the copies made before v3.
