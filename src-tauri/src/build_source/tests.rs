@@ -43,6 +43,7 @@ fn config_for(branch: &str, auto_pull: bool) -> GitProfileConfig {
         enabled_in_pipeline: true,
         sync_mode: GitSyncMode::Automatic,
         worktree_path: String::new(),
+        keep_build_copy: false,
         follow_checkout: false,
         target_mode: GitTargetMode::Branch,
         target_branch: branch.to_string(),
@@ -227,7 +228,7 @@ fn without_update_nothing_is_fetched() {
     assert_eq!(ws.commit_hash, known);
 
     let err = scenario.sync(&config_for("Test", true), None, &mut observer).err().unwrap();
-    assert!(err.contains("escolha 'Não' em atualizar"), "{err}");
+    assert!(err.contains("desligue o pull"), "{err}");
 }
 
 #[test]
@@ -355,27 +356,83 @@ fn cancelling_during_the_checkout_stops_git_and_the_next_run_finishes_it() {
     assert!(git_ok(&workspace.active_project_dir, &["status", "--porcelain"]).is_empty());
 }
 
-#[test]
-fn build_copy_has_the_lfs_content_of_its_branch() {
-    if !Command::new("git").args(["lfs", "version"]).output().is_ok_and(|out| out.status.success()) {
-        return;
-    }
-    let scenario = Scenario::new("source_lfs");
+fn has_git_lfs() -> bool {
+    Command::new("git").args(["lfs", "version"]).output().is_ok_and(|out| out.status.success())
+}
+
+/// `mine` never opened the branch with the asset, so its content is still only on the remote.
+fn scenario_with_lfs(name: &str) -> Scenario {
+    let scenario = Scenario::new(name);
     for clone in [&scenario.teammate, &scenario.mine] {
         git_ok(clone, &["lfs", "install", "--local"]);
     }
     scenario.push_from_teammate("Test", ".gitattributes", "*.uasset filter=lfs diff=lfs merge=lfs -text\n");
-    scenario.push_from_teammate("Test", "Hero.uasset", "asset v1");
-    let config = GitProfileConfig { lfs_pull: true, ..config_for("Test", true) };
+    scenario.push_from_teammate("Test", "My Hero.uasset", "asset v1");
+    scenario
+}
+
+#[test]
+fn build_copy_has_the_lfs_content_of_its_branch() {
+    if !has_git_lfs() {
+        return;
+    }
+    let scenario = scenario_with_lfs("source_lfs");
+    let config = config_for("Test", true);
 
     let workspace = scenario.sync(&config, None, &mut TestObserver::default()).unwrap();
-    let asset = workspace.active_project_dir.join("Hero.uasset");
+    let asset = workspace.active_project_dir.join("My Hero.uasset");
     assert_eq!(read_text(&asset), "asset v1");
-    assert!(git_ok(&scenario.teammate, &["show", "Test:Hero.uasset"]).starts_with("version https://git-lfs"));
+    assert!(git_ok(&scenario.teammate, &["show", "Test:My Hero.uasset"]).starts_with("version https://git-lfs"));
 
-    scenario.push_from_teammate("Test", "Hero.uasset", "asset v2");
+    scenario.push_from_teammate("Test", "My Hero.uasset", "asset v2");
     scenario.sync(&config, None, &mut TestObserver::default()).unwrap();
     assert_eq!(read_text(&asset), "asset v2");
+}
+
+#[test]
+fn lfs_files_a_build_replaces_are_copies_of_their_own() {
+    if !has_git_lfs() {
+        return;
+    }
+    let scenario = scenario_with_lfs("lfs_written");
+    let asset = "Plugins/Sdk/Binaries/Sdk.uasset";
+    fs::create_dir_all(scenario.teammate.join(asset).parent().unwrap()).unwrap();
+    scenario.push_from_teammate("Test", asset, "built once");
+    let config = config_for("Test", true);
+
+    let workspace = scenario.sync(&config, None, &mut TestObserver::default()).unwrap();
+    let built = workspace.active_project_dir.join(asset);
+    assert_eq!(read_text(&built), "built once");
+    fs::write(&built, "built again").unwrap();
+
+    scenario.sync(&config, None, &mut TestObserver::default()).unwrap();
+    assert_eq!(read_text(&built), "built once");
+}
+
+#[test]
+fn lfs_files_take_no_space_and_cannot_change_the_repository() {
+    if !has_git_lfs() {
+        return;
+    }
+    let scenario = scenario_with_lfs("lfs_links");
+    let mut observer = TestObserver::default();
+    let workspace = scenario.sync(&config_for("Test", true), None, &mut observer).unwrap();
+    let asset = workspace.active_project_dir.join("My Hero.uasset");
+    assert!(observer.said("sem ocupar espaço de novo"), "{:?}", observer.lines);
+    assert!(fs::metadata(&asset).unwrap().permissions().readonly());
+
+    let whole_copy = crate::output_mgr::dir_size_bytes(&workspace.active_project_dir);
+    assert_eq!(build_copy::own_size_bytes(&workspace.active_project_dir), whole_copy - "asset v1".len() as u64);
+
+    // The branch opened by hand still gets the content from the same object.
+    remove_build_copy(&scenario.mine, &scenario.location()).unwrap();
+    git_ok(&scenario.mine, &["checkout", "Test"]);
+    git_ok(&scenario.mine, &["merge", "--ff-only", "origin/Test"]);
+    let opened = scenario.mine.join("My Hero.uasset");
+    assert_eq!(read_text(&opened), "asset v1");
+    fs::write(&opened, "edited by hand").unwrap();
+    git_ok(&scenario.mine, &["checkout", "--", "My Hero.uasset"]);
+    assert_eq!(read_text(&opened), "asset v1");
 }
 
 #[test]
@@ -470,12 +527,11 @@ fn a_chosen_folder_is_only_overwritten_when_nobody_works_in_it() {
 fn build_copy_is_measured_and_removed_on_demand() {
     let scenario = Scenario::new("remove");
     let location = scenario.location();
-    let expected = inspect_build_copy(&scenario.mine, &location);
-    assert!(!expected.exists);
-    assert!(expected.size_bytes > 0);
+    assert!(!inspect_build_copy(&location).exists);
 
     scenario.sync(&config_for("Test", false), None, &mut TestObserver::default()).unwrap();
-    assert!(inspect_build_copy(&scenario.mine, &location).exists);
+    let status = inspect_build_copy(&location);
+    assert!(status.exists && status.size_bytes > 0);
     remove_build_copy(&scenario.mine, &location).unwrap();
     assert!(!location.path.exists());
     assert_eq!(git_ok(&scenario.mine, &["worktree", "list"]).lines().count(), 1);
@@ -520,6 +576,8 @@ fn build_copy_gets_the_submodules_of_its_branch() {
     fs::write(super_b.join("Plugins/MyPlugin/plugin.txt"), "work in progress\n").unwrap();
 
     let location = BuildCopyLocation::resolve("", &sandbox.root.join("copies").to_string_lossy(), "Game", "0123456789ab");
+    // Everything comes from the clone on this PC.
+    fs::remove_dir_all(sandbox.root.join("sub_remote.git")).unwrap();
     let mut observer = TestObserver::default();
     let ws = sync_repository_for_build(
         &BuildSourceRequest {
@@ -542,4 +600,163 @@ fn build_copy_gets_the_submodules_of_its_branch() {
     );
     remove_build_copy(&super_b, &location).unwrap();
     assert!(!location.path.exists());
+    assert_eq!(git_ok(&super_b.join("Plugins/MyPlugin"), &["worktree", "list"]).lines().count(), 1);
+    assert_eq!(git_ok(&super_b.join("Plugins/MyPlugin"), &["rev-parse", "HEAD"]), sub_v1);
+}
+
+#[test]
+fn submodules_inside_submodules_come_with_their_lfs_files() {
+    if !has_git_lfs() {
+        return;
+    }
+    let (sandbox, _super_a, super_b, _sub_remote, _sub_v1, _sub_v2) = setup_superproject_with_submodule("copy_nested");
+    allow_submodules_from_disk();
+    let plugin = super_b.join("Plugins/MyPlugin");
+    git_ok(&super_b, &["checkout", "-b", "nested"]);
+    git_ok(&plugin, &["-c", "protocol.file.allow=always", "submodule", "add", &sandbox.root.join("sub_remote.git").to_string_lossy(), "Shared Code"]);
+    let shared = plugin.join("Shared Code");
+    git_ok(&shared, &["lfs", "install", "--local"]);
+    fs::write(shared.join(".gitattributes"), "*.uasset filter=lfs diff=lfs merge=lfs -text\n").unwrap();
+    fs::write(shared.join("Shared.uasset"), "shared asset").unwrap();
+    for (dir, message) in [(&shared, "asset"), (&plugin, "nested"), (&super_b, "plugin with a submodule")] {
+        fs::write(super_b.join(PROJECT), "{}").unwrap();
+        git_ok(dir, &["add", "."]);
+        git_ok(dir, &["commit", "-m", message]);
+    }
+    git_ok(&super_b, &["checkout", "develop"]);
+    fs::write(super_b.join(PROJECT), "{}").unwrap();
+
+    let location = BuildCopyLocation::resolve("", &sandbox.root.join("copies").to_string_lossy(), "Game", "0123456789ab");
+    let ws = sync_repository_for_build(
+        &BuildSourceRequest {
+            uproject_path: &super_b.join(PROJECT),
+            config: &config_for("nested", false),
+            build_copy: location.clone(),
+            pat: None,
+            pinned_commit: None,
+        },
+        &mut TestObserver::default(),
+    )
+    .unwrap();
+    let nested = ws.active_project_dir.join("Plugins/MyPlugin/Shared Code");
+    assert_eq!(read_text(nested.join("Shared.uasset")), "shared asset");
+
+    remove_build_copy(&super_b, &location).unwrap();
+    let nested_clone = super_b.join(".git/modules/Plugins/MyPlugin/modules/Shared Code");
+    assert_eq!(git_ok(&nested_clone, &["worktree", "list"]).lines().count(), 1);
+}
+
+#[test]
+fn a_submodule_missing_on_this_pc_is_downloaded_for_the_build() {
+    let (sandbox, _super_a, super_b, _sub_remote, _sub_v1, sub_v2) = setup_superproject_with_submodule("copy_new_submodule");
+    allow_submodules_from_disk();
+    git_ok(&super_b, &["checkout", "feature"]);
+    fs::write(super_b.join(PROJECT), "{}").unwrap();
+    git_ok(&super_b, &["add", PROJECT]);
+    git_ok(&super_b, &["commit", "-m", "add project"]);
+    git_ok(&super_b, &["checkout", "develop"]);
+    fs::write(super_b.join(PROJECT), "{}").unwrap();
+    git_ok(&super_b, &["submodule", "deinit", "--force", "--all"]);
+    fs::remove_dir_all(super_b.join(".git/modules")).unwrap();
+
+    let ws = sync_repository_for_build(
+        &BuildSourceRequest {
+            uproject_path: &super_b.join(PROJECT),
+            config: &config_for("feature", false),
+            build_copy: BuildCopyLocation::resolve("", &sandbox.root.join("copies").to_string_lossy(), "Game", "0123456789ab"),
+            pat: None,
+            pinned_commit: None,
+        },
+        &mut TestObserver::default(),
+    )
+    .unwrap();
+    assert_eq!(git_ok(&ws.active_project_dir.join("Plugins/MyPlugin"), &["rev-parse", "HEAD"]), sub_v2);
+}
+
+/// Copies as versions before the temporary ones left them: detached and without a word about their end.
+fn old_copy(scenario: &Scenario, name: &str) -> PathBuf {
+    let path = scenario.sandbox.root.join("copies").join(name);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    git_ok(&scenario.mine, &["worktree", "add", "--detach", &path.to_string_lossy(), "Test"]);
+    path
+}
+
+#[test]
+fn leftover_copies_go_away_unless_someone_worked_in_them() {
+    let scenario = Scenario::new("leftovers");
+    let root = scenario.sandbox.root.join("copies");
+    let untouched = old_copy(&scenario, "Game-0a1b2c3d");
+    let from_v2 = old_copy(&scenario, "7f9c1b52-aaaa-bbbb-cccc-1234567890ab");
+    let kept_by_profile = old_copy(&scenario, "Game-11111111");
+    let edited = old_copy(&scenario, "Game-22222222");
+    fs::write(edited.join(PROJECT), "work in progress").unwrap();
+    let committed = old_copy(&scenario, "Game-33333333");
+    fs::write(committed.join("level.txt"), "new level").unwrap();
+    git_ok(&committed, &["add", "."]);
+    git_ok(&committed, &["commit", "-m", "work on a detached head"]);
+    let autosaved = old_copy(&scenario, "Game-44444444");
+    fs::write(scenario.mine.join(".git/info/exclude"), "Saved/\n").unwrap();
+    fs::create_dir_all(autosaved.join("Saved/Autosaves/Game")).unwrap();
+    fs::write(autosaved.join("Saved/Autosaves/Game/Level_Auto1.umap"), "unsaved").unwrap();
+    let built = old_copy(&scenario, "Game-55555555");
+    git_ok(&built, &["reset", "--hard"]);
+    fs::create_dir_all(built.join("Plugins/Shared/Binaries/Win64")).unwrap();
+    fs::write(built.join("Plugins/Shared/Binaries/Win64/Shared.dll"), "built").unwrap();
+    let someone_elses = old_copy(&scenario, "my-worktree");
+    let half_deleted = root.join(format!("{}123", build_copy::DISCARDED_PREFIX));
+    fs::create_dir_all(half_deleted.join("Content")).unwrap();
+
+    let roots = [root.clone()];
+    let in_use = [kept_by_profile.clone()];
+    assert_eq!(clear_leftovers(&roots, &in_use, &|| false).removed, 0);
+    assert!(untouched.is_dir());
+
+    let cleared = clear_leftovers(&roots, &in_use, &|| true);
+    assert_eq!(cleared.removed, 3);
+    assert!(cleared.freed_bytes > 0);
+    assert_eq!(cleared.kept_paths.len(), 3, "{:?}", cleared.kept_paths);
+    for gone in [&untouched, &from_v2, &built, &half_deleted] {
+        assert!(!gone.exists(), "{}", gone.display());
+    }
+    for there in [&kept_by_profile, &edited, &committed, &autosaved, &someone_elses] {
+        assert!(there.join(".git").is_file(), "{}", there.display());
+    }
+    assert_eq!(git_ok(&scenario.mine, &["worktree", "list"]).lines().count(), 6);
+}
+
+#[test]
+fn work_inside_a_submodule_keeps_the_copy() {
+    let (sandbox, _super_a, super_b, _sub_remote, _sub_v1, _sub_v2) = setup_superproject_with_submodule("leftover_submodule");
+    allow_submodules_from_disk();
+    let copy = sandbox.root.join("copies/Game-0a1b2c3d");
+    fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    git_ok(&super_b, &["worktree", "add", "--detach", &copy.to_string_lossy(), "develop"]);
+    git_ok(&copy, &["-c", "protocol.file.allow=always", "submodule", "update", "--init"]);
+    let roots = [sandbox.root.join("copies")];
+
+    let plugin = copy.join("Plugins/MyPlugin");
+    fs::write(plugin.join("plugin.txt"), "fix in progress").unwrap();
+    assert_eq!(clear_leftovers(&roots, &[], &|| true).kept_paths.len(), 1);
+
+    git_ok(&plugin, &["checkout", "--", "plugin.txt"]);
+    fs::create_dir_all(plugin.join("Binaries")).unwrap();
+    fs::write(plugin.join("Binaries/MyPlugin.dll"), "built").unwrap();
+    assert_eq!(clear_leftovers(&roots, &[], &|| true).removed, 1);
+}
+
+#[test]
+fn a_build_cut_short_leaves_nothing_for_long() {
+    let scenario = Scenario::new("cut_short");
+    let roots = [scenario.sandbox.root.join("copies")];
+    let copy = scenario.location().path;
+    scenario.sync(&config_for("Test", false), None, &mut TestObserver::default()).unwrap();
+    fs::write(copy.join(PROJECT), "version written by the build").unwrap();
+    assert_eq!(clear_leftovers(&roots, &[], &|| true).removed, 1);
+    assert!(!copy.exists());
+
+    // A copy that stays between builds is not disposable by itself.
+    let keeps = GitProfileConfig { keep_build_copy: true, ..config_for("Test", false) };
+    scenario.sync(&keeps, None, &mut TestObserver::default()).unwrap();
+    fs::write(copy.join(PROJECT), "changed").unwrap();
+    assert_eq!(clear_leftovers(&roots, &[], &|| true).kept_paths.len(), 1);
 }

@@ -602,6 +602,9 @@ pub struct GitProfileConfig {
     pub sync_mode: GitSyncMode,
     /// Custom folder for the build copy. Empty uses the default worktree root.
     pub worktree_path: String,
+    /// Keeps the build copy after the build, so the next one only compiles what changed.
+    #[serde(default)]
+    pub keep_build_copy: bool,
     /// Builds whichever branch is open in the working copy, ignoring the target below.
     #[serde(default)]
     pub follow_checkout: bool,

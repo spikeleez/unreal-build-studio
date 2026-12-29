@@ -6,6 +6,7 @@ use crate::models::{
 use crate::pipeline::PipelineRun;
 use crate::plugins::{execute_plugin_package, PluginEngineTarget, PluginPackageRun, PluginProfile};
 use crate::runner::ActiveRunControl;
+use crate::services::BuildCopyService;
 use crate::{app_updater, pipeline, queue_dispatcher, storage, AppState};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -117,10 +118,14 @@ type RunJob = Box<
     dyn FnOnce(AppHandle, PathBuf, Arc<ActiveRunControl>) -> Result<Option<BuildHistoryEntry>, String> + Send,
 >;
 
+/// What is left to tidy up once no other build of the same click comes next.
+type RunCleanup = Box<dyn FnOnce() + Send>;
+
 /// A run that is ready to start, with what the windows are told about it.
 struct PreparedRun {
     started: PipelineStartedEvent,
     job: RunJob,
+    cleanup: RunCleanup,
 }
 
 /// Starts a run of a project.
@@ -151,6 +156,10 @@ pub fn launch_pipeline(
                 configuration: profile.unreal_config.configuration.clone(),
                 platform: profile.unreal_config.platform.clone(),
                 batch: batch.as_ref().map(BuildBatch::info),
+            },
+            cleanup: {
+                let (profile, settings) = (profile.clone(), settings.clone());
+                Box::new(move || BuildCopyService::release(&profile, &settings))
             },
             job: Box::new(move |app, data_dir, control| {
                 pipeline::execute_pipeline(
@@ -197,6 +206,7 @@ pub fn launch_plugin_package(app: &AppHandle, request: PluginLaunchRequest) -> R
                 platform: plugin.package_config.platforms.join("+"),
                 batch: batch.as_ref().map(BuildBatch::info),
             },
+            cleanup: Box::new(|| {}),
             job: Box::new(move |app, data_dir, control| {
                 execute_plugin_package(
                     app,
@@ -220,7 +230,7 @@ fn launch(
     let control = reserve_run_slot(&state, run_id)?;
     let run_id = control.run_id.clone();
 
-    let PreparedRun { started, job } = match prepare(&state, &run_id) {
+    let PreparedRun { started, job, cleanup } = match prepare(&state, &run_id) {
         Ok(prepared) => prepared,
         Err(err) => {
             release_run_slot(app);
@@ -241,14 +251,16 @@ fn launch(
             Ok(inner) => inner,
             Err(_) => Err("Erro interno inesperado durante a execução da pipeline.".to_string()),
         };
-        release_run_slot(&app_clone);
-
         let outcome = RunOutcome {
             run_id: thread_run_id,
             ok: res.is_ok(),
             cancelled: control.cancelled.load(Ordering::SeqCst),
         };
         let continues = queue_dispatcher::complete_run(&app_clone, &outcome);
+        if !continues {
+            cleanup();
+        }
+        release_run_slot(&app_clone);
         let _ = app_clone.emit(
             "pipeline-finished",
             serde_json::json!({

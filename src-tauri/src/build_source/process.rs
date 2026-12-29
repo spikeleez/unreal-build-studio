@@ -1,15 +1,16 @@
 use super::SyncObserver;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(120);
 const PROGRESS_STEP: u8 = 10;
-/// Steps of a checkout that git reports as `<label>: NN% (x/y)`.
+/// Steps that git and git-lfs report as `<label>: NN% (x/y)`.
 const PROGRESS_LABELS: &[(&str, &str)] = &[
     ("Updating files:", "Copiando arquivos"),
     ("Filtering content:", "Baixando arquivos Git LFS"),
+    ("Downloading LFS objects:", "Baixando arquivos Git LFS"),
 ];
 
 pub(super) const CANCELLED: &str = "Execução cancelada pelo usuário.";
@@ -27,16 +28,21 @@ pub(super) fn run_observed(
         .env("LC_ALL", "C")
         .args(args)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("Falha ao executar git: {e}"))?;
 
     let (sender, lines) = mpsc::channel();
-    if let Some(stderr) = child.stderr.take() {
-        std::thread::spawn(move || forward_lines(stderr, &sender));
-    } else {
-        drop(sender);
+    // git-lfs reports its progress on the regular output, which has nothing else worth showing.
+    if let Some(stdout) = child.stdout.take() {
+        let sender = sender.clone();
+        std::thread::spawn(move || forward_lines(stdout, |line| parse_progress(&line).is_none() || sender.send(line).is_ok()));
     }
+    if let Some(stderr) = child.stderr.take() {
+        let sender = sender.clone();
+        std::thread::spawn(move || forward_lines(stderr, |line| sender.send(line).is_ok()));
+    }
+    drop(sender);
 
     let mut messages: Vec<String> = Vec::new();
     let mut progress = ProgressLog::default();
@@ -63,11 +69,32 @@ pub(super) fn run_observed(
     }
 }
 
-/// Git separates progress updates with `\r` and messages with `\n`.
-fn forward_lines(mut stderr: impl Read, sender: &mpsc::Sender<String>) {
+/// Feeds `input` to a command and returns everything it printed.
+pub(super) fn run_with_input(mut cmd: Command, input: Vec<u8>) -> Result<Vec<u8>, String> {
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("Falha ao executar git: {e}"))?;
+    // Written from another thread: the command answers while it still reads.
+    let writer = child.stdin.take().map(|mut stdin| std::thread::spawn(move || stdin.write_all(&input)));
+    let output = child.wait_with_output().map_err(|e| format!("Erro aguardando processo Git: {e}"))?;
+    if let Some(writer) = writer {
+        let _ = writer.join();
+    }
+    if output.status.success() {
+        Ok(output.stdout)
+    } else {
+        Err(String::from_utf8_lossy(&output.stderr).trim().to_string())
+    }
+}
+
+/// Git separates progress updates with `\r` and messages with `\n`. Stops when `forward` returns false.
+fn forward_lines(mut output: impl Read, mut forward: impl FnMut(String) -> bool) {
     let mut buffer = [0u8; 4096];
     let mut pending: Vec<u8> = Vec::new();
-    while let Ok(read) = stderr.read(&mut buffer) {
+    while let Ok(read) = output.read(&mut buffer) {
         if read == 0 {
             break;
         }
@@ -76,14 +103,14 @@ fn forward_lines(mut stderr: impl Read, sender: &mpsc::Sender<String>) {
                 pending.push(byte);
                 continue;
             }
-            if !pending.is_empty() && sender.send(String::from_utf8_lossy(&pending).to_string()).is_err() {
+            if !pending.is_empty() && !forward(String::from_utf8_lossy(&pending).to_string()) {
                 return;
             }
             pending.clear();
         }
     }
     if !pending.is_empty() {
-        let _ = sender.send(String::from_utf8_lossy(&pending).to_string());
+        forward(String::from_utf8_lossy(&pending).to_string());
     }
 }
 
@@ -96,13 +123,13 @@ fn parse_progress(line: &str) -> Option<(&'static str, u8)> {
 }
 
 #[derive(Default)]
-struct ProgressLog {
+pub(super) struct ProgressLog {
     label: &'static str,
     next_percent: u8,
 }
 
 impl ProgressLog {
-    fn report(&mut self, label: &'static str, percent: u8, observer: &mut dyn SyncObserver) {
+    pub(super) fn report(&mut self, label: &'static str, percent: u8, observer: &mut dyn SyncObserver) {
         if self.label != label {
             self.label = label;
             self.next_percent = PROGRESS_STEP;
@@ -150,10 +177,11 @@ mod tests {
 
     #[test]
     fn carriage_returns_split_progress_updates() {
-        let (sender, lines) = mpsc::channel();
-        forward_lines(&b"Updating files:  1%\rUpdating files:  2%\r\nHEAD is now at abc"[..], &sender);
-        drop(sender);
-        let received: Vec<String> = lines.iter().collect();
+        let mut received: Vec<String> = Vec::new();
+        forward_lines(&b"Updating files:  1%\rUpdating files:  2%\r\nHEAD is now at abc"[..], |line| {
+            received.push(line);
+            true
+        });
         assert_eq!(received, ["Updating files:  1%", "Updating files:  2%", "HEAD is now at abc"]);
     }
 }
