@@ -11,6 +11,7 @@ mod lfs;
 mod process;
 #[cfg(test)]
 mod tests;
+mod unsaved_work;
 
 pub use build_copy::{
     inspect_build_copy, release_build_copy, remove_build_copy, BuildCopyLocation, BuildCopyStatus,

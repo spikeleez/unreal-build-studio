@@ -27,8 +27,8 @@ export const GitSurface: React.FC<SurfaceProps<"git">> = () => {
     showToast,
     syncSubmodules,
   } = useWorkspace();
-  const buildCopy = useBuildCopy(profile.id);
   const project = hubProjects.find((candidate) => candidate.profile.id === profile.id) ?? null;
+  const buildCopy = useBuildCopy(profile.id, project?.isRunning ?? false);
 
   if (!project?.gitRoot) {
     return (
@@ -159,7 +159,12 @@ export const GitSurface: React.FC<SurfaceProps<"git">> = () => {
         </SurfaceRows>
       </SurfaceSection>
 
-      <BuildCopySection buildCopy={buildCopy} isRunning={project.isRunning} onError={showToast} />
+      <BuildCopySection
+        buildCopy={buildCopy}
+        isKept={Boolean(profile.gitConfig.keepBuildCopy)}
+        isRunning={project.isRunning}
+        onError={showToast}
+      />
 
       <GitAdvancedOptions
         profile={profile}

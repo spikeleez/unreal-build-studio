@@ -125,6 +125,20 @@ export const GitAdvancedOptions: React.FC<GitAdvancedOptionsProps> = ({
             }
           />
         </SurfaceRow>
+        <SurfaceRow
+          label={t("Manter a cópia entre builds", "Keep the copy between builds")}
+          hint={t(
+            "A build seguinte compila só o C++ que mudou, mas a cópia continua ocupando espaço no disco.",
+            "The next build compiles only the C++ that changed, but the copy keeps taking disk space."
+          )}
+        >
+          <ForgeSwitch
+            ariaLabel={t("Manter a cópia entre builds", "Keep the copy between builds")}
+            showStateText={false}
+            checked={Boolean(config.keepBuildCopy)}
+            onChange={(keepBuildCopy) => patchConfig({ keepBuildCopy })}
+          />
+        </SurfaceRow>
         <SurfaceRow label={t("Pasta da cópia", "Folder of the copy")} stacked>
           <DraftTextField
             aria-label={t("Pasta da cópia", "Folder of the copy")}
@@ -139,8 +153,8 @@ export const GitAdvancedOptions: React.FC<GitAdvancedOptionsProps> = ({
         <SurfaceRow
           label={t("Baixar arquivos LFS", "Download LFS files")}
           hint={t(
-            "Roda git lfs pull antes da build. Use se os assets chegam como ponteiros.",
-            "Runs git lfs pull before the build. Use it when assets arrive as pointers."
+            "Roda git lfs pull depois do pull na sua pasta. Use se os assets chegam como ponteiros.",
+            "Runs git lfs pull after the pull in your folder. Use it when assets arrive as pointers."
           )}
         >
           <ForgeSwitch

@@ -8,13 +8,16 @@ import { SurfaceRow, SurfaceRows, SurfaceSection } from "../surface/ForgeSurface
 
 export interface BuildCopySectionProps {
   buildCopy: BuildCopyState;
+  /** The project asks for the copy to stay between builds. */
+  isKept: boolean;
   isRunning: boolean;
   onError: (message: string) => void;
 }
 
-/** Second folder of the project, where the branches that are not open are built. */
+/** Separate folder of the project for the branches that are not open, while it is on the disk. */
 export const BuildCopySection: React.FC<BuildCopySectionProps> = ({
   buildCopy,
+  isKept,
   isRunning,
   onError,
 }) => {
@@ -23,7 +26,7 @@ export const BuildCopySection: React.FC<BuildCopySectionProps> = ({
   const [confirming, setConfirming] = useState(false);
   const [removing, setRemoving] = useState(false);
 
-  if (!copy) return null;
+  if (!copy?.exists) return null;
 
   const remove = async () => {
     setRemoving(true);
@@ -38,61 +41,43 @@ export const BuildCopySection: React.FC<BuildCopySectionProps> = ({
   };
 
   const size = formatBytes(copy.sizeBytes, lang);
-  const free = formatBytes(copy.freeBytes, lang);
+  const hint = isKept
+    ? t("Fica no disco para a próxima build ser mais rápida.", "Stays on the disk so the next build is faster.")
+    : isRunning
+    ? t("É apagada quando a build terminar.", "It is deleted when the build ends.")
+    : t("Sobrou de uma build anterior. Apague se não precisar de nada dentro dela.", "Left by an earlier build. Delete it if you need nothing inside.");
 
   return (
-    <SurfaceSection
-      title={t("Cópia para builds", "Copy for builds")}
-      hint={t(
-        "Uma branch que não está aberta é gerada aqui, sem mexer na sua pasta.",
-        "A branch that is not open is built here, without touching your folder."
-      )}
-    >
+    <SurfaceSection title={t("Cópia para builds", "Copy for builds")} hint={hint}>
       <SurfaceRows>
         <SurfaceRow
           label={copy.path}
-          hint={
-            copy.exists
-              ? t(`Ocupa ${size}. ${free} livres no disco.`, `Takes ${size}. ${free} free on the disk.`)
-              : copy.hasRoom
-              ? t(
-                  `Criada na primeira vez, com cerca de ${size}. ${free} livres no disco.`,
-                  `Created the first time, about ${size}. ${free} free on the disk.`
-                )
-              : t(
-                  `Precisa de cerca de ${size} e o disco tem ${free} livres.`,
-                  `Needs about ${size} and the disk has ${free} free.`
-                )
-          }
+          hint={isRunning ? undefined : t(`Ocupa ${size}.`, `Takes ${size}.`)}
         >
-          {copy.exists && (
-            <>
-              <ForgeButton
-                size="sm"
-                onClick={() =>
-                  void api.openFolderInExplorer(copy.path).catch((e: unknown) => onError(String(e)))
-                }
-              >
-                {t("Abrir pasta", "Open folder")}
-              </ForgeButton>
-              <ForgeButton
-                size="sm"
-                variant="ghost"
-                disabled={isRunning}
-                onClick={() => setConfirming(true)}
-              >
-                {t("Apagar", "Delete")}
-              </ForgeButton>
-            </>
-          )}
+          <ForgeButton
+            size="sm"
+            onClick={() =>
+              void api.openFolderInExplorer(copy.path).catch((e: unknown) => onError(String(e)))
+            }
+          >
+            {t("Abrir pasta", "Open folder")}
+          </ForgeButton>
+          <ForgeButton
+            size="sm"
+            variant="ghost"
+            disabled={isRunning}
+            onClick={() => setConfirming(true)}
+          >
+            {t("Apagar", "Delete")}
+          </ForgeButton>
         </SurfaceRow>
       </SurfaceRows>
       <ForgeConfirmDialog
         open={confirming}
         title={t("Apagar a cópia para builds?", "Delete the copy for builds?")}
         message={t(
-          `Libera ${size}. A sua pasta e as builds prontas continuam. A próxima build de outra branch cria a cópia de novo e demora mais.`,
-          `Frees ${size}. Your folder and the finished builds stay. The next build of another branch creates the copy again and takes longer.`
+          `Libera ${size}. A sua pasta e as builds prontas continuam. Só se perde o que alguém mudou dentro da cópia e não commitou.`,
+          `Frees ${size}. Your folder and the finished builds stay. Only what someone changed inside the copy and did not commit is lost.`
         )}
         confirmLabel={t("Apagar", "Delete")}
         cancelLabel={t("Cancelar", "Cancel")}

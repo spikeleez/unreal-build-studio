@@ -725,6 +725,44 @@ fn leftover_copies_go_away_unless_someone_worked_in_them() {
 }
 
 #[test]
+fn a_finished_build_takes_its_copy_away() {
+    let scenario = Scenario::new("release");
+    let location = scenario.location();
+    let release = || release_build_copy(&scenario.mine, &location).unwrap();
+
+    scenario.sync(&config_for("Test", false), None, &mut TestObserver::default()).unwrap();
+    release();
+    assert!(!location.path.exists());
+    assert_eq!(git_ok(&scenario.mine, &["worktree", "list"]).lines().count(), 1);
+
+    let keeps = GitProfileConfig { keep_build_copy: true, ..config_for("Test", false) };
+    scenario.sync(&keeps, None, &mut TestObserver::default()).unwrap();
+    release();
+    assert!(location.path.is_dir());
+
+    // The project no longer keeps the copy, and nobody touched it.
+    scenario.sync(&config_for("Test", false), None, &mut TestObserver::default()).unwrap();
+    release();
+    assert!(!location.path.exists());
+}
+
+#[test]
+fn a_copy_with_work_of_someone_outlives_the_build() {
+    let scenario = Scenario::new("release_work");
+    let location = scenario.location();
+    let copy = old_copy(&scenario, location.path.file_name().unwrap().to_str().unwrap());
+    fs::write(copy.join("level.txt"), "new level").unwrap();
+    git_ok(&copy, &["add", "."]);
+    git_ok(&copy, &["commit", "-m", "work on a detached head"]);
+
+    let mut observer = TestObserver::default();
+    scenario.sync(&config_for("Test", false), None, &mut observer).unwrap();
+    assert!(observer.said("pode ter alterações suas"), "{:?}", observer.lines);
+    release_build_copy(&scenario.mine, &location).unwrap();
+    assert!(copy.is_dir());
+}
+
+#[test]
 fn work_inside_a_submodule_keeps_the_copy() {
     let (sandbox, _super_a, super_b, _sub_remote, _sub_v1, _sub_v2) = setup_superproject_with_submodule("leftover_submodule");
     allow_submodules_from_disk();

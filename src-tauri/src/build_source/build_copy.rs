@@ -2,6 +2,7 @@
 
 use super::checkout::{common_git_dir, forget_worktrees, is_worktree_of, WorktreeFiller};
 use super::lfs::CommitFiles;
+use super::unsaved_work::may_hold_work;
 use super::SyncObserver;
 use crate::git_ops::{get_git_repo_root, resolve_git_dir, run_git_capture, run_git_readonly_capture, IGNORE_SUBMODULES_ARG};
 use crate::models::{BuildProfile, GlobalSettings};
@@ -134,9 +135,9 @@ pub fn remove_build_copy(project_dir: &Path, location: &BuildCopyLocation) -> Re
     discard(&location.path)
 }
 
-/// Deletes the copy once its builds are over. A folder the user prepared by hand is not the app's to delete.
+/// Ends the copy of the builds that just finished, unless it stays between builds or has more than they left there.
 pub fn release_build_copy(project_dir: &Path, location: &BuildCopyLocation) -> Result<(), String> {
-    if location.is_managed || was_made_by_app(&location.path) {
+    if is_temporary(&location.path) {
         remove_build_copy(project_dir, location)
     } else {
         Ok(())
@@ -189,6 +190,13 @@ pub(super) fn checkout(
     let copy_dir = &location.path;
     if is_reusable(location, repo_root)? {
         observer.log("info", &format!("Usando a pasta de build em {}", copy_dir.display()));
+        if location.is_managed || was_made_by_app(copy_dir) {
+            let holds_work = !keeps_copy && !is_temporary(copy_dir) && may_hold_work(copy_dir);
+            if holds_work {
+                observer.log("warn", "Essa pasta pode ter alterações suas, então ela continua no disco depois da build.");
+            }
+            mark_as_ours(copy_dir, !keeps_copy && !holds_work).map_err(|e| e.to_string())?;
+        }
     } else {
         create(copy_dir, repo_root, commit, keeps_copy, observer)?;
     }
@@ -217,10 +225,7 @@ fn create(
         repo_root,
         &["worktree", "add", "--force", "--no-checkout", "--detach", &copy_dir.to_string_lossy(), commit],
     )
-    .and_then(|_| match owner_marker(copy_dir) {
-        Some(marker) => fs::write(marker, if keeps_copy { "" } else { TEMPORARY }).map_err(|e| e.to_string()),
-        None => Ok(()),
-    })
+    .and_then(|_| mark_as_ours(copy_dir, !keeps_copy).map_err(|e| e.to_string()))
     .map_err(|e| format!("Não foi possível criar a pasta de build: {e}"))
 }
 
@@ -270,6 +275,10 @@ fn ensure_not_used_by_hand(location: &BuildCopyLocation) -> Result<(), String> {
 
 fn owner_marker(copy_dir: &Path) -> Option<PathBuf> {
     resolve_git_dir(copy_dir).map(|git_dir| git_dir.join(OWNER_MARKER))
+}
+
+fn mark_as_ours(copy_dir: &Path, is_temporary: bool) -> std::io::Result<()> {
+    owner_marker(copy_dir).map_or(Ok(()), |marker| fs::write(marker, if is_temporary { TEMPORARY } else { "" }))
 }
 
 pub(super) fn was_made_by_app(copy_dir: &Path) -> bool {

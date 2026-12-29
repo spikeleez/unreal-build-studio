@@ -9,8 +9,8 @@ export interface BuildCopyState {
   removeCopy: () => Promise<void>;
 }
 
-/** Folder where the branches that are not open are built. */
-export function useBuildCopy(profileId: string): BuildCopyState {
+/** Folder where the branches that are not open are built. It comes and goes with the runs. */
+export function useBuildCopy(profileId: string, isRunning: boolean): BuildCopyState {
   const [copy, setCopy] = useState<BuildCopyStatus | null>(null);
   const requestRef = useRef(0);
 
@@ -25,7 +25,7 @@ export function useBuildCopy(profileId: string): BuildCopyState {
     return () => {
       requestRef.current += 1;
     };
-  }, [refresh]);
+  }, [isRunning, refresh]);
 
   const removeCopy = useCallback(async () => {
     setCopy(await api.gitRemoveBuildCopy(profileId));
