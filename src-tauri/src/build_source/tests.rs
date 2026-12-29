@@ -728,7 +728,7 @@ fn leftover_copies_go_away_unless_someone_worked_in_them() {
 fn a_finished_build_takes_its_copy_away() {
     let scenario = Scenario::new("release");
     let location = scenario.location();
-    let release = || release_build_copy(&scenario.mine, &location).unwrap();
+    let release = || release_build_copy(&scenario.mine, &location, 1).unwrap();
 
     scenario.sync(&config_for("Test", false), None, &mut TestObserver::default()).unwrap();
     release();
@@ -758,7 +758,7 @@ fn a_copy_with_work_of_someone_outlives_the_build() {
     let mut observer = TestObserver::default();
     scenario.sync(&config_for("Test", false), None, &mut observer).unwrap();
     assert!(observer.said("pode ter alterações suas"), "{:?}", observer.lines);
-    release_build_copy(&scenario.mine, &location).unwrap();
+    release_build_copy(&scenario.mine, &location, 1).unwrap();
     assert!(copy.is_dir());
 }
 

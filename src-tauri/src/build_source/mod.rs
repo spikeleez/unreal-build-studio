@@ -14,7 +14,7 @@ mod tests;
 mod unsaved_work;
 
 pub use build_copy::{
-    inspect_build_copy, release_build_copy, remove_build_copy, BuildCopyLocation, BuildCopyStatus,
+    inspect_build_copy, release_build_copy, remove_build_copy, BuildCopyLocation, BuildCopyStatus, PATIENT_ATTEMPTS,
 };
 pub use leftovers::{clear_leftovers, ClearedCopies};
 

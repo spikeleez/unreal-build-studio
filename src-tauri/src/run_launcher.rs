@@ -119,7 +119,7 @@ type RunJob = Box<
 >;
 
 /// What is left to tidy up once no other build of the same click comes next.
-type RunCleanup = Box<dyn FnOnce() + Send>;
+type RunCleanup = Box<dyn FnOnce(AppHandle) + Send>;
 
 /// A run that is ready to start, with what the windows are told about it.
 struct PreparedRun {
@@ -159,7 +159,9 @@ pub fn launch_pipeline(
             },
             cleanup: {
                 let (profile, settings) = (profile.clone(), settings.clone());
-                Box::new(move || BuildCopyService::release(&profile, &settings))
+                Box::new(move |app| {
+                    BuildCopyService::release(&profile, &settings, move || !app.state::<AppState>().has_active_run())
+                })
             },
             job: Box::new(move |app, data_dir, control| {
                 pipeline::execute_pipeline(
@@ -206,7 +208,7 @@ pub fn launch_plugin_package(app: &AppHandle, request: PluginLaunchRequest) -> R
                 platform: plugin.package_config.platforms.join("+"),
                 batch: batch.as_ref().map(BuildBatch::info),
             },
-            cleanup: Box::new(|| {}),
+            cleanup: Box::new(|_| {}),
             job: Box::new(move |app, data_dir, control| {
                 execute_plugin_package(
                     app,
@@ -258,7 +260,7 @@ fn launch(
         };
         let continues = queue_dispatcher::complete_run(&app_clone, &outcome);
         if !continues {
-            cleanup();
+            cleanup(app_clone.clone());
         }
         release_run_slot(&app_clone);
         let _ = app_clone.emit(

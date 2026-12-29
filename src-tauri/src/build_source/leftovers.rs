@@ -40,7 +40,7 @@ pub fn clear_leftovers(roots: &[PathBuf], in_use: &[PathBuf], is_idle: &dyn Fn()
             continue;
         }
         let size = own_size_bytes(&dir);
-        if is_idle() && discard(&dir).is_ok() {
+        if is_idle() && discard(&dir, 1).is_ok() {
             cleared.removed += 1;
             cleared.freed_bytes += size;
         }

@@ -1,6 +1,6 @@
 //! The separate folder where a branch that is not open is built.
 
-use super::checkout::{common_git_dir, forget_worktrees, is_worktree_of, WorktreeFiller};
+use super::checkout::{common_git_dir, is_worktree_of, worktrees_inside, RegisteredWorktree, WorktreeFiller};
 use super::lfs::CommitFiles;
 use super::unsaved_work::may_hold_work;
 use super::SyncObserver;
@@ -26,7 +26,7 @@ const TEMPORARY: &str = "temporary";
 /// Copies on their way out are renamed first, so the next build never waits for the disk.
 pub(super) const DISCARDED_PREFIX: &str = ".apagando-";
 /// Unreal tools may still hold files for a moment after a build.
-const DISCARD_ATTEMPTS: usize = 6;
+pub const PATIENT_ATTEMPTS: usize = 6;
 const DISCARD_RETRY_DELAY: Duration = Duration::from_millis(500);
 
 /// Folder of the profile's build copy: one Git worktree that exists while its builds run. It stays
@@ -123,6 +123,10 @@ pub fn inspect_build_copy(location: &BuildCopyLocation) -> BuildCopyStatus {
 }
 
 pub fn remove_build_copy(project_dir: &Path, location: &BuildCopyLocation) -> Result<(), String> {
+    remove_with_attempts(project_dir, location, PATIENT_ATTEMPTS)
+}
+
+fn remove_with_attempts(project_dir: &Path, location: &BuildCopyLocation, attempts: usize) -> Result<(), String> {
     if !location.path.exists() {
         return Ok(());
     }
@@ -132,32 +136,30 @@ pub fn remove_build_copy(project_dir: &Path, location: &BuildCopyLocation) -> Re
         return Err(format!("{} não é uma pasta de build deste projeto.", location.path.display()));
     }
     ensure_not_used_by_hand(location)?;
-    discard(&location.path)
+    discard(&location.path, attempts)
 }
 
 /// Ends the copy of the builds that just finished, unless it stays between builds or has more than they left there.
-pub fn release_build_copy(project_dir: &Path, location: &BuildCopyLocation) -> Result<(), String> {
+pub fn release_build_copy(project_dir: &Path, location: &BuildCopyLocation, attempts: usize) -> Result<(), String> {
     if is_temporary(&location.path) {
-        remove_build_copy(project_dir, location)
+        remove_with_attempts(project_dir, location, attempts)
     } else {
         Ok(())
     }
 }
 
 /// Deletes a worktree. The space comes back in the background, and the folder is gone at once.
-pub(super) fn discard(copy_dir: &Path) -> Result<(), String> {
-    let shared_git_dir = common_git_dir(copy_dir);
+pub(super) fn discard(copy_dir: &Path, attempts: usize) -> Result<(), String> {
+    let worktrees = common_git_dir(copy_dir).map(|git_dir| worktrees_inside(&git_dir, copy_dir)).unwrap_or_default();
     let default_root = PathBuf::from(default_worktree_root());
     let app_root = copy_dir
         .parent()
         .filter(|root| root.file_name() == default_root.file_name())
         .map(Path::to_path_buf);
     let discarded = copy_dir.with_file_name(format!("{DISCARDED_PREFIX}{}", Uuid::new_v4().simple()));
-    rename_when_free(copy_dir, &discarded)
+    rename_when_free(copy_dir, &discarded, attempts)
         .map_err(|e| format!("Não foi possível apagar a pasta de build em {}: {e}", copy_dir.display()))?;
-    if let Some(shared_git_dir) = shared_git_dir {
-        forget_worktrees(&shared_git_dir, copy_dir);
-    }
+    worktrees.iter().for_each(RegisteredWorktree::forget);
     std::thread::spawn(move || {
         let _ = fs::remove_dir_all(&discarded);
         // Fails, as it should, while the folder has anything else.
@@ -166,11 +168,11 @@ pub(super) fn discard(copy_dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn rename_when_free(from: &Path, to: &Path) -> std::io::Result<()> {
+fn rename_when_free(from: &Path, to: &Path, attempts: usize) -> std::io::Result<()> {
     let mut attempt = 1;
     loop {
         match fs::rename(from, to) {
-            Err(_) if attempt < DISCARD_ATTEMPTS => {
+            Err(_) if attempt < attempts => {
                 attempt += 1;
                 std::thread::sleep(DISCARD_RETRY_DELAY);
             }

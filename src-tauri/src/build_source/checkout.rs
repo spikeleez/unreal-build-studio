@@ -7,7 +7,7 @@ use crate::git_ops::{
     get_primary_remote, git_cmd_for_submodules, is_ssh_auth_error, list_configured_submodules, resolve_git_dir,
     run_git_capture, run_git_cmd_capture, run_git_readonly_capture,
 };
-use crate::path_keys::normalize_path_key;
+use crate::path_keys::{normalize_path_key, real_path};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -159,7 +159,7 @@ pub(super) fn is_worktree_of(repo_dir: &Path, candidate: &Path) -> bool {
 
 pub(super) fn common_git_dir(repo_dir: &Path) -> Option<PathBuf> {
     let raw = run_git_readonly_capture(repo_dir, &["rev-parse", "--git-common-dir"]).ok()?;
-    fs::canonicalize(repo_dir.join(raw.trim())).ok()
+    real_path(&repo_dir.join(raw.trim()))
 }
 
 /// Only the app writes to the build copy, so a lock found before starting belongs to a run that died.
@@ -169,18 +169,37 @@ fn remove_orphan_lock(dir: &Path) {
     }
 }
 
-/// Makes a repository and its submodules forget the worktrees in a folder that no longer exists.
-pub(super) fn forget_worktrees(shared_git_dir: &Path, removed_dir: &Path) {
-    let removed_key = normalize_path_key(&removed_dir.to_string_lossy());
+/// A worktree as its repository lists it.
+pub(super) struct RegisteredWorktree {
+    repository: PathBuf,
+    path: String,
+}
+
+impl RegisteredWorktree {
+    pub(super) fn forget(&self) {
+        let _ = run_git_capture(&self.repository, &["worktree", "remove", "--force", "--force", &self.path]);
+    }
+}
+
+/// The worktrees of a repository and of its submodules inside `dir`, which has to exist: Git may list
+/// it under another spelling of the same path.
+pub(super) fn worktrees_inside(shared_git_dir: &Path, dir: &Path) -> Vec<RegisteredWorktree> {
+    let key_of = |path: &Path| {
+        let real = real_path(path).unwrap_or_else(|| path.to_path_buf());
+        normalize_path_key(&real.to_string_lossy())
+    };
+    let dir_key = key_of(dir);
+    let mut inside = Vec::new();
     for repository in repositories_in(shared_git_dir) {
         let listing = run_git_readonly_capture(&repository, &["worktree", "list", "--porcelain"]).unwrap_or_default();
         for path in listing.lines().filter_map(|line| line.strip_prefix("worktree ")) {
-            let key = normalize_path_key(path);
-            if key == removed_key || key.starts_with(&format!("{removed_key}\\")) {
-                let _ = run_git_capture(&repository, &["worktree", "remove", "--force", "--force", path]);
+            let key = key_of(Path::new(path));
+            if key == dir_key || key.starts_with(&format!("{dir_key}\\")) {
+                inside.push(RegisteredWorktree { repository: repository.clone(), path: path.to_string() });
             }
         }
     }
+    inside
 }
 
 /// The repository itself and the clones of its submodules, whose names may have slashes.

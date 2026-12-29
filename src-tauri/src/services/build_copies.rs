@@ -1,10 +1,14 @@
 use crate::build_source::{
     clear_leftovers, inspect_build_copy, release_build_copy, remove_build_copy, BuildCopyLocation, BuildCopyStatus,
-    ClearedCopies,
+    ClearedCopies, PATIENT_ATTEMPTS,
 };
 use crate::models::{BuildProfile, GlobalSettings};
 use crate::storage;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// How long to wait for a program that still holds a file of a finished build.
+const RELEASE_RETRY_DELAYS: [Duration; 3] = [Duration::from_secs(20), Duration::from_secs(180), Duration::from_secs(900)];
 
 /// The separate folder a project gets while a branch that is not open is built.
 #[derive(Debug, Clone)]
@@ -29,15 +33,27 @@ impl BuildCopyService {
         Ok(inspect_build_copy(&location))
     }
 
-    /// Ends the copy the builds of a click used. A folder still held by some program is left for
-    /// `clear_leftovers`.
-    pub(crate) fn release(profile: &BuildProfile, settings: &GlobalSettings) {
-        if profile.git_config.keep_build_copy {
+    /// Ends the copy the builds of a click used.
+    pub(crate) fn release(
+        profile: &BuildProfile,
+        settings: &GlobalSettings,
+        is_idle: impl Fn() -> bool + Send + 'static,
+    ) {
+        let Ok(project_dir) = project_dir(profile).map(Path::to_path_buf) else {
+            return;
+        };
+        let location = BuildCopyLocation::for_profile(profile, settings);
+        if release_build_copy(&project_dir, &location, PATIENT_ATTEMPTS).is_ok() {
             return;
         }
-        if let Ok(project_dir) = project_dir(profile) {
-            let _ = release_build_copy(project_dir, &BuildCopyLocation::for_profile(profile, settings));
-        }
+        std::thread::spawn(move || {
+            for delay in RELEASE_RETRY_DELAYS {
+                std::thread::sleep(delay);
+                if is_idle() && release_build_copy(&project_dir, &location, 1).is_ok() {
+                    return;
+                }
+            }
+        });
     }
 
     /// Frees the disk space of a project that left the app. A folder chosen by the user stays.
