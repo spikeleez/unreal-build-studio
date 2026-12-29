@@ -8,6 +8,7 @@ import type {
   BuildLogSummary,
   BuildProfile,
   BuildSource,
+  ClearedCopies,
   CloudAccount,
   CloudDriveRoot,
   CloudFolderBreadcrumb,
@@ -221,6 +222,7 @@ export const api = {
     invoke<BuildCopyStatus>("git_build_copy_status", { profileId }),
   gitRemoveBuildCopy: (profileId: string) =>
     invoke<BuildCopyStatus>("git_remove_build_copy", { profileId }),
+  gitClearLeftoverCopies: () => invoke<ClearedCopies>("git_clear_leftover_copies"),
   gitListCommits: (repoDir: string, branchOrRef: string, limit = 50) =>
     invoke<GitCommitInfo[]>("git_list_commits", { repoDir, branchOrRef, limit }),
   githubFetchSummary: (ownerRepo: string) =>

@@ -11,7 +11,7 @@ Desktop App nativo em **Tauri 2.0 (Rust + React + TypeScript + Tailwind CSS)** p
 - **GitHub & Branches / Commits**:
   - Fetch remoto (`git fetch --all --prune --tags`), inspeção de working tree, lista de branches locais/remotas e histórico de commits.
   - Integração opcional com API do GitHub (Pull Requests abertos, último release e repositórios privados via PAT no cofre local).
-  - Build de qualquer branch sem trocar a branch aberta: outra branch é gerada em uma cópia (`git worktree`), e a pasta onde você trabalha não muda. O pull antes da build é escolhido junto com a branch.
+  - Build de qualquer branch sem trocar a branch aberta: outra branch é gerada em uma cópia temporária (`git worktree`), que não duplica os arquivos do Git LFS e some quando a build termina. A pasta onde você trabalha não muda.
 - **Versionamento Avançado**:
   - `Major.Minor.Patch` + `Build #` + sufixo de pré-lançamento + sincronização opcional com `ProjectVersion` em `Config/DefaultGame.ini`.
   - A próxima versão considera as builds do time no Google Drive, e a mesma versão pode ser gerada de novo em outra configuração.

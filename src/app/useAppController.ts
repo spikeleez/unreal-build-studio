@@ -26,6 +26,7 @@ import { useCppCompile } from "./hooks/useCppCompile";
 import { useEnvironmentStatus } from "./hooks/useEnvironmentStatus";
 import { useGitActions } from "./hooks/useGitActions";
 import { useHubProjects } from "./hooks/useHubProjects";
+import { useLeftoverCopies } from "./hooks/useLeftoverCopies";
 import { useLivePreviews } from "./hooks/useLivePreviews";
 import { usePipelineRun } from "./hooks/usePipelineRun";
 import { usePlugins } from "./hooks/usePlugins";
@@ -167,6 +168,7 @@ export function useAppController() {
     showToast,
     t,
   });
+  useLeftoverCopies({ enabled: ready, language, showToast, t });
   const profileImport = useProfileImport({
     profiles,
     activateProfile: activeProject.activateProfile,

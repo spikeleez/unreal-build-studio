@@ -234,6 +234,7 @@ pub fn create_blank_profile(name: &str, builds_root: &str) -> BuildProfile {
             enabled_in_pipeline: true,
             sync_mode: GitSyncMode::Automatic,
             worktree_path: String::new(),
+            keep_build_copy: false,
             follow_checkout: true,
             target_mode: GitTargetMode::DefaultBranch,
             target_branch: String::new(),

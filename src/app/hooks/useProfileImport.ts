@@ -111,6 +111,7 @@ export function useProfileImport(deps: {
               gitConfig: {
                 ...base.gitConfig,
                 worktreePath: matchedExisting.gitConfig.worktreePath,
+                keepBuildCopy: matchedExisting.gitConfig.keepBuildCopy,
               },
               versionConfig: {
                 ...base.versionConfig,

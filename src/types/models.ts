@@ -297,15 +297,19 @@ export interface GitHubRepoSummary {
   latestReleaseTag: string | null;
 }
 
-/** Second folder of a project, used to build a branch that is not open in the working copy. */
+/** Separate folder of a project while a branch that is not open in the working copy is built. */
 export interface BuildCopyStatus {
   path: string;
   exists: boolean;
-  /** Size on disk, or the expected size while the folder does not exist. */
+  /** Disk space that deleting it gives back. */
   sizeBytes: number;
-  freeBytes: number;
-  /** False when the disk cannot take a new folder. */
-  hasRoom: boolean;
+}
+
+export interface ClearedCopies {
+  removed: number;
+  freedBytes: number;
+  /** Copies left alone because someone may have worked in them. */
+  keptPaths: string[];
 }
 
 export interface GitProfileConfig {
@@ -313,6 +317,8 @@ export interface GitProfileConfig {
   /** "direct_safe" builds the open branch in place and any other one in the build copy. */
   syncMode: GitSyncMode;
   worktreePath: string;
+  /** Leaves the build copy on disk, to compile only what changed next time. */
+  keepBuildCopy?: boolean;
   /** Builds whichever branch is open, ignoring the target below. */
   followCheckout?: boolean;
   targetMode: GitTargetMode;

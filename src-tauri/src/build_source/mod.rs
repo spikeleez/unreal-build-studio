@@ -5,20 +5,28 @@
 //! or reset.
 
 mod build_copy;
+mod checkout;
+mod hard_links;
+mod leftovers;
+mod lfs;
 mod process;
 #[cfg(test)]
 mod tests;
+mod unsaved_work;
 
-pub use build_copy::{inspect_build_copy, remove_build_copy, BuildCopyLocation, BuildCopyStatus};
+pub use build_copy::{
+    inspect_build_copy, release_build_copy, remove_build_copy, BuildCopyLocation, BuildCopyStatus, PATIENT_ATTEMPTS,
+};
+pub use leftovers::{clear_leftovers, ClearedCopies};
 
 use crate::git_ops::{
     branch_fetch_command, fetch_remote, get_git_repo_root, get_primary_remote, git_cmd_for_submodules,
     git_cmd_no_submodule_recurse, git_cmd_with_pat, inspect_git_repo, is_commit_ancestor,
     is_missing_remote_branch_error, log_local_drift, normalize_branch_input, ref_exists,
-    run_git_cmd_capture, run_git_readonly_capture, sync_and_update_submodules, sync_remote_head_only,
-    IGNORE_SUBMODULES_ARG,
+    run_git_cmd_capture, run_git_readonly_capture, sync_remote_head_only, IGNORE_SUBMODULES_ARG,
 };
 use crate::models::{GitProfileConfig, GitRepoStatus, GitSyncMode, GitTargetMode};
+use checkout::WorktreeFiller;
 use process::run_observed;
 use std::path::{Path, PathBuf};
 
@@ -270,7 +278,7 @@ fn sync_working_copy(
     }
     if updated {
         update_submodules_keeping_changes(&repo.root, request.pat, observer);
-        pull_lfs(&repo.root, repo, request, observer)?;
+        pull_lfs(repo, request, observer)?;
     }
 
     let uncommitted = repo.uncommitted_files();
@@ -316,13 +324,11 @@ fn sync_build_copy(
         &request.build_copy,
         &repo.root,
         commit,
-        |dir| git_cmd_with_pat(dir, request.pat, repo.remote_url.as_deref()),
+        request.config.keep_build_copy,
+        &WorktreeFiller { pat: request.pat },
         observer,
     )?;
     let copy_dir = request.build_copy.path.clone();
-    build_copy::seed_submodules(&repo.root, &copy_dir, request.pat, observer);
-    update_build_copy_submodules(&copy_dir, request.pat, observer);
-    pull_lfs(&copy_dir, repo, request, observer)?;
 
     let uproject = copy_dir.join(relative_uproject);
     if !uproject.is_file() {
@@ -389,12 +395,12 @@ fn update_remote_branch(
 }
 
 fn offline_hint(err: &str) -> String {
-    format!("Não foi possível atualizar a branch antes da build. Para gerar com o que já está neste PC, escolha 'Não' em atualizar, no seletor de branch. Detalhe: {err}")
+    format!("Não foi possível atualizar a branch antes da build. Para gerar com o que já está neste PC, desligue o pull ao lado da branch. Detalhe: {err}")
 }
 
 fn diverged_error(repo: &Repository, branch: &str) -> String {
     format!(
-        "A branch '{branch}' tem commits deste PC que não estão em {remote}, e {remote} tem commits que não estão aqui. Junte as duas no seu cliente Git ou escolha 'Não' em atualizar para gerar a deste PC.",
+        "A branch '{branch}' tem commits deste PC que não estão em {remote}, e {remote} tem commits que não estão aqui. Junte as duas no seu cliente Git ou desligue o pull ao lado da branch para gerar a deste PC.",
         remote = repo.remote
     )
 }
@@ -469,7 +475,7 @@ fn fast_forward_working_copy(
     run_git_cmd_capture(merge, &["merge", "--ff-only", &remote]).map_err(|err| {
         match files_overwritten_by_merge(&err) {
             Some(files) => format!(
-                "Não foi possível atualizar '{branch}': os commits novos mexem em arquivos que você alterou e ainda não commitou ({files}). Faça o commit deles ou escolha 'Não' em atualizar."
+                "Não foi possível atualizar '{branch}': os commits novos mexem em arquivos que você alterou e ainda não commitou ({files}). Faça o commit deles ou desligue o pull ao lado da branch."
             ),
             None => format!("Falha ao atualizar '{branch}': {err}"),
         }
@@ -511,25 +517,7 @@ fn update_submodules_keeping_changes(repo_root: &Path, pat: Option<&str>, observ
     }
 }
 
-fn update_build_copy_submodules(copy_dir: &Path, pat: Option<&str>, observer: &mut dyn SyncObserver) {
-    if !copy_dir.join(".gitmodules").is_file() {
-        return;
-    }
-    observer.log("info", "Atualizando submódulos da pasta de build...");
-    match sync_and_update_submodules(copy_dir, pat, &mut |level, message| observer.log(level, message)) {
-        Ok(outcome) => observer.log(
-            "success",
-            &format!("Submódulos prontos ({} no total).", outcome.total_submodules),
-        ),
-        Err(err) => observer.log(
-            "warn",
-            &format!("Falha atualizando submódulos, a build segue com o conteúdo atual deles: {err}"),
-        ),
-    }
-}
-
 fn pull_lfs(
-    checkout_dir: &Path,
     repo: &Repository,
     request: &BuildSourceRequest<'_>,
     observer: &mut dyn SyncObserver,
@@ -539,7 +527,7 @@ fn pull_lfs(
     }
     observer.log("info", "Baixando arquivos Git LFS (git lfs pull)...");
     run_observed(
-        git_cmd_with_pat(checkout_dir, request.pat, repo.remote_url.as_deref()),
+        git_cmd_with_pat(&repo.root, request.pat, repo.remote_url.as_deref()),
         &["lfs", "pull"],
         observer,
     )

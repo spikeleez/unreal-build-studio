@@ -1,16 +1,19 @@
-use super::process::run_observed;
+//! The separate folder where a branch that is not open is built.
+
+use super::checkout::{common_git_dir, is_worktree_of, worktrees_inside, RegisteredWorktree, WorktreeFiller};
+use super::hard_links::own_size_bytes;
+use super::lfs::CommitFiles;
+use super::unsaved_work::may_hold_work;
 use super::SyncObserver;
-use crate::git_ops::{
-    get_git_repo_root, git_cmd_for_submodules, list_configured_submodules, resolve_git_dir,
-    run_git_capture, run_git_cmd_capture, run_git_readonly_capture, IGNORE_SUBMODULES_ARG,
-};
+use crate::git_ops::{get_git_repo_root, resolve_git_dir, run_git_capture, run_git_readonly_capture, IGNORE_SUBMODULES_ARG};
 use crate::models::{BuildProfile, GlobalSettings};
-use crate::output_mgr::{dir_size_bytes, get_volume_space};
+use crate::output_mgr::get_volume_space;
 use crate::storage::default_worktree_root;
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::time::Duration;
+use uuid::Uuid;
 
 const PROFILE_ID_LEN: usize = 8;
 const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -18,10 +21,18 @@ const BYTES_PER_GB: f64 = 1024.0 * 1024.0 * 1024.0;
 const FREE_SPACE_MARGIN_BYTES: u64 = 5 * 1024 * 1024 * 1024;
 /// File inside the Git folder of the worktrees created by the app.
 const OWNER_MARKER: &str = "unreal-build-studio";
+/// Content of the marker in the copies that end with the build, and in the ones that stay on request.
+/// Older versions left it empty.
+const TEMPORARY: &str = "temporary";
+const KEPT: &str = "kept";
+/// Copies on their way out are renamed first, so the next build never waits for the disk.
+pub(super) const DISCARDED_PREFIX: &str = ".apagando-";
+/// Unreal tools may still hold files for a moment after a build.
+pub const PATIENT_ATTEMPTS: usize = 6;
+const DISCARD_RETRY_DELAY: Duration = Duration::from_millis(500);
 
-/// Folder of the profile's build copy: one Git worktree, reused by every build of a branch that is
-/// not open in the working copy. `Intermediate`, `Saved` and other ignored folders survive between
-/// builds, so only the first one starts cold.
+/// Folder of the profile's build copy: one Git worktree that exists while its builds run. It stays
+/// between builds only for the profiles that ask for it, to compile just the code that changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BuildCopyLocation {
     pub path: PathBuf,
@@ -68,6 +79,13 @@ impl BuildCopyLocation {
     pub fn is_managed(&self) -> bool {
         self.is_managed
     }
+
+    /// Folders where the app puts the copies of a profile by itself.
+    pub fn managed_roots(profile: &BuildProfile, settings: &GlobalSettings) -> Vec<PathBuf> {
+        let root = settings.default_worktree_root.trim();
+        let on_drive = root_on_project_drive(root, &default_worktree_root(), &profile.uproject_path);
+        [Some(root.to_string()), on_drive].into_iter().flatten().map(PathBuf::from).collect()
+    }
 }
 
 /// The untouched default root is on the system drive, often too small for a second copy of a game
@@ -93,83 +111,144 @@ fn drive_letter(path: &str) -> Option<char> {
 pub struct BuildCopyStatus {
     pub path: String,
     pub exists: bool,
-    /// Size on disk when it exists, otherwise what creating it is expected to take.
+    /// Disk space that deleting it gives back.
     pub size_bytes: u64,
-    pub free_bytes: u64,
-    pub has_room: bool,
 }
 
-pub fn inspect_build_copy(project_dir: &Path, location: &BuildCopyLocation) -> BuildCopyStatus {
+pub fn inspect_build_copy(location: &BuildCopyLocation) -> BuildCopyStatus {
     let exists = location.path.join(".git").exists();
-    let size_bytes = if exists {
-        dir_size_bytes(&location.path)
-    } else {
-        get_git_repo_root(project_dir).map(|root| tracked_size_bytes(&root)).unwrap_or(0)
-    };
-    let (free_bytes, total_bytes) = get_volume_space(&location.path);
     BuildCopyStatus {
         path: location.path.to_string_lossy().to_string(),
         exists,
-        size_bytes,
-        free_bytes,
-        has_room: exists || fits_new_copy(size_bytes, free_bytes, total_bytes),
+        size_bytes: if exists { own_size_bytes(&location.path) } else { 0 },
     }
 }
 
 pub fn remove_build_copy(project_dir: &Path, location: &BuildCopyLocation) -> Result<(), String> {
-    let repo_root = get_git_repo_root(project_dir)
-        .ok_or_else(|| "Nenhum repositório Git encontrado neste projeto.".to_string())?;
+    remove_with_attempts(project_dir, location, PATIENT_ATTEMPTS)
+}
+
+fn remove_with_attempts(project_dir: &Path, location: &BuildCopyLocation, attempts: usize) -> Result<(), String> {
     if !location.path.exists() {
         return Ok(());
     }
+    let repo_root = get_git_repo_root(project_dir)
+        .ok_or_else(|| "Nenhum repositório Git encontrado neste projeto.".to_string())?;
     if !is_worktree_of(&repo_root, &location.path) {
         return Err(format!("{} não é uma pasta de build deste projeto.", location.path.display()));
     }
     ensure_not_used_by_hand(location)?;
-    let path = location.path.to_string_lossy().to_string();
-    run_git_capture(&repo_root, &["worktree", "remove", "--force", &path])
-        .map(|_| ())
-        .map_err(|e| format!("Não foi possível apagar a pasta de build: {e}"))
+    discard(&location.path, attempts)
+}
+
+/// Ends the copy of the builds that just finished, unless it stays between builds.
+pub fn release_build_copy(project_dir: &Path, location: &BuildCopyLocation, attempts: usize) -> Result<(), String> {
+    if is_temporary(&location.path) {
+        remove_with_attempts(project_dir, location, attempts)
+    } else {
+        Ok(())
+    }
+}
+
+/// Deletes a worktree. The space comes back in the background, and the folder is gone at once.
+pub(super) fn discard(copy_dir: &Path, attempts: usize) -> Result<(), String> {
+    let worktrees = common_git_dir(copy_dir).map(|git_dir| worktrees_inside(&git_dir, copy_dir)).unwrap_or_default();
+    let default_root = PathBuf::from(default_worktree_root());
+    let app_root = copy_dir
+        .parent()
+        .filter(|root| root.file_name() == default_root.file_name())
+        .map(Path::to_path_buf);
+    let discarded = copy_dir.with_file_name(format!("{DISCARDED_PREFIX}{}", Uuid::new_v4().simple()));
+    rename_when_free(copy_dir, &discarded, attempts)
+        .map_err(|e| format!("Não foi possível apagar a pasta de build em {}: {e}", copy_dir.display()))?;
+    worktrees.iter().for_each(RegisteredWorktree::forget);
+    std::thread::spawn(move || {
+        let _ = fs::remove_dir_all(&discarded);
+        // Fails, as it should, while the folder has anything else.
+        let _ = app_root.map(fs::remove_dir);
+    });
+    Ok(())
+}
+
+fn rename_when_free(from: &Path, to: &Path, attempts: usize) -> std::io::Result<()> {
+    let mut attempt = 1;
+    loop {
+        match fs::rename(from, to) {
+            Err(_) if attempt < attempts => {
+                attempt += 1;
+                std::thread::sleep(DISCARD_RETRY_DELAY);
+            }
+            result => return result,
+        }
+    }
 }
 
 pub(super) fn checkout(
     location: &BuildCopyLocation,
     repo_root: &Path,
     commit: &str,
-    git: impl Fn(&Path) -> Command,
+    keeps_copy: bool,
+    filler: &WorktreeFiller,
     observer: &mut dyn SyncObserver,
 ) -> Result<(), String> {
     let copy_dir = &location.path;
-    if is_reusable(location, repo_root)? {
-        observer.log("info", &format!("Usando a pasta de build em {}", copy_dir.display()));
-        remove_orphan_lock(copy_dir);
-    } else {
-        create(copy_dir, repo_root, commit, observer)?;
+    let mut reuses = is_reusable(location, repo_root)?;
+    let is_ours = reuses && (location.is_managed || was_made_by_app(copy_dir));
+    let only_builds_wrote = is_temporary(copy_dir) || (keeps_copy && marker_of(copy_dir).as_deref() == Some(KEPT));
+    if is_ours && !only_builds_wrote && may_hold_work(copy_dir) {
+        let saved_dir = set_aside(copy_dir, repo_root)?;
+        observer.log(
+            "warn",
+            &format!(
+                "A pasta de build anterior pode ter alterações suas e foi guardada em {}. Apague quando não precisar dela.",
+                saved_dir.display()
+            ),
+        );
+        reuses = false;
     }
-    run_observed(
-        git(copy_dir),
-        &["-c", "submodule.recurse=false", "checkout", "--force", "--detach", "--progress", commit],
-        observer,
-    )?;
-    run_git_capture(copy_dir, &["clean", "-ffd"]).map(|_| ())
+    if !reuses {
+        create(copy_dir, repo_root, commit, keeps_copy, observer)?;
+    } else {
+        observer.log("info", &format!("Usando a pasta de build em {}", copy_dir.display()));
+        if is_ours {
+            mark(copy_dir, keeps_copy).map_err(|e| e.to_string())?;
+        }
+    }
+    filler.fill(copy_dir, commit, observer)
+}
+
+/// Takes a copy someone may have worked in out of the way of the build, with everything it has.
+fn set_aside(copy_dir: &Path, repo_root: &Path) -> Result<PathBuf, String> {
+    let name = copy_dir.file_name().unwrap_or_default().to_string_lossy();
+    let saved_dir = std::iter::once(String::new())
+        .chain((2u32..).map(|copy| format!("-{copy}")))
+        .map(|suffix| copy_dir.with_file_name(format!("{name}-guardada{suffix}")))
+        .find(|candidate| !candidate.exists())
+        .ok_or_else(|| format!("Sem lugar para guardar {}.", copy_dir.display()))?;
+    rename_when_free(copy_dir, &saved_dir, PATIENT_ATTEMPTS).map_err(|e| {
+        format!(
+            "A pasta de build em {} pode ter alterações suas e está aberta em outro programa. Feche o programa e tente de novo. Detalhe: {e}",
+            copy_dir.display()
+        )
+    })?;
+    run_git_capture(repo_root, &["worktree", "repair", &saved_dir.to_string_lossy()])?;
+    Ok(saved_dir)
 }
 
 fn create(
     copy_dir: &Path,
     repo_root: &Path,
     commit: &str,
+    keeps_copy: bool,
     observer: &mut dyn SyncObserver,
 ) -> Result<(), String> {
-    let needed = tracked_size_bytes(repo_root);
-    ensure_free_space(copy_dir, needed)?;
-    observer.log(
-        "info",
-        &format!(
-            "Primeira build de outra branch: criando a pasta de build em {} (cerca de {:.1} GB). As próximas reaproveitam essa pasta.",
-            copy_dir.display(),
-            needed as f64 / BYTES_PER_GB
-        ),
-    );
+    ensure_free_space(copy_dir, space_needed(repo_root, commit, copy_dir)?)?;
+    let lifetime = if keeps_copy {
+        "As próximas builds reaproveitam essa pasta."
+    } else {
+        "Ela é apagada quando a build termina."
+    };
+    observer.log("info", &format!("Criando a pasta de build em {}. {lifetime}", copy_dir.display()));
     if let Some(parent) = copy_dir.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("Erro criando {}: {e}", parent.display()))?;
     }
@@ -178,10 +257,7 @@ fn create(
         repo_root,
         &["worktree", "add", "--force", "--no-checkout", "--detach", &copy_dir.to_string_lossy(), commit],
     )
-    .and_then(|_| match owner_marker(copy_dir) {
-        Some(marker) => fs::write(marker, "").map_err(|e| e.to_string()),
-        None => Ok(()),
-    })
+    .and_then(|_| mark(copy_dir, keeps_copy).map_err(|e| e.to_string()))
     .map_err(|e| format!("Não foi possível criar a pasta de build: {e}"))
 }
 
@@ -216,12 +292,11 @@ fn ensure_not_used_by_hand(location: &BuildCopyLocation) -> Result<(), String> {
     let copy_dir = &location.path;
     // The app always leaves its copy detached.
     let is_on_branch = run_git_readonly_capture(copy_dir, &["symbolic-ref", "--quiet", "HEAD"]).is_ok();
-    let was_made_by_app = owner_marker(copy_dir).is_some_and(|marker| marker.exists());
     let is_clean = || {
         run_git_readonly_capture(copy_dir, &["status", "--porcelain", IGNORE_SUBMODULES_ARG])
             .is_ok_and(|out| out.trim().is_empty())
     };
-    if !is_on_branch && (was_made_by_app || is_clean()) {
+    if !is_on_branch && (was_made_by_app(copy_dir) || is_clean()) {
         return Ok(());
     }
     Err(format!(
@@ -234,31 +309,31 @@ fn owner_marker(copy_dir: &Path) -> Option<PathBuf> {
     resolve_git_dir(copy_dir).map(|git_dir| git_dir.join(OWNER_MARKER))
 }
 
+fn mark(copy_dir: &Path, keeps_copy: bool) -> std::io::Result<()> {
+    owner_marker(copy_dir).map_or(Ok(()), |marker| fs::write(marker, if keeps_copy { KEPT } else { TEMPORARY }))
+}
+
+fn marker_of(copy_dir: &Path) -> Option<String> {
+    owner_marker(copy_dir).and_then(|marker| fs::read_to_string(marker).ok())
+}
+
+pub(super) fn was_made_by_app(copy_dir: &Path) -> bool {
+    owner_marker(copy_dir).is_some_and(|marker| marker.is_file())
+}
+
+/// Nobody works in a copy that only exists while a build runs, whatever a stopped build left in it.
+pub(super) fn is_temporary(copy_dir: &Path) -> bool {
+    marker_of(copy_dir).as_deref() == Some(TEMPORARY)
+}
+
+/// `EggSmash-7f9c1b52`, or the whole profile id in the copies made before v3.
+pub(super) fn looks_like_copy_name(name: &str) -> bool {
+    let is_short_id = |id: &str| id.len() == PROFILE_ID_LEN && id.bytes().all(|byte| byte.is_ascii_hexdigit());
+    Uuid::parse_str(name).is_ok() || name.rsplit_once('-').is_some_and(|(_, id)| is_short_id(id))
+}
+
 fn is_empty_dir(dir: &Path) -> bool {
     fs::read_dir(dir).map(|mut entries| entries.next().is_none()).unwrap_or(false)
-}
-
-fn is_worktree_of(repo_root: &Path, candidate: &Path) -> bool {
-    // A folder without `.git` would answer for whatever repository contains it.
-    if !candidate.join(".git").is_file() {
-        return false;
-    }
-    match (common_git_dir(repo_root), common_git_dir(candidate)) {
-        (Some(repo), Some(copy)) => repo == copy,
-        _ => false,
-    }
-}
-
-fn common_git_dir(repo_dir: &Path) -> Option<PathBuf> {
-    let raw = run_git_readonly_capture(repo_dir, &["rev-parse", "--git-common-dir"]).ok()?;
-    fs::canonicalize(repo_dir.join(raw.trim())).ok()
-}
-
-/// Only the app writes to the build copy, so a lock found before starting belongs to a run that died.
-fn remove_orphan_lock(copy_dir: &Path) {
-    if let Some(git_dir) = resolve_git_dir(copy_dir) {
-        let _ = fs::remove_file(git_dir.join("index.lock"));
-    }
 }
 
 /// A volume that reports no size is a network folder that cannot be measured.
@@ -272,58 +347,20 @@ fn ensure_free_space(copy_dir: &Path, needed: u64) -> Result<(), String> {
         return Ok(());
     }
     Err(format!(
-        "Gerar uma branch que não está aberta usa uma segunda pasta do projeto, com cerca de {:.1} GB, e {} tem {:.1} GB livres. Libere espaço, escolha outro local nas opções de Git ou abra a branch na sua pasta.",
+        "Gerar uma branch que não está aberta usa cerca de {:.1} GB durante a build, além do espaço da própria build, e {} tem {:.1} GB livres. Libere espaço, escolha outro local nas opções de Git ou abra a branch na sua pasta.",
         needed as f64 / BYTES_PER_GB,
         copy_dir.display(),
         free as f64 / BYTES_PER_GB
     ))
 }
 
-/// Tracked files as they are on disk, which counts Git LFS content instead of its pointers.
-fn tracked_size_bytes(repo_root: &Path) -> u64 {
-    run_git_readonly_capture(repo_root, &["ls-files", "-z"])
-        .unwrap_or_default()
-        .split('\0')
-        .filter(|path| !path.is_empty())
-        .filter_map(|path| fs::symlink_metadata(repo_root.join(path)).ok())
-        .filter(|meta| meta.is_file())
-        .map(|meta| meta.len())
-        .sum()
-}
-
-/// Clones the submodules of a new build copy from the ones already on this machine, so only the
-/// objects missing here come from the network.
-pub(super) fn seed_submodules(
-    repo_root: &Path,
-    copy_dir: &Path,
-    pat: Option<&str>,
-    observer: &mut dyn SyncObserver,
-) {
-    let Some(modules_dir) = common_git_dir(repo_root).map(|dir| dir.join("modules")) else {
-        return;
-    };
-    for submodule in list_configured_submodules(copy_dir) {
-        let local_clone = modules_dir.join(&submodule.name);
-        if copy_dir.join(&submodule.path).join(".git").exists() || !local_clone.is_dir() {
-            continue;
-        }
-        if observer.is_cancelled() {
-            return;
-        }
-        observer.log("info", &format!("Copiando o submódulo '{}' deste PC...", submodule.path));
-        // The regular submodule update that follows handles whatever fails here.
-        let _ = run_git_cmd_capture(
-            git_cmd_for_submodules(copy_dir, pat, false),
-            &[
-                "submodule",
-                "update",
-                "--init",
-                "--reference",
-                &local_clone.to_string_lossy(),
-                "--dissociate",
-                "--",
-                &submodule.path,
-            ],
-        );
+/// LFS files cost nothing on the drive of the repository, where the copy links to them.
+fn space_needed(repo_root: &Path, commit: &str, copy_dir: &Path) -> Result<u64, String> {
+    // Measuring a partial clone downloads its files one by one.
+    if run_git_readonly_capture(repo_root, &["config", "--get", "extensions.partialclone"]).is_ok() {
+        return Ok(0);
     }
+    let files = CommitFiles::read(repo_root, commit)?;
+    let drive = |path: &Path| drive_letter(&path.to_string_lossy());
+    Ok(files.regular_bytes + files.copied_lfs_bytes(drive(repo_root) == drive(copy_dir)))
 }

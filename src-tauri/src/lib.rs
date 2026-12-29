@@ -61,7 +61,7 @@ use models::{
 };
 use plugins::{DiscoveredPlugin, PluginInspection, PluginProfile};
 use runner::ActiveRunControl;
-use build_source::BuildCopyStatus;
+use build_source::{BuildCopyStatus, ClearedCopies};
 use services::{
     run_blocking, AppDataService, BuildCopyService, EnvironmentCatalog, EnvironmentSnapshot, HistoryService,
     PluginService, ProfileService, ProfilesRemoval, SettingsService, SourceContext, SteamReleaseService,
@@ -605,6 +605,13 @@ async fn git_remove_build_copy(
     }
     let build_copies = state.build_copies();
     run_blocking(move || build_copies.remove(&profile_id)).await
+}
+
+/// Deletes the copies left by older versions and by builds that were cut short.
+#[tauri::command]
+async fn git_clear_leftover_copies(app: AppHandle, state: State<'_, AppState>) -> Result<ClearedCopies, String> {
+    let build_copies = state.build_copies();
+    run_blocking(move || build_copies.clear_leftovers(&|| !app.state::<AppState>().has_active_run())).await
 }
 
 #[tauri::command]
@@ -1523,6 +1530,7 @@ pub fn run() {
             git_sync_submodules,
             git_build_copy_status,
             git_remove_build_copy,
+            git_clear_leftover_copies,
             get_version_outlook,
             preview_version_choice,
             git_list_commits,
@@ -1944,6 +1952,7 @@ mod tests {
             enabled_in_pipeline: true,
             sync_mode: GitSyncMode::Automatic,
             worktree_path: String::new(),
+            keep_build_copy: false,
             follow_checkout: false,
             target_mode: GitTargetMode::DefaultBranch,
             target_branch: String::new(),
@@ -2024,6 +2033,7 @@ mod tests {
             enabled_in_pipeline: true,
             sync_mode: GitSyncMode::Automatic,
             worktree_path: String::new(),
+            keep_build_copy: false,
             follow_checkout: false,
             target_mode: GitTargetMode::DefaultBranch,
             target_branch: String::new(),

@@ -49,8 +49,8 @@ the status line shows the result and the next useful action. Starting a build ne
 | Edit a sequence (Shipping to default, Development to a dev branch) | Run menu | Surface `sequence` |
 | Which finished build goes to Steam (history, Drive, folder, ZIP) | Icon beside Só Steam in the run menu | Same popover |
 | Publisher key of the default branch | Branch field of any Steam choice, surface `steam` | Inline (`SteamDefaultPublishField`) |
-| Branch of the build, pull yes/no | Branch chip | Popover |
-| Repository, worktree, submodules, token | Footer link of the branch popover, `⋯` | Surface `git` |
+| Branch of the build, pull before it | Branch chip (arrow beside the chosen branch), surface `git` | Popover |
+| Repository, copy for builds, submodules, token | Footer link of the branch popover, `⋯` | Surface `git` |
 | Version of the next build, rebuild of the same version | Version chip | Popover |
 | Version rules (format, channel, INI sync) | Footer link of the version popover | Surface `version` |
 | App ID, account, depots, default Steam branch | Steam chip, `⋯` | Surface `steam` |

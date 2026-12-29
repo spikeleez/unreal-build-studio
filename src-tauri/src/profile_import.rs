@@ -403,6 +403,7 @@ fn build_import_preview(
         resolved.steam_config.steam_sdk_path_override =
             existing.steam_config.steam_sdk_path_override.clone();
         resolved.git_config.worktree_path = existing.git_config.worktree_path.clone();
+        resolved.git_config.keep_build_copy = existing.git_config.keep_build_copy;
         keep_local_steam_paths(&mut resolved.steam_config, &existing.steam_config);
     } else {
         if !resolved.unreal_config.sign_pak_key_file.trim().is_empty()
@@ -425,6 +426,7 @@ fn build_import_preview(
             resolved.steam_config.steam_sdk_path_override.clear();
         }
         resolved.git_config.worktree_path.clear();
+        resolved.git_config.keep_build_copy = false;
         drop_missing_steam_paths(&mut resolved.steam_config);
     }
 

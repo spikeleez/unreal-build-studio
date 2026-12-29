@@ -64,11 +64,6 @@ export function resolveProjectBranch(config: GitProfileConfig, heads: Repository
   return resolveGitTarget({ ...config, targetCommit: null }, heads).name;
 }
 
-/** Whether a branch builds in the project folder, with whatever is not committed yet. */
-export function buildsInPlace(config: GitProfileConfig, isOpen: boolean): boolean {
-  return isOpen && config.syncMode !== "isolated_worktree";
-}
-
 /** Commit the next build uses, for previews. */
 export function resolveTargetCommit(
   target: GitTarget,

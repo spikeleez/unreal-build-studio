@@ -62,6 +62,7 @@ pub fn canonical_write_path(uproject_path: &str) -> Result<PathBuf, String> {
 
 fn sanitize_git_for_repo(mut cfg: GitProfileConfig) -> GitProfileConfig {
     cfg.worktree_path.clear();
+    cfg.keep_build_copy = false;
     cfg
 }
 
@@ -215,6 +216,7 @@ pub fn apply_repo_config_to_profile(
     if !keep_worktree.trim().is_empty() {
         next_git.worktree_path = keep_worktree;
     }
+    next_git.keep_build_copy = profile.git_config.keep_build_copy;
 
     let mut next_unreal = repo_cfg.unreal_config.clone();
     next_unreal.sign_pak_key_file = keep_sign_pak;

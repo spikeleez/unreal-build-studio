@@ -1,28 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Loader2, RefreshCw, Search } from "lucide-react";
+import { ArrowDownToLine, Check, Loader2, RefreshCw, Search } from "lucide-react";
 import { useRepoBranches } from "../../app/hooks/useRepoBranches";
 import { useI18n } from "../../i18n";
 import type { BuildProfile } from "../../types/models";
 import { formatRelativePtBr } from "../../utils/format";
 import {
-  buildsInPlace,
   withPull,
   withTargetBranch,
   type GitTarget,
   type ProjectBranch,
 } from "../../utils/gitTarget";
 import type { HubProject } from "../hub/hubProject";
-import { PullQuestion } from "./PullQuestion";
 
 export interface BranchPickerProps {
   project: HubProject;
   repoRoot: string;
   target: GitTarget;
-  /** The project folder is switching branches. */
-  opening: boolean;
   onChange: (profile: BuildProfile) => Promise<void>;
-  onOpenBranch: (branch: string) => Promise<void>;
-  /** The branch and the pull are settled. */
+  /** The branch is chosen. */
   onDone: () => void;
   onOpenRepository: () => void;
 }
@@ -35,11 +30,39 @@ const BranchBadge: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </span>
 );
 
+/** Kept for the project, so it is the same for whatever branch is chosen next. */
+const PullToggle: React.FC<{ pulls: boolean; onToggle: () => void }> = ({ pulls, onToggle }) => {
+  const { t } = useI18n();
+  const state = pulls
+    ? t("Com pull antes da build", "Pulls before the build")
+    : t("Sem pull antes da build", "Does not pull before the build");
+
+  return (
+    <button
+      type="button"
+      title={state}
+      aria-label={t("Fazer pull antes da build", "Pull before the build")}
+      aria-pressed={pulls}
+      onClick={onToggle}
+      className={`shrink-0 w-[26px] h-[26px] rounded-[7px] flex items-center justify-center cursor-pointer outline-none transition-colors hover:bg-[var(--fill-hover)] focus-visible:bg-[var(--fill-hover)] ${
+        pulls
+          ? "bg-[var(--fill-selected)] text-[var(--profile-ink)]"
+          : "text-[var(--label-secondary)]/60 hover:text-[var(--label-primary)]"
+      }`}
+    >
+      <ArrowDownToLine className="w-[14px] h-[14px]" />
+    </button>
+  );
+};
+
 const BranchRow: React.FC<{
   branch: ProjectBranch;
   selected: boolean;
+  /** Only told by the chosen branch. */
+  pulls: boolean;
   onSelect: () => void;
-}> = ({ branch, selected, onSelect }) => {
+  onTogglePull: () => void;
+}> = ({ branch, selected, pulls, onSelect, onTogglePull }) => {
   const { t, lang } = useI18n();
   const details = [
     branch.lastCommitDate && formatRelativePtBr(branch.lastCommitDate, lang),
@@ -54,16 +77,20 @@ const BranchRow: React.FC<{
   ].filter(Boolean);
 
   return (
-    <button
-      type="button"
-      data-branch-row
-      aria-pressed={selected}
-      onClick={onSelect}
-      className={`w-full rounded-[9px] px-[10px] py-[7px] flex items-start gap-[10px] text-left cursor-pointer outline-none transition-colors focus-visible:bg-[var(--fill-hover)] ${
-        selected ? "" : "hover:bg-[var(--fill-hover)]"
+    <li
+      className={`rounded-[10px] flex items-center ${
+        selected ? "bg-[var(--fill-primary)] pr-[10px] gap-[6px]" : ""
       }`}
     >
-      <span className="min-w-0 flex-1 flex flex-col gap-[2px]">
+      <button
+        type="button"
+        data-branch-row
+        aria-pressed={selected}
+        onClick={onSelect}
+        className={`min-w-0 flex-1 rounded-[9px] px-[10px] py-[7px] flex flex-col gap-[2px] text-left cursor-pointer outline-none transition-colors focus-visible:bg-[var(--fill-hover)] ${
+          selected ? "" : "hover:bg-[var(--fill-hover)]"
+        }`}
+      >
         <span className="min-w-0 flex flex-wrap items-center gap-x-[6px] gap-y-[2px]">
           <span className="min-w-0 text-[12.5px] leading-[16px] font-medium text-[var(--label-primary)] [overflow-wrap:anywhere]">
             {branch.name}
@@ -74,13 +101,14 @@ const BranchRow: React.FC<{
         <span className="text-[11.5px] leading-[15px] text-[var(--label-secondary)]">
           {details.join(" · ")}
         </span>
-      </span>
-      <Check
-        className={`mt-[1px] w-[14px] h-[14px] shrink-0 text-[var(--profile-ink)] ${
-          selected ? "opacity-100" : "opacity-0"
-        }`}
-      />
-    </button>
+      </button>
+      {selected && (
+        <>
+          <PullToggle pulls={pulls} onToggle={onTogglePull} />
+          <Check className="w-[14px] h-[14px] shrink-0 text-[var(--profile-ink)]" />
+        </>
+      )}
+    </li>
   );
 };
 
@@ -89,20 +117,16 @@ export const BranchPicker: React.FC<BranchPickerProps> = ({
   project,
   repoRoot,
   target,
-  opening,
   onChange,
-  onOpenBranch,
   onDone,
   onOpenRepository,
 }) => {
   const { t } = useI18n();
   const { profile, isRunning } = project;
-  const { branches, fetching, error, fetchRemote, reload } = useRepoBranches(repoRoot, !isRunning);
+  const { branches, fetching, error, fetchRemote } = useRepoBranches(repoRoot, !isRunning);
   const [query, setQuery] = useState("");
   const listRef = useRef<HTMLUListElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const questionRef = useRef<HTMLDivElement>(null);
-  const awaitsAnswerRef = useRef(false);
   const selectedName = target.isCommit ? null : target.name;
 
   const matches = useMemo(() => {
@@ -115,44 +139,14 @@ export const BranchPicker: React.FC<BranchPickerProps> = ({
     !fetching &&
     !branches?.some((branch) => branch.name === selectedName);
 
-  const focusAnswer = () =>
-    questionRef.current
-      ?.querySelector<HTMLButtonElement>('[aria-checked="true"]')
-      ?.focus({ preventScroll: true });
-
   useEffect(() => {
     searchRef.current?.focus({ preventScroll: true });
     listRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
   }, []);
 
-  useEffect(() => {
-    const question = questionRef.current;
-    if (!question || !awaitsAnswerRef.current) return;
-    awaitsAnswerRef.current = false;
-    focusAnswer();
-    // The question grows once the size of the copy is known.
-    const observer = new ResizeObserver(() => question.scrollIntoView({ block: "nearest" }));
-    observer.observe(question);
-    return () => observer.disconnect();
-  }, [selectedName]);
-
   const select = (branch: string) => {
-    if (branch === selectedName) {
-      focusAnswer();
-      return;
-    }
-    awaitsAnswerRef.current = true;
-    void onChange(withTargetBranch(profile, branch));
-  };
-
-  const answer = (pull: boolean) => {
-    if (pull !== target.pullsFirst) void onChange(withPull(profile, pull));
+    if (branch !== selectedName) void onChange(withTargetBranch(profile, branch));
     onDone();
-  };
-
-  const open = async (branch: string) => {
-    await onOpenBranch(branch);
-    await reload();
   };
 
   const moveFocus = (e: React.KeyboardEvent) => {
@@ -173,7 +167,6 @@ export const BranchPicker: React.FC<BranchPickerProps> = ({
         onSubmit={(e) => {
           e.preventDefault();
           if (query.trim() && matches.length > 0) select(matches[0].name);
-          else focusAnswer();
         }}
       >
         <Search className="w-[13px] h-[13px] shrink-0 text-[var(--label-secondary)]" />
@@ -221,34 +214,16 @@ export const BranchPicker: React.FC<BranchPickerProps> = ({
         aria-label={t("Branches", "Branches")}
         className="m-0 p-0 list-none max-h-[308px] overflow-y-auto flex flex-col gap-[2px]"
       >
-        {matches.map((branch) => {
-          const isSelected = branch.name === selectedName;
-          return (
-            <li
-              key={branch.name}
-              className={`rounded-[10px] ${isSelected ? "bg-[var(--fill-primary)]" : ""}`}
-            >
-              <BranchRow
-                branch={branch}
-                selected={isSelected}
-                onSelect={() => select(branch.name)}
-              />
-              {isSelected && (
-                <PullQuestion
-                  ref={questionRef}
-                  profileId={profile.id}
-                  pulls={target.pullsFirst}
-                  inPlace={buildsInPlace(profile.gitConfig, branch.isOpen)}
-                  hasPendingFiles={project.gitDirty}
-                  openBranch={project.checkedOutBranch}
-                  onOpenBranch={branch.isOpen || isRunning ? null : () => void open(branch.name)}
-                  opening={opening}
-                  onAnswer={answer}
-                />
-              )}
-            </li>
-          );
-        })}
+        {matches.map((branch) => (
+          <BranchRow
+            key={branch.name}
+            branch={branch}
+            selected={branch.name === selectedName}
+            pulls={target.pullsFirst}
+            onSelect={() => select(branch.name)}
+            onTogglePull={() => void onChange(withPull(profile, !target.pullsFirst))}
+          />
+        ))}
         {matches.length === 0 && (
           <li className="px-[10px] py-[12px] text-[12px] leading-[16px] text-[var(--label-secondary)]">
             {branches === null && !error

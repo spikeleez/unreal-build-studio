@@ -23,7 +23,7 @@ pub(crate) const IGNORE_SUBMODULES_ARG: &str = "--ignore-submodules=all";
 const COMMON_DEFAULT_BRANCHES: [&str; 5] = ["main", "master", "develop", "development", "trunk"];
 
 /// Git prints paths with `/` on every platform.
-fn native_path(raw: &str) -> PathBuf {
+pub(crate) fn native_path(raw: &str) -> PathBuf {
     PathBuf::from(raw.replace('/', std::path::MAIN_SEPARATOR_STR))
 }
 
@@ -1340,7 +1340,7 @@ fn count_checked_out_submodules(output: &str) -> usize {
         .count()
 }
 
-fn is_ssh_auth_error(stderr: &str) -> bool {
+pub(crate) fn is_ssh_auth_error(stderr: &str) -> bool {
     let lower = stderr.to_ascii_lowercase();
     lower.contains("permission denied (publickey)")
         || lower.contains("host key verification failed")

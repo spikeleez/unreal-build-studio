@@ -5,13 +5,13 @@ import { useWorkspace } from "../../app/AppControllerContext";
 import { useBuildCopy } from "../../app/hooks/useBuildCopy";
 import type { SurfaceProps } from "../../app/surfaces/surfaceTypes";
 import { useI18n } from "../../i18n";
-import { resolveGitTarget, resolveProjectBranch } from "../../utils/gitTarget";
-import { ForgeButton } from "../ForgeUI";
+import { resolveGitTarget, resolveProjectBranch, withPull } from "../../utils/gitTarget";
+import { ForgeButton, ForgeSwitch } from "../ForgeUI";
 import { SurfaceBody, SurfaceRow, SurfaceRows, SurfaceSection } from "../surface/ForgeSurface";
 import { BuildCopySection } from "./BuildCopySection";
 import { GitAdvancedOptions } from "./GitAdvancedOptions";
 
-/** Repository of the project. The branch of the build and the pull are chosen in the card. */
+/** Repository of the project. The branch of the build is chosen in the card. */
 export const GitSurface: React.FC<SurfaceProps<"git">> = () => {
   const { t } = useI18n();
   const {
@@ -20,14 +20,15 @@ export const GitSurface: React.FC<SurfaceProps<"git">> = () => {
     gitStatus,
     globalSecrets,
     hubProjects,
+    openBranch,
     openSurface,
     profile,
     saveSpecificProfile,
     showToast,
     syncSubmodules,
   } = useWorkspace();
-  const buildCopy = useBuildCopy(profile.id);
   const project = hubProjects.find((candidate) => candidate.profile.id === profile.id) ?? null;
+  const buildCopy = useBuildCopy(profile.id, project?.isRunning ?? false);
 
   if (!project?.gitRoot) {
     return (
@@ -46,7 +47,9 @@ export const GitSurface: React.FC<SurfaceProps<"git">> = () => {
   }
 
   const heads = { openBranch: project.checkedOutBranch, defaultBranch: project.defaultBranch };
+  const target = resolveGitTarget(profile.gitConfig, heads);
   const isBusy = busyGitRoot === project.gitRoot;
+  const branchToOpen = !target.isCommit && target.name !== project.checkedOutBranch ? target.name : null;
   const githubRepo = gitStatus?.githubOwnerRepo;
 
   const changeCopyFolder = async (worktreePath: string) => {
@@ -65,6 +68,42 @@ export const GitSurface: React.FC<SurfaceProps<"git">> = () => {
     <SurfaceBody>
       <SurfaceSection>
         <SurfaceRows>
+          <SurfaceRow
+            label={t("Fazer pull antes da build", "Pull before the build")}
+            hint={t(
+              "Vale para qualquer branch que você escolher no card.",
+              "Applies to any branch you choose on the card."
+            )}
+          >
+            <ForgeSwitch
+              ariaLabel={t("Fazer pull antes da build", "Pull before the build")}
+              showStateText={false}
+              checked={target.pullsFirst}
+              disabled={target.isCommit}
+              onChange={(pull) => changeProfile(withPull(profile, pull))}
+            />
+          </SurfaceRow>
+          {branchToOpen && (
+            <SurfaceRow
+              label={t(
+                `Branch aberta na sua pasta: ${project.checkedOutBranch ?? "HEAD"}`,
+                `Branch open in your folder: ${project.checkedOutBranch ?? "HEAD"}`
+              )}
+              hint={t(
+                `A build da ${branchToOpen} não precisa que você entre nela.`,
+                `Building ${branchToOpen} does not need you to open it.`
+              )}
+            >
+              <ForgeButton
+                size="sm"
+                disabled={isBusy || project.isRunning}
+                onClick={() => void openBranch(project, branchToOpen)}
+              >
+                {isBusy && <Loader2 className="w-[13px] h-[13px] animate-spin" />}
+                {t(`Abrir ${branchToOpen}`, `Open ${branchToOpen}`)}
+              </ForgeButton>
+            </SurfaceRow>
+          )}
           <SurfaceRow
             label={githubRepo || gitStatus?.remoteUrl || t("Repositório local", "Local repository")}
             hint={project.gitRoot}
@@ -120,12 +159,17 @@ export const GitSurface: React.FC<SurfaceProps<"git">> = () => {
         </SurfaceRows>
       </SurfaceSection>
 
-      <BuildCopySection buildCopy={buildCopy} isRunning={project.isRunning} onError={showToast} />
+      <BuildCopySection
+        buildCopy={buildCopy}
+        isKept={Boolean(profile.gitConfig.keepBuildCopy)}
+        isRunning={project.isRunning}
+        onError={showToast}
+      />
 
       <GitAdvancedOptions
         profile={profile}
         repoRoot={project.gitRoot}
-        target={resolveGitTarget(profile.gitConfig, heads)}
+        target={target}
         branch={resolveProjectBranch(profile.gitConfig, heads)}
         onChange={changeProfile}
         onChangeCopyFolder={(path) => void changeCopyFolder(path)}
