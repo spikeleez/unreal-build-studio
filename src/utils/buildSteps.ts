@@ -253,6 +253,14 @@ export function describeStep(step: ResolvedBuildStep): string {
   return `${step.configuration} → ${step.steamBranch || "Steam"}`;
 }
 
+/** Branch of a step when it is not the one the Steam chip of the card already shows. */
+export function findOwnSteamBranch(profile: BuildProfile, step: ResolvedBuildStep): string | null {
+  if (step.action === "build") return null;
+  const projectBranch = profile.steamConfig.setLiveBranch.trim();
+  const isShared = step.steamBranch.toLowerCase() === projectBranch.toLowerCase();
+  return isShared ? null : step.steamBranch || "Steam";
+}
+
 /** Steam branches this project already used, starting with the ones it is set to use now. */
 export function knownSteamBranches(profile: BuildProfile, history: BuildHistoryEntry[]): string[] {
   const { build, buildAndSteam, steamOnly, sequences } = getRunConfig(profile);

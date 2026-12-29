@@ -9,8 +9,6 @@ export interface RunSplitButtonProps {
   title: string;
   primary?: boolean;
   onRun: () => void;
-  /** Icon of the second half. An arrow by default. */
-  optionsIcon?: React.ReactNode;
   optionsLabel: string;
   optionsOpen?: boolean;
   optionsRef?: React.Ref<HTMLButtonElement>;
@@ -41,7 +39,6 @@ export const RunSplitButton: React.FC<RunSplitButtonProps> = ({
   title,
   primary = false,
   onRun,
-  optionsIcon,
   optionsLabel,
   optionsOpen,
   optionsRef,
@@ -61,7 +58,7 @@ export const RunSplitButton: React.FC<RunSplitButtonProps> = ({
         className={`min-w-0 rounded-l-[10px] pl-[11px] pr-[9px] inline-flex items-center gap-[7px] text-[13px] leading-[16px] cursor-pointer transition-colors duration-150 ${tone.half}`}
       >
         <span className="shrink-0 flex items-center">{icon}</span>
-        <span className="shrink-0 font-semibold whitespace-nowrap">{label}</span>
+        <span className="shrink-0 max-w-[190px] truncate font-semibold">{label}</span>
         {detail && (
           <span className={`min-w-0 truncate text-[12px] font-medium ${tone.detail}`}>{detail}</span>
         )}
@@ -77,13 +74,11 @@ export const RunSplitButton: React.FC<RunSplitButtonProps> = ({
         onClick={onOptions}
         className={`w-[27px] shrink-0 rounded-r-[10px] flex items-center justify-center cursor-pointer transition-colors duration-150 ${tone.half}`}
       >
-        {optionsIcon ?? (
-          <ChevronDown
-            className={`w-[14px] h-[14px] transition-transform duration-150 ${
-              optionsOpen ? "rotate-180" : ""
-            }`}
-          />
-        )}
+        <ChevronDown
+          className={`w-[14px] h-[14px] transition-transform duration-150 ${
+            optionsOpen ? "rotate-180" : ""
+          }`}
+        />
       </button>
     </div>
   );

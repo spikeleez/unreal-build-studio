@@ -54,14 +54,22 @@ const CardContent: React.FC<ProjectCardProps> = ({
         projectName={project.displayName}
         palette={palette}
       />
-      <div className="relative pl-[196px] @max-[760px]:pl-[116px] @max-[560px]:pl-[84px] pr-[14px] pt-[12px] pb-[14px] flex flex-col gap-[11px]">
-        <div className="flex items-center gap-[10px] min-w-0">
-          <h3
-            title={profile.uprojectPath}
-            className="m-0 min-w-0 flex-1 truncate text-[17px] leading-[24px] font-semibold tracking-[-0.01em] text-[var(--label-primary)]"
-          >
-            {project.displayName}
-          </h3>
+      <div className="relative pl-[152px] @max-[760px]:pl-[116px] @max-[560px]:pl-[84px] pr-[14px] pt-[10px] pb-[12px] flex flex-col gap-[9px]">
+        <div className="flex @max-[900px]:flex-wrap items-start gap-x-[12px] gap-y-[6px] min-w-0">
+          <div className="min-w-0 flex-1 flex @max-[900px]:contents flex-wrap items-center gap-x-[12px] gap-y-[6px]">
+            <h3
+              title={profile.uprojectPath}
+              className="m-0 min-w-0 @max-[900px]:flex-1 truncate text-[17px] leading-[30px] font-semibold tracking-[-0.01em] text-[var(--label-primary)]"
+            >
+              {project.displayName}
+            </h3>
+            <div className="min-w-0 @max-[900px]:order-last @max-[900px]:basis-full flex flex-wrap items-center gap-[6px]">
+              {project.gitRoot && <ProjectBranchChip project={project} />}
+              <ProjectVersionChip project={project} />
+              <ProjectSteamChip project={project} />
+              <ProjectDestinationChip project={project} />
+            </div>
+          </div>
           <div className="shrink-0 flex items-center gap-[2px]">
             <ProjectTools project={project} launchers={launchers} compilingCpp={compilingCpp} />
             <ProjectMenu
@@ -73,13 +81,6 @@ const CardContent: React.FC<ProjectCardProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-[6px] min-w-0">
-          {project.gitRoot && <ProjectBranchChip project={project} />}
-          <ProjectVersionChip project={project} />
-          <ProjectSteamChip project={project} />
-          <ProjectDestinationChip project={project} />
-        </div>
-
         <AnimatePresence mode="wait" initial={false}>
           {project.isRunning ? (
             <motion.div key="live" {...motionTokens.swap}>
@@ -89,7 +90,7 @@ const CardContent: React.FC<ProjectCardProps> = ({
             <motion.div
               key="idle"
               {...motionTokens.swap}
-              className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[10px] min-w-0"
+              className="flex flex-wrap items-center justify-between gap-x-[16px] gap-y-[8px] min-w-0"
             >
               {project.engine ? (
                 <ProjectRunBar project={project} />

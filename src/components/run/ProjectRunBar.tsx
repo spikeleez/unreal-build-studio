@@ -6,7 +6,7 @@ import { ForgeIconButton } from "../ForgeIconButton";
 import type { ProjectSlotProps } from "../hub/hubProject";
 import { BuildVerbButton } from "./BuildVerbButton";
 import { QueueNotice } from "./QueueNotice";
-import { SequenceButtons } from "./SequenceButtons";
+import { SequenceButton } from "./SequenceButton";
 import { SteamOnlyButton } from "./SteamOnlyButton";
 
 /** What a project can do in one click. */
@@ -22,7 +22,7 @@ export const ProjectRunBar: React.FC<ProjectSlotProps> = ({ project }) => {
         <BuildVerbButton profile={profile} action="build" />
         <BuildVerbButton profile={profile} action="build_and_steam" />
         <SteamOnlyButton profile={profile} />
-        <SequenceButtons profile={profile} />
+        <SequenceButton profile={profile} />
       </div>
       <QueueNotice profileId={profile.id} />
       {problem && (

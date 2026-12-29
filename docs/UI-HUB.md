@@ -12,15 +12,16 @@ other screen. Everything else is a **surface**: a single floating layer opened f
 ├──────────────────────────── Hub (one centered column) ──────────────────┤
 │  ⌄ UE 5.9                                                6 projetos  ⋯  │
 │ ┌ Project card ───────────────────────────────────────────────────────┐ │
-│ │ cover  Egg Smash                              tools (folder, UE…) ⋯ │ │
-│ │        [⎇ develop] [0.1.0.22] [Steam ●] [Drive ●]     ← chips      │ │
-│ │        [Build] [Build + Steam] [Só Steam] [sequences…]  ← run bar   │ │
-│ │        ✓ 0.1.0.21 · Development · há 3 h                ← status   │ │
+│ │ cover  Egg Smash [⎇ develop] [0.1.0.22] [Steam] [Drive]   tools ⋯   │ │
+│ │        [Build] [Build + Steam] [Só Steam] [sequence]    ← run bar   │ │
+│ │        ✓ 0.1.0.21 · Development · há 3 h                ← status    │ │
 │ └─────────────────────────────────────────────────────────────────────┘ │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
-A card has exactly these rows. While its build runs, the run bar and the status line are replaced
+A card has exactly these three rows, and in a wide window none of them wraps: a new option goes
+behind an arrow or a chip, not on a new row. The chips drop below the name only when they do not fit
+beside it. While its build runs, the run bar and the status line are replaced
 in place by the live panel (stages, progress, console, cancel, Steam Guard prompt). When it ends,
 the status line shows the result and the next useful action. Starting a build never navigates.
 
@@ -29,6 +30,10 @@ the status line shows the result and the next useful action. Starting a build ne
 - **The run bar holds verbs only.** One click starts the run with what the chips show. The arrow
   next to a verb holds per-run choices (platform, configuration, Steam branch, depots, which build
   to upload). Nothing the user needs only once goes there.
+- **A button does not repeat a chip.** Its Steam branch is written on it only when it differs from the
+  one on the Steam chip.
+- **One button for all sequences.** It runs the last one used; its arrow lists every sequence to run,
+  edit or create, so the card has the same height with one or ten.
 - Every other option goes in the `Avançado` block of its surface, closed by default.
 
 ## 2. Where each thing lives
@@ -36,7 +41,8 @@ the status line shows the result and the next useful action. Starting a build ne
 | Thing | Door | Presentation |
 | --- | --- | --- |
 | Build, build + Steam, only Steam, sequences | Run bar | Buttons + popover |
-| Edit a sequence (Shipping to default, Development to a dev branch) | Run bar | Surface `sequence` |
+| Run another sequence | Arrow of the sequence button | Popover |
+| Edit a sequence (Shipping to default, Development to a dev branch) | Arrow of the sequence button | Surface `sequence` |
 | Which finished build goes to Steam (history, Drive, folder, ZIP) | Arrow of Só Steam | Popover |
 | Publisher key of the default branch | Branch field of any Steam choice, surface `steam` | Inline (`SteamDefaultPublishField`) |
 | Branch of the build, pull yes/no | Branch chip | Popover |
