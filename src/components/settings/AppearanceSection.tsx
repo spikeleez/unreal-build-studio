@@ -13,6 +13,7 @@ import type { LayoutDensity, MotionLevel, TextSize } from "../../types/models";
 import { ForgeIconButton } from "../ForgeIconButton";
 import { ForgeSelect } from "../ForgeUI";
 import { SurfaceDisclosure, SurfaceRow } from "../surface/ForgeSurface";
+import { ParticleRows } from "./ParticleRows";
 import type { SettingsSectionProps } from "./settingsSection";
 
 interface LabeledOption<T> {
@@ -79,7 +80,7 @@ export const AppearanceSection: React.FC<SettingsSectionProps> = ({ revealed }) 
   return (
     <SurfaceDisclosure
       id="settings_appearance"
-      title={t("Tamanho, fonte e animações", "Size, font and animations")}
+      title={t("Aparência", "Appearance")}
       summary={scale === DEFAULT_UI_SCALE_PERCENT ? fontFamily : `${scale}%, ${fontFamily}`}
       icon={<Palette className="w-[15px] h-[15px]" />}
       revealed={revealed}
@@ -155,6 +156,7 @@ export const AppearanceSection: React.FC<SettingsSectionProps> = ({ revealed }) 
           {renderOptions(MOTION_LEVELS)}
         </ForgeSelect>
       </SurfaceRow>
+      <ParticleRows />
     </SurfaceDisclosure>
   );
 };

@@ -40,6 +40,11 @@ export interface SurfaceDefinition<K extends SurfaceId> {
   icon: React.FC<{ className?: string }>;
   /** Widest size in px. It shrinks with the window. */
   width: number;
+  /**
+   * Fixed height in px, for a window made of sections that open in place, so it stays still while they
+   * do. Without it the window follows its content. It shrinks with the app window too.
+   */
+  height?: number;
 }
 
 export type SurfaceRegistry = { [K in SurfaceId]: SurfaceDefinition<K> };
@@ -124,6 +129,7 @@ export const SURFACE_REGISTRY: SurfaceRegistry = {
     title: { pt: "Ajustes", en: "Settings" },
     icon: Settings,
     width: 760,
+    height: 720,
   },
   steam: {
     component: SteamSurface,

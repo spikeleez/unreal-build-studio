@@ -9,7 +9,7 @@ import { formatRelativePtBr } from "../../utils/format";
 import { getParentDir } from "../../utils/paths";
 import { ForgeIconButton } from "../ForgeIconButton";
 import { ForgeButton } from "../ForgeUI";
-import { SurfaceDisclosure, SurfaceRow, SurfaceToggleRow } from "../surface/ForgeSurface";
+import { SurfaceDisclosure, SurfaceReveal, SurfaceRow, SurfaceToggleRow } from "../surface/ForgeSurface";
 import { McpClientRows } from "./McpClientRows";
 import type { SettingsSectionProps } from "./settingsSection";
 import { useSettingsEditor } from "./useSettingsEditor";
@@ -142,7 +142,9 @@ export const McpSection: React.FC<SettingsSectionProps> = ({ revealed }) => {
         checked={enabled}
         onChange={(v) => void patchSettings({ mcp: { ...settings.mcp, enabled: v } })}
       />
-      {enabled && <McpServerDetails />}
+      <SurfaceReveal open={enabled}>
+        <McpServerDetails />
+      </SurfaceReveal>
     </SurfaceDisclosure>
   );
 };
