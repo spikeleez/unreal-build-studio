@@ -928,7 +928,7 @@ export interface GlobalSettings {
   engineOrder?: string[];
   hiddenEngines?: string[];
   appAccent?: ProfileAccentColor;
-  ambientParticles?: boolean;
+  particles?: ParticleSettings;
   appearance?: AppearanceSettings;
   mcp?: McpSettings;
   outputChannels?: string[];
@@ -937,6 +937,28 @@ export interface GlobalSettings {
   hasCompletedAutoDiscovery?: boolean;
   cloudAccounts?: CloudAccount[];
   googleOauthClientId?: string;
+}
+
+export type ParticleColorMode = "solid" | "rainbow";
+
+export type ParticleStyle = "echo" | "magnet" | "ripples" | "swirl";
+
+/** Everything but `spacing` (pixels) is a percentage. */
+export interface ParticleSettings {
+  enabled: boolean;
+  colorMode: ParticleColorMode;
+  color: string;
+  colorSpeed: number;
+  opacity: number;
+  spacing: number;
+  size: number;
+  style: ParticleStyle;
+  radius: number;
+  force: number;
+  waveStrength: number;
+  waveSpeed: number;
+  persistence: number;
+  clickWave: boolean;
 }
 
 export interface McpSettings {

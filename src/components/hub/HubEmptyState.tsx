@@ -12,7 +12,10 @@ export const HubEmptyState: React.FC<{ onDetect: () => void; onAddEngine: () => 
   return (
     <div className="min-h-[60vh] flex flex-col items-center justify-center gap-[16px] text-center">
       <BrandIconUnreal className="w-[34px] h-[34px] text-[var(--label-tertiary)]" />
-      <p className="m-0 max-w-[360px] text-[14px] leading-[21px] text-[var(--label-secondary)]">
+      <p
+        data-particle-shield
+        className="m-0 max-w-[360px] text-[14px] leading-[21px] text-[var(--label-secondary)]"
+      >
         {t(
           "Nenhuma Unreal Engine no Hub. Procure no PC ou escolha a pasta da engine.",
           "No Unreal Engine in the Hub. Search this PC or choose the engine folder."

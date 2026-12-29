@@ -8,13 +8,14 @@ import { DataSection } from "./DataSection";
 import { EnvironmentSection } from "./EnvironmentSection";
 import { GeneralSection } from "./GeneralSection";
 import { McpSection } from "./McpSection";
-import { ParticlesToggle } from "./ParticlesToggle";
+import { ParticlesSection } from "./ParticlesSection";
 import type { SettingsSectionProps } from "./settingsSection";
 import { ThemePicker } from "./ThemePicker";
 import { UpdatesSection } from "./UpdatesSection";
 
 const SECTIONS: readonly { id: SettingsSectionId; component: React.FC<SettingsSectionProps> }[] = [
   { id: "appearance", component: AppearanceSection },
+  { id: "particles", component: ParticlesSection },
   { id: "general", component: GeneralSection },
   { id: "alerts", component: AlertsSection },
   { id: "accounts", component: AccountsSection },
@@ -26,10 +27,7 @@ const SECTIONS: readonly { id: SettingsSectionId; component: React.FC<SettingsSe
 
 export const SettingsSurface: React.FC<SurfaceProps<"settings">> = ({ params }) => (
   <SurfaceBody>
-    <div className="flex flex-col gap-[10px]">
-      <ThemePicker />
-      <ParticlesToggle />
-    </div>
+    <ThemePicker />
     <div className="flex flex-col gap-[8px]">
       {SECTIONS.map(({ id, component: Section }) => (
         <Section key={id} revealed={params.section === id} />

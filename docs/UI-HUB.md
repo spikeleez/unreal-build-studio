@@ -170,8 +170,14 @@ Rules for a slot:
 - Buttons, chips, selects and fields have no border: the fill alone draws them, and a field shows the accent
   border only while focused. Borders are for containers (cards, windows, lists).
 - One neutral button per card. Solid color is for the action that ends a popover or a surface.
-- `src/components/particles/` draws the optional dots behind the Hub: a pure simulation (a new behavior is a
-  new `Force`), its renderer and the canvas. It is the only decoration that moves on its own.
+- `src/components/particles/` draws the optional dashes behind the Hub: a pure simulation (a new behavior is a
+  new `Influence`), its renderer and the canvas. They show only around a moving pointer, step aside, ripple
+  outwards and settle back, and nothing is drawn while the pointer rests. No lines between them, and never gathered
+  under the pointer. Text that sits directly on the window background carries `data-particle-shield`, which
+  keeps them off it (`"box"` for an element with a translucent fill).
+  They are off by default. **Ajustes › Partículas no fundo** turns them on and changes color (one color or RGB),
+  look and motion, with a live preview. A new motion style is an entry in `STYLE_INFLUENCES`, a new slider is an
+  entry in `ParticlesSection`.
 - A running build only shows in its card and progress bar. The window never changes color with a run.
 - Text: sentence case, no headlines, no explanations of how the app works, no numbered steps.
 - State changes fade in place with `useMotionTokens`. Size never

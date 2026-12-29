@@ -1,5 +1,6 @@
 import React from "react";
 import { ParticleBackground } from "./components/particles/ParticleBackground";
+import { resolveParticleSettings } from "./components/particles/particleSettings";
 import { MotionPreferenceProvider } from "./components/motion/MotionPreference";
 import { AppTitleBar } from "./components/shell/AppTitleBar";
 import { StartupSplash } from "./components/StartupSplash";
@@ -17,7 +18,8 @@ export const App: React.FC = () => {
   const { booting, startup, language, closeFlow, appearance } = controller;
   const settings = controller.settingsState.settings;
   const ready = !booting && Boolean(settings) && Boolean(controller.profilesState.activeProfile);
-  const particles = settings?.ambientParticles !== false && appearance.resolvedMotionLevel !== "off";
+  const particles = resolveParticleSettings(settings?.particles);
+  const showParticles = particles.enabled && appearance.resolvedMotionLevel !== "off";
 
   return (
     <I18nProvider language={language}>
@@ -25,7 +27,9 @@ export const App: React.FC = () => {
         <div className="relative h-screen w-screen overflow-hidden flex flex-col pt-[44px] forge-ambient-window text-[var(--label-primary)]">
           {ready ? (
             <AppControllerProvider controller={controller}>
-              {particles && <ParticleBackground theme={normalizeThemeMode(settings?.theme)} />}
+              {showParticles && (
+                <ParticleBackground settings={particles} theme={normalizeThemeMode(settings?.theme)} />
+              )}
               <MainWindow />
               <AppGlobalModals />
               <AppNotificationStack />

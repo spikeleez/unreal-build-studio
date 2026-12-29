@@ -1,10 +1,8 @@
-## [v3.2.0] — Build de plugins
+## [v3.2.1] — Hotfix · Partículas novas e conteúdo do pacote do plugin
 
-### Novidades
+### Correções
 
-- **Plugins no Hub**: uma seção nova, separada das engines, com um card para cada plugin da Unreal. O ícone do plugin ocupa a lateral do card, ampliado sem perder a nitidez, ou dá lugar a uma peça de quebra-cabeça quando ele ainda está com o ícone padrão.
-- **Adicionar em poucos cliques**: em **Adicionar › Plugin**, o app mostra os plugins dos projetos deste PC. Cada um aparece uma vez, mesmo com cópias em vários projetos, e você escolhe de qual projeto usar. Também dá para apontar o arquivo `.uplugin`.
-- **Um plugin, várias versões da Unreal**: o botão **Empacotar** pergunta a versão e gera um pacote para cada uma. Depois, um clique repete a última escolha. Só aparecem as engines instaladas pelo Epic Games Launcher.
-- **Opções do pacote**: plataformas, pronto para usar ou só o código-fonte (como a Fab pede), conferência dos includes, pasta de destino e `.zip`.
-- **Plugins que dependem de outros do projeto** são empacotados a partir da Unreal 5.8.
-- **Mesma fila das builds**: progresso no card, cancelar, tentar de novo, log e histórico em **Atividade**.
+- **Partículas novas no fundo**: traços que se afastam do mouse, formam ondas conforme o movimento e voltam para o lugar. Somem com o mouse parado e não passam por cima dos textos.
+- **Desligadas por padrão**: ligue em **Ajustes › Partículas no fundo**.
+- **Do seu jeito**: cor única ou RGB, que muda sozinha, opacidade, espaçamento, tamanho, quatro animações e a força e a velocidade das ondas, com uma prévia ao vivo. **Restaurar padrão** desfaz tudo em um clique.
+- **Conteúdo do pacote à vista**: o card do plugin mostra se o pacote sai pronto para usar ou só com o código-fonte, e um clique troca. A janela de adicionar plugin tem a mesma escolha.

@@ -45,14 +45,28 @@ export const HubGroupSection: React.FC<HubGroupSectionProps> = ({
               collapsed ? "" : "rotate-90"
             }`}
           />
-          <span className="shrink-0 flex items-center text-[var(--label-secondary)]">{icon}</span>
-          <h2 className="m-0 shrink-0 text-[13px] leading-[17px] font-semibold text-[var(--label-primary)]">
+          <span
+            data-particle-shield
+            className="shrink-0 flex items-center text-[var(--label-secondary)]"
+          >
+            {icon}
+          </span>
+          <h2
+            data-particle-shield
+            className="m-0 shrink-0 text-[13px] leading-[17px] font-semibold text-[var(--label-primary)]"
+          >
             {title}
           </h2>
-          <span className="min-w-0 flex-1 truncate text-[12px] leading-[16px] text-[var(--label-tertiary)]">
+          <span
+            data-particle-shield
+            className="min-w-0 flex-1 truncate text-[12px] leading-[16px] text-[var(--label-tertiary)]"
+          >
             {detail}
           </span>
-          <span className="shrink-0 text-[12px] leading-[16px] tabular-nums text-[var(--label-secondary)]">
+          <span
+            data-particle-shield
+            className="shrink-0 text-[12px] leading-[16px] tabular-nums text-[var(--label-secondary)]"
+          >
             {summary}
           </span>
         </button>
@@ -84,6 +98,7 @@ export const EmptyGroupButton: React.FC<{
 }> = ({ icon, children, onClick }) => (
   <button
     type="button"
+    data-particle-shield="box"
     onClick={onClick}
     className="h-[64px] rounded-[18px] bg-[var(--fill-tertiary)] flex items-center justify-center gap-[8px] text-[13px] leading-[17px] text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)] cursor-pointer transition-colors"
   >

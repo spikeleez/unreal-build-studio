@@ -232,7 +232,7 @@ export const SurfaceDisclosure: React.FC<SurfaceDisclosureProps> = ({
             exit={{ height: 0, opacity: 0 }}
             transition={motionTokens.disclosure}
             onAnimationComplete={revealContent}
-            className="overflow-hidden"
+            className="overflow-clip"
           >
             <div
               className={

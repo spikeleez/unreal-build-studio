@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React from "react";
 import { Bell, Play } from "lucide-react";
 import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
@@ -6,6 +6,7 @@ import { useProjectName } from "../../app/hooks/useProjectName";
 import { useI18n } from "../../i18n";
 import type { NotificationMode, NotificationSoundPreset } from "../../types/models";
 import { playNotificationSound } from "../../utils/sound";
+import { ForgeSlider } from "../ForgeSlider";
 import { ForgeButton, ForgeSelect } from "../ForgeUI";
 import { SurfaceDisclosure, SurfaceRow, SurfaceToggleRow } from "../surface/ForgeSurface";
 import type { SettingsSectionProps } from "./settingsSection";
@@ -26,42 +27,6 @@ const SOUNDS: readonly { id: NotificationSoundPreset; pt: string; en: string }[]
 ];
 
 const DEFAULT_VOLUME = 75;
-
-const VolumeSlider: React.FC<{ value: number; onCommit: (value: number) => void }> = ({
-  value,
-  onCommit,
-}) => {
-  const { t } = useI18n();
-  const [draft, setDraft] = useState<number | null>(null);
-  const shown = draft ?? value;
-
-  const commit = () => {
-    if (draft === null) return;
-    setDraft(null);
-    if (draft !== value) onCommit(draft);
-  };
-
-  return (
-    <>
-      <input
-        type="range"
-        aria-label={t("Volume", "Volume")}
-        min={0}
-        max={100}
-        step={5}
-        value={shown}
-        onChange={(e) => setDraft(Number(e.target.value))}
-        onPointerUp={commit}
-        onKeyUp={commit}
-        onBlur={commit}
-        className="w-[160px] accent-[var(--profile-accent)] cursor-pointer"
-      />
-      <span className="w-[36px] text-right text-[12px] leading-[16px] tabular-nums text-[var(--label-secondary)]">
-        {shown}%
-      </span>
-    </>
-  );
-};
 
 export const AlertsSection: React.FC<SettingsSectionProps> = ({ revealed }) => {
   const { t } = useI18n();
@@ -148,7 +113,10 @@ export const AlertsSection: React.FC<SettingsSectionProps> = ({ revealed }) => {
       )}
       {hasSound && (
         <SurfaceRow label={t("Volume", "Volume")}>
-          <VolumeSlider
+          <ForgeSlider
+            label={t("Volume", "Volume")}
+            min={0}
+            max={100}
             value={volume}
             onCommit={(next) => {
               void patchSettings({ notificationVolume: next });
