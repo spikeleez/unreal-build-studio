@@ -3,7 +3,6 @@ import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
 import { useEscapeLayer } from "../hooks/useEscapeLayer";
 import { useLatestRef } from "../hooks/useLatestRef";
-import { useProjectAccentProps } from "./ProjectAccent";
 import { useMotionTokens } from "./motion/MotionPreference";
 
 export type ForgePopoverAlign = "start" | "end";
@@ -11,6 +10,8 @@ export type ForgePopoverAlign = "start" | "end";
 export interface ForgePopoverProps {
   open: boolean;
   anchorRef: React.RefObject<HTMLElement | null>;
+  /** Element the panel lines up with, when the trigger is only a part of it. */
+  alignRef?: React.RefObject<HTMLElement | null>;
   onClose: () => void;
   children: React.ReactNode;
   align?: ForgePopoverAlign;
@@ -79,6 +80,7 @@ function computePlacement(
 export const ForgePopover: React.FC<ForgePopoverProps> = ({
   open,
   anchorRef,
+  alignRef = anchorRef,
   onClose,
   children,
   align = "start",
@@ -91,13 +93,12 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
   ariaMultiselectable,
 }) => {
   const motionTokens = useMotionTokens();
-  const accent = useProjectAccentProps();
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useLatestRef(onClose);
   const [placement, setPlacement] = useState<PopoverPlacement | null>(null);
 
   const updatePlacement = useCallback(() => {
-    const anchor = anchorRef.current;
+    const anchor = alignRef.current;
     const panel = panelRef.current;
     if (!anchor || !panel) return;
     const rect = anchor.getBoundingClientRect();
@@ -114,7 +115,7 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
         ? prev
         : next
     );
-  }, [align, anchorRef, offset, width]);
+  }, [align, alignRef, offset, width]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -129,7 +130,7 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
     const panel = panelRef.current;
     const resizeObserver = new ResizeObserver(() => updatePlacement());
     if (panel) resizeObserver.observe(panel);
-    if (anchorRef.current) resizeObserver.observe(anchorRef.current);
+    if (alignRef.current) resizeObserver.observe(alignRef.current);
     window.addEventListener("resize", updatePlacement);
     window.addEventListener("scroll", updatePlacement, true);
     return () => {
@@ -137,7 +138,7 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
       window.removeEventListener("resize", updatePlacement);
       window.removeEventListener("scroll", updatePlacement, true);
     };
-  }, [anchorRef, open, updatePlacement]);
+  }, [alignRef, anchorRef, open, updatePlacement]);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -167,16 +168,13 @@ export const ForgePopover: React.FC<ForgePopoverProps> = ({
           role={role}
           aria-multiselectable={ariaMultiselectable}
           {...motionTokens.popover}
-          className={`fixed z-[60] overflow-y-auto overscroll-contain rounded-[13px] border border-[var(--glass-border)] bg-[var(--glass-bg)] shadow-[var(--shadow-popover)] ${accent.className} ${className}`}
+          className={`fixed z-[60] overflow-y-auto overscroll-contain rounded-[13px] border border-[var(--popover-border)] bg-[var(--surface-popover)] shadow-[var(--shadow-popover)] ${className}`}
           style={{
-            ...accent.style,
             top: placement?.top ?? -9999,
             left: placement?.left ?? -9999,
             width: placement?.width,
             minWidth,
             maxHeight: placement?.maxHeight,
-            transformOrigin: placement?.placeAbove ? "bottom center" : "top center",
-            backdropFilter: "blur(10px)",
           }}
         >
           {children}

@@ -111,7 +111,7 @@ export const AccountsSection: React.FC<SettingsSectionProps> = ({ revealed }) =>
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="w-full min-h-[42px] px-[14px] flex items-center gap-[12px] text-left text-[12.5px] leading-[16px] font-medium text-[var(--profile-ink)] cursor-pointer hover:bg-[var(--fill-primary)] transition-colors"
+          className="w-full min-h-[42px] px-[14px] flex items-center gap-[12px] text-left text-[12.5px] leading-[16px] font-medium text-[var(--profile-ink)] cursor-pointer hover:bg-[var(--fill-hover)] transition-colors"
         >
           <Plus className="w-[16px] h-[16px] mx-[1px] shrink-0" />
           {t("Conectar outra conta do Google Drive", "Connect another Google Drive account")}

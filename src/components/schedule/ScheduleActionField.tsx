@@ -27,7 +27,6 @@ export const ScheduleActionField: React.FC<{
       key={id}
       role="radio"
       variant="outlined"
-      indicatorId="schedule-action"
       active={active}
       onClick={() => onChange(next)}
       className="h-[34px] px-[13px] rounded-[10px] text-[12px] font-medium"

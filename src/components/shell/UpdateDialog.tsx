@@ -99,7 +99,7 @@ export const UpdateDialog: React.FC<UpdateDialogProps> = ({
           className="h-[4px] w-full rounded-full bg-[var(--fill-primary)] overflow-hidden"
         >
           <div
-            className="h-full rounded-full forge-progress-gradient transition-[width] duration-200"
+            className="h-full rounded-full forge-progress-fill transition-[width] duration-200"
             style={{ width: `${Math.max(4, percent)}%` }}
           />
         </div>

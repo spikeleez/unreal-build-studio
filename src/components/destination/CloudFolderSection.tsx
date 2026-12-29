@@ -39,7 +39,7 @@ const FolderList: React.FC<{ browser: CloudFolderBrowser }> = ({ browser }) => {
                   className={`max-w-[200px] truncate px-[6px] py-[3px] rounded-[7px] text-[12px] leading-[16px] transition-colors ${
                     isLast
                       ? "font-semibold text-[var(--label-primary)]"
-                      : "text-[var(--label-secondary)] enabled:cursor-pointer enabled:hover:text-[var(--label-primary)] enabled:hover:bg-[var(--fill-primary)]"
+                      : "text-[var(--label-secondary)] enabled:cursor-pointer enabled:hover:text-[var(--label-primary)] enabled:hover:bg-[var(--fill-hover)]"
                   }`}
                 >
                   {crumb.name}
@@ -73,7 +73,7 @@ const FolderList: React.FC<{ browser: CloudFolderBrowser }> = ({ browser }) => {
               key={folder.id}
               type="button"
               onClick={() => browser.openFolder(folder)}
-              className="w-full px-[8px] py-[7px] rounded-[9px] flex items-center gap-[9px] text-left cursor-pointer hover:bg-[var(--fill-primary)] transition-colors"
+              className="w-full px-[8px] py-[7px] rounded-[9px] flex items-center gap-[9px] text-left cursor-pointer hover:bg-[var(--fill-hover)] transition-colors"
             >
               <Folder className="w-[15px] h-[15px] shrink-0 text-[var(--profile-ink)]" />
               <span className="min-w-0 flex-1 truncate text-[12.5px] leading-[16px] text-[var(--label-primary)]">
@@ -202,7 +202,7 @@ export const CloudFolderSection: React.FC<CloudFolderSectionProps> = ({
   const { t } = useI18n();
   if (accounts.length === 0) {
     return (
-      <div className="rounded-[13px] border border-dashed border-[var(--border-control)] px-[16px] py-[22px] flex flex-col items-center gap-[12px] text-center">
+      <div className="rounded-[13px] border border-dashed border-[var(--divider-strong)] px-[16px] py-[22px] flex flex-col items-center gap-[12px] text-center">
         <BrandIconDrive className="w-[22px] h-[22px] text-[var(--label-secondary)]" />
         <span className="text-[12.5px] leading-[17px] text-[var(--label-secondary)]">
           {t("Nenhuma conta conectada neste PC.", "No account connected on this PC.")}

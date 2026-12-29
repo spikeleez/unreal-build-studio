@@ -1,11 +1,3 @@
-import type { ProfileAccentColor, ThemeMode } from "../../types/models";
-import { normalizeThemeMode } from "../../utils/format";
-
-export function applyRootAppearance(theme: ThemeMode, accent: ProfileAccentColor) {
-  document.documentElement.setAttribute("data-theme", normalizeThemeMode(theme));
-  document.documentElement.setAttribute("data-accent", accent);
-}
-
 export function formatDurationClock(totalSecs: number): string {
   const s = Math.max(0, Math.floor(totalSecs));
   const hrs = Math.floor(s / 3600);

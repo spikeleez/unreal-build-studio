@@ -1,5 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import type React from "react";
+import { useCallback, useMemo, useState } from "react";
 import { api } from "../api/tauri";
 import { tx } from "../i18n";
 import { useAutomationRunEvents } from "../hooks/useAutomationRunEvents";
@@ -12,7 +11,6 @@ import type { McpProfilesChangedEvent } from "../types/mcp";
 import type {
   BuildHistoryEntry,
   GlobalSettings,
-  ProfileAccentColor,
   ThemeMode,
 } from "../types/models";
 import { computeVisibleEngines } from "../utils/engines";
@@ -22,7 +20,7 @@ import { useUiScaleShortcuts } from "./appearance/useUiScaleShortcuts";
 import { useActiveProject } from "./hooks/useActiveProject";
 import { useAppCloseFlow } from "./hooks/useAppCloseFlow";
 import { useAppUpdates } from "./hooks/useAppUpdates";
-import { useAuraState } from "./hooks/useAuraState";
+import { useRootTheme } from "./hooks/useRootTheme";
 import { useAutoDetect } from "./hooks/useAutoDetect";
 import { useCppCompile } from "./hooks/useCppCompile";
 import { useEnvironmentStatus } from "./hooks/useEnvironmentStatus";
@@ -44,7 +42,6 @@ import { useTraySnapshotSync } from "./hooks/useTraySnapshotSync";
 import { useVersionConflicts } from "./hooks/useVersionConflicts";
 import { useWorkspaceBootstrap } from "./hooks/useWorkspaceBootstrap";
 import { describeMcpProfileChange } from "./services/mcpNotifications";
-import { runAccentRevealTransition, runThemeRevealTransition } from "./services/themeTransition";
 import type { OpenSurface } from "./surfaces/surfaceTypes";
 import { countOf } from "../utils/plural";
 
@@ -135,7 +132,7 @@ export function useAppController() {
     project.ghSummary,
     surface?.id ?? null
   );
-  const aura = useAuraState(settings, pipeline, surface?.id === "settings");
+  useRootTheme(settings?.theme);
   const closeFlow = useAppCloseFlow(settings, pipeline.isRunning, persistSettings);
 
   const showReleaseNotes = useCallback(() => showSurface("release_notes"), [showSurface]);
@@ -237,27 +234,10 @@ export function useAppController() {
     showToast(t("Ajustes alterados via MCP.", "Settings changed through MCP."));
   });
 
-  const themeChangeInFlightRef = useRef(false);
-  const changeTheme = async (theme: ThemeMode, event?: React.MouseEvent<HTMLButtonElement>) => {
-    if (!settings || themeChangeInFlightRef.current) return;
-    if (normalizeThemeMode(settings.theme) === theme) return;
-    themeChangeInFlightRef.current = true;
+  const changeTheme = async (theme: ThemeMode) => {
+    if (!settings || normalizeThemeMode(settings.theme) === theme) return;
     const next = { ...settings, theme };
-    try {
-      await runThemeRevealTransition(theme, event?.currentTarget, () => setSettings(next));
-      await api.saveGlobalSettings(next).catch(() => {});
-    } finally {
-      themeChangeInFlightRef.current = false;
-    }
-  };
-
-  const changeAppAccent = async (
-    appAccent: ProfileAccentColor,
-    event?: React.MouseEvent<HTMLButtonElement>
-  ) => {
-    if (!settings || (settings.appAccent || "mint") === appAccent) return;
-    const next = { ...settings, appAccent };
-    await runAccentRevealTransition(appAccent, event?.currentTarget, () => setSettings(next));
+    setSettings(next);
     await api.saveGlobalSettings(next).catch(() => {});
   };
 
@@ -305,11 +285,10 @@ export function useAppController() {
     profileImport,
     closeFlow,
     traySnapshot,
-    aura,
     history,
     setHistory,
     surfaces: { surface, openSurface, closeSurface },
-    actions: { changeTheme, changeAppAccent, rescanEnvironment },
+    actions: { changeTheme, rescanEnvironment },
   };
 }
 

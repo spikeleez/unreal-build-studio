@@ -72,7 +72,7 @@ const PackageRow: React.FC<{
       title={build.gitCommitSubject || build.location}
       onClick={onSelect}
       className={`w-full shrink-0 rounded-[9px] px-[10px] py-[7px] flex items-center gap-[10px] text-left cursor-pointer transition-colors ${
-        selected ? "bg-[var(--profile-soft)]" : "hover:bg-[var(--fill-hover)]"
+        selected ? "bg-[var(--fill-selected)]" : "hover:bg-[var(--fill-hover)]"
       }`}
     >
       <span

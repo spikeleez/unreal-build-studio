@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/tauri";
 import { useTauriEvent } from "../../hooks/useTauriEvent";
 import type { AppUpdaterSnapshot, TrayOpenedEvent, TraySnapshot } from "../../types/models";
-import { applyRootAppearance } from "./trayFormatting";
+import { applyRootTheme } from "../../app/services/rootTheme";
 
 export interface TrayPopupModel {
   snapshot: TraySnapshot | null;
@@ -26,7 +26,7 @@ export function useTrayPopupModel(): TrayPopupModel {
     if (!next) return;
     setSnapshot(next);
     setLiveElapsed(next.elapsedSecs || 0);
-    applyRootAppearance(next.theme, next.accentColor);
+    applyRootTheme(next.theme);
   }, []);
 
   const refresh = useCallback(() => {

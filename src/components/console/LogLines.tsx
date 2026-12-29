@@ -41,7 +41,7 @@ export const LogLines: React.FC<{
           const { scrollHeight, scrollTop, clientHeight } = e.currentTarget;
           setFollowing(scrollHeight - scrollTop - clientHeight < FOLLOW_THRESHOLD_PX);
         }}
-        className="h-full overflow-y-auto overscroll-contain rounded-[13px] border border-[var(--divider)] bg-[var(--surface-code)] px-[14px] py-[12px] outline-none focus-visible:border-[var(--profile-border)]"
+        className="h-full overflow-y-auto overscroll-contain rounded-[13px] border border-[var(--divider)] bg-[var(--surface-code)] px-[14px] py-[12px] outline-none focus-visible:border-[var(--divider-strong)]"
       >
         {lines.length === 0 ? (
           <p className="m-0 text-[12px] leading-[17px] text-[var(--label-secondary)]">{emptyText}</p>

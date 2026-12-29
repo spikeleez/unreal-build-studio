@@ -80,7 +80,6 @@ export const PullQuestion: React.FC<PullQuestionProps> = ({
           {question}
         </span>
         <ForgeSegmentedControl<Answer>
-          layoutId={`pull-before-build-${profileId}`}
           label={question}
           className="!h-[32px] w-[132px] shrink-0"
           options={[

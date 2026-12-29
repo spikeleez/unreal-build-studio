@@ -1,6 +1,5 @@
 import React from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { api } from "../../api/tauri";
 import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { BuildHistoryEntry } from "../../types/models";
@@ -29,7 +28,7 @@ const LINK_CLASS =
 
 function useStatusActions(project: HubProject, entry: BuildHistoryEntry): StatusAction[] {
   const { t } = useI18n();
-  const { openSurface, retryRun, showToast, steamSessions } = useWorkspace();
+  const { openSurface, retryRun, steamSessions } = useWorkspace();
   const releaseActions = useSteamRelease(entry);
 
   const missing = findMissingDeliveries(entry, project.profile);
@@ -67,14 +66,6 @@ function useStatusActions(project: HubProject, entry: BuildHistoryEntry): Status
   const driveLink = entry.cloudUploads?.find((upload) => upload.webViewLink)?.webViewLink;
   if (driveLink) {
     actions.push({ id: "drive", label: "Drive", run: () => void openUrl(driveLink) });
-  }
-  if (entry.outputPath) {
-    actions.push({
-      id: "folder",
-      label: t("Abrir pasta", "Open folder"),
-      run: () =>
-        void api.openFolderInExplorer(entry.outputPath).catch((e) => showToast(String(e))),
-    });
   }
   return actions;
 }

@@ -62,7 +62,7 @@ export const NotificationsSurface: React.FC<SurfaceProps<"notifications">> = () 
         ))}
       >
         {targets.length === 0 ? (
-          <div className="rounded-[13px] border border-dashed border-[var(--border-control)] px-[16px] py-[26px] text-center text-[12.5px] leading-[17px] text-[var(--label-secondary)]">
+          <div className="rounded-[13px] border border-dashed border-[var(--divider-strong)] px-[16px] py-[26px] text-center text-[12.5px] leading-[17px] text-[var(--label-secondary)]">
             {t("Nenhum canal ainda.", "No channel yet.")}
           </div>
         ) : (

@@ -20,12 +20,11 @@ function formatMinutes(minutes: number): string {
 
 const MinutesField: React.FC<{
   label: string;
-  layoutId: string;
   presets: readonly number[];
   min: number;
   value: number;
   onChange: (minutes: number) => void;
-}> = ({ label, layoutId, presets, min, value, onChange }) => {
+}> = ({ label, presets, min, value, onChange }) => {
   const { t } = useI18n();
   const otherLabel = t("Outro intervalo em minutos", "Another interval in minutes");
   return (
@@ -36,7 +35,6 @@ const MinutesField: React.FC<{
             key={minutes}
             role="radio"
             variant="outlined"
-            indicatorId={layoutId}
             active={minutes === value}
             onClick={() => onChange(minutes)}
             className={CHIP_CLASS}
@@ -81,7 +79,6 @@ export const ScheduleTriggerField: React.FC<{
   return (
     <div className="flex flex-col gap-[14px]">
       <ForgeSegmentedControl
-        layoutId="schedule-trigger"
         label={t("Quando rodar", "When to run")}
         options={kinds}
         value={trigger.kind}
@@ -130,7 +127,6 @@ export const ScheduleTriggerField: React.FC<{
       {trigger.kind === "interval" && (
         <MinutesField
           label={t("A cada", "Every")}
-          layoutId="schedule-interval"
           presets={INTERVAL_PRESETS}
           min={MIN_INTERVAL_MINUTES}
           value={trigger.everyMinutes}
@@ -140,7 +136,6 @@ export const ScheduleTriggerField: React.FC<{
       {trigger.kind === "git_commit" && (
         <MinutesField
           label={t("Procurar commits novos a cada", "Look for new commits every")}
-          layoutId="schedule-poll"
           presets={POLL_PRESETS}
           min={MIN_POLL_MINUTES}
           value={trigger.pollMinutes}

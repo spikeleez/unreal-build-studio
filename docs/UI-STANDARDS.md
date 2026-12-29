@@ -119,12 +119,11 @@ only when no existing one fits, and then every surface uses it.
 ## 8. Motion
 
 - Use the tokens from `useMotionTokens()` (`popover`, `dialog`, `disclosure`, `swap`, ...).
-- Do not put CSS `hover:scale-*` on bordered or rounded elements (WebView2 blurs and
-  clips them). Animate the inner glyph with the `press` variants instead.
+- Motion is quiet: windows fade in with a few pixels of travel, everything else only fades. No springs,
+  no `scale`, no hover or press movement, no looping decoration besides the optional background particles.
 - Selection never changes a control's size: keep the same `font-weight` in both states and use
   `transition-colors`, never `transition-all` (it animates weight and box-shadow and makes
-  tabs flicker). Draw the selected state with `ForgeChoiceButton` or `ActiveIndicator`, so the
-  highlight slides between options instead of popping.
+  tabs flicker). Draw the selected state with `ForgeChoiceButton`, whose highlight fades in.
 
 ## 9. Before opening a PR
 

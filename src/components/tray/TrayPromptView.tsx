@@ -4,9 +4,9 @@ import { motion, MotionConfig } from "motion/react";
 import { api } from "../../api/tauri";
 import { I18nProvider } from "../../i18n";
 import type { TraySnapshot } from "../../types/models";
-import { MODAL_SPRING } from "../MotionPrimitives";
+import { PREMIUM_EASE } from "../motion/motionTokens";
 import { RunningTaskPrompt } from "./RunningTaskPrompt";
-import { applyRootAppearance } from "./trayFormatting";
+import { applyRootTheme } from "../../app/services/rootTheme";
 import { useWindowHeightReporter } from "./useWindowHeightReporter";
 
 export const TrayPromptView: React.FC = () => {
@@ -26,7 +26,7 @@ export const TrayPromptView: React.FC = () => {
       if (s) {
         setSnapshot(s);
         setLiveElapsed(s.elapsedSecs || 0);
-        applyRootAppearance(s.theme, s.accentColor);
+        applyRootTheme(s.theme);
       }
     });
     api.getActivePrompt().then((p) => {
@@ -37,7 +37,7 @@ export const TrayPromptView: React.FC = () => {
     listen<TraySnapshot>("tray-snapshot-updated", (ev) => {
       setSnapshot(ev.payload);
       setLiveElapsed(ev.payload.elapsedSecs || 0);
-      applyRootAppearance(ev.payload.theme, ev.payload.accentColor);
+      applyRootTheme(ev.payload.theme);
     }).then((u) => unsubs.push(u));
 
     listen<{ kind: string; profileId?: string | null }>(
@@ -66,9 +66,9 @@ export const TrayPromptView: React.FC = () => {
         <div className="p-[14px] w-[604px] select-none bg-transparent">
           <motion.div
             ref={reportHeightRef}
-            initial={{ opacity: 0, scale: 0.96, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={MODAL_SPRING}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.16, ease: PREMIUM_EASE }}
           >
             {(prompt.kind === "confirm-exit-active" ||
               prompt.kind === "confirm-cancel") && (

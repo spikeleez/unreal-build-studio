@@ -55,7 +55,7 @@ export const CppCompileStrip: React.FC<{
       {!compile.done && (
         <div className="h-[3px] rounded-full bg-[var(--fill-hover)] overflow-hidden">
           <div
-            className="h-full rounded-full forge-progress-gradient transition-[width] duration-300 ease-out"
+            className="h-full rounded-full forge-progress-fill transition-[width] duration-300 ease-out"
             style={{ width: `${Math.max(4, Math.min(100, compile.percent))}%` }}
           />
         </div>

@@ -3,11 +3,11 @@ import React from "react";
 export type TrayButtonVariant = "primary" | "secondary" | "danger";
 
 const BUTTON_VARIANT_CLASSES: Record<TrayButtonVariant, string> = {
-  primary: "forge-btn-primary hover:brightness-105 active:brightness-95",
+  primary: "forge-btn-primary",
   secondary:
-    "bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] border border-[var(--border-control)] text-[var(--label-primary)]",
+    "bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--label-primary)]",
   danger:
-    "bg-[var(--tint-red)] hover:brightness-110 border border-[var(--red)]/25 text-[var(--red)]",
+    "bg-[var(--tint-red)] hover:bg-[var(--red)]/25 text-[var(--red)]",
 };
 
 export const TrayButton: React.FC<{
@@ -24,7 +24,7 @@ export const TrayButton: React.FC<{
     title={title}
     disabled={disabled}
     onClick={onClick}
-    className={`h-[28px] px-[10px] rounded-[8px] inline-flex items-center justify-center gap-[6px] text-[12px] leading-[14px] font-semibold cursor-pointer transition-all disabled:opacity-45 disabled:cursor-not-allowed ${BUTTON_VARIANT_CLASSES[variant]} ${className}`}
+    className={`h-[28px] px-[10px] rounded-[8px] inline-flex items-center justify-center gap-[6px] text-[12px] leading-[14px] font-semibold cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${BUTTON_VARIANT_CLASSES[variant]} ${className}`}
   >
     {icon}
     <span className="truncate">{label}</span>
@@ -45,7 +45,7 @@ export const TrayIconButton: React.FC<{
     onClick={onClick}
     className={`w-[24px] h-[24px] rounded-[6px] flex items-center justify-center cursor-pointer transition-colors ${
       active
-        ? "text-[var(--profile-ink)] bg-[var(--profile-tint)]"
+        ? "text-[var(--profile-ink)] bg-[var(--fill-selected)]"
         : "text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--fill-hover)]"
     }`}
   >
@@ -65,7 +65,7 @@ export const TrayMenuRow: React.FC<{
     type="button"
     disabled={disabled}
     onClick={onClick}
-    className="w-full h-[28px] flex items-center gap-[8px] px-[8px] rounded-[7px] text-left transition-colors cursor-pointer hover:bg-[var(--fill-hover)] active:bg-[var(--fill-primary)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
+    className="w-full h-[28px] flex items-center gap-[8px] px-[8px] rounded-[7px] text-left transition-colors cursor-pointer hover:bg-[var(--fill-hover)] active:bg-[var(--fill-selected)] disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
   >
     <span
       className={`w-[14px] h-[14px] shrink-0 flex items-center justify-center ${

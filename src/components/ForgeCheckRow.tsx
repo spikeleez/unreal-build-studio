@@ -28,7 +28,7 @@ export const ForgeCheckRow: React.FC<ForgeCheckRowProps> = ({
     aria-checked={checked}
     disabled={disabled}
     onClick={() => onChange(!checked)}
-    className="w-full min-h-[50px] px-[14px] py-[8px] flex items-center gap-[12px] text-left cursor-pointer first:rounded-t-[12px] last:rounded-b-[12px] hover:bg-[var(--fill-primary)] transition-colors disabled:opacity-50 disabled:pointer-events-none group"
+    className="w-full min-h-[50px] px-[14px] py-[8px] flex items-center gap-[12px] text-left cursor-pointer first:rounded-t-[12px] last:rounded-b-[12px] hover:bg-[var(--fill-hover)] transition-colors disabled:opacity-50 disabled:pointer-events-none group"
   >
     <ForgeCheckboxMark checked={checked} />
     {icon && (

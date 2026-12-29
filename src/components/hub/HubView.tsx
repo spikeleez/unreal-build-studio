@@ -4,7 +4,6 @@ import { useWorkspace } from "../../app/AppControllerContext";
 import { useI18n } from "../../i18n";
 import type { EngineInstallation } from "../../types/models";
 import { engineTitle } from "../../utils/format";
-import { resolveUniqueProjectCoverMap } from "../../utils/projectCover";
 import { DetectedProjectsNotice } from "./DetectedProjectsNotice";
 import { EngineGroup } from "./EngineGroup";
 import { EngineMenu } from "./EngineMenu";
@@ -40,10 +39,6 @@ export const HubView: React.FC<HubViewProps> = ({
   const { moveEngine, hideEngines } = useHubEngines();
   const { openDialog } = dialogs;
 
-  const palettes = useMemo(
-    () => resolveUniqueProjectCoverMap(hubProjects.map((p) => p.profile)),
-    [hubProjects]
-  );
   const groups = useMemo(
     () => buildHubGroups(visibleEngines, hubProjects),
     [visibleEngines, hubProjects]
@@ -91,7 +86,7 @@ export const HubView: React.FC<HubViewProps> = ({
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1240px] px-[24px] pt-[10px] pb-[36px] flex flex-col gap-[22px]">
+    <div className="w-full px-[32px] pt-[10px] pb-[36px] flex flex-col gap-[26px]">
       <DetectedProjectsNotice />
 
       {groups.length === 0 && (
@@ -119,7 +114,6 @@ export const HubView: React.FC<HubViewProps> = ({
                 )
               }
               projects={group.projects}
-              palettes={palettes}
               collapsed={collapsedGroups.isCollapsed(group.key)}
               onCollapsedChange={(collapsed) =>
                 collapsedGroups.setCollapsed([group.key], collapsed)

@@ -18,7 +18,7 @@ export const AppNotificationStack: React.FC = () => {
           <motion.div
             key={toast}
             {...motionTokens.toast}
-            className="max-w-[520px] rounded-[12px] border border-[var(--glass-border)] bg-[var(--glass-bg)] px-[16px] py-[10px] text-[12.5px] leading-[17px] text-[var(--label-primary)] shadow-[var(--shadow-popover)] break-words [overflow-wrap:anywhere]"
+            className="max-w-[520px] rounded-[12px] border border-[var(--popover-border)] bg-[var(--surface-popover)] px-[16px] py-[10px] text-[12.5px] leading-[17px] text-[var(--label-primary)] shadow-[var(--shadow-popover)] break-words [overflow-wrap:anywhere]"
           >
             {toast}
           </motion.div>

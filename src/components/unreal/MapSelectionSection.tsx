@@ -82,7 +82,6 @@ export const MapSelectionSection: React.FC<MapSelectionSectionProps> = ({
       }
     >
       <ForgeSegmentedControl
-        layoutId="unreal-map-mode"
         label={t("Mapas", "Maps")}
         options={modes}
         value={mode}
@@ -112,7 +111,7 @@ export const MapSelectionSection: React.FC<MapSelectionSectionProps> = ({
                 <label
                   key={map.packagePath}
                   title={map.packagePath}
-                  className="px-[8px] py-[7px] rounded-[9px] flex items-center gap-[10px] cursor-pointer hover:bg-[var(--fill-primary)] transition-colors"
+                  className="px-[8px] py-[7px] rounded-[9px] flex items-center gap-[10px] cursor-pointer hover:bg-[var(--fill-hover)] transition-colors"
                 >
                   <ForgeCheckbox
                     checked={selectedMaps.includes(map.packagePath)}

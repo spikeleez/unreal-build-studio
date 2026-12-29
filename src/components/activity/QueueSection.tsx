@@ -27,7 +27,7 @@ const LiveRunRow: React.FC = () => {
       type="button"
       onClick={() => openSurface("console", { returnTo: "activity" })}
       title={t("Abrir o console", "Open the console")}
-      className="w-full px-[14px] py-[10px] flex items-start gap-[10px] text-left cursor-pointer first:rounded-t-[12px] last:rounded-b-[12px] hover:bg-[var(--fill-primary)] transition-colors"
+      className="w-full px-[14px] py-[10px] flex items-start gap-[10px] text-left cursor-pointer first:rounded-t-[12px] last:rounded-b-[12px] hover:bg-[var(--fill-hover)] transition-colors"
     >
       <Loader2 className="mt-[2px] w-[14px] h-[14px] shrink-0 animate-spin text-[var(--profile-ink)]" />
       <span className="min-w-0 flex-1 flex flex-col gap-[2px]">

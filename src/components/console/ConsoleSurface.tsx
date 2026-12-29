@@ -157,7 +157,6 @@ export const ConsoleSurface: React.FC<SurfaceProps<"console">> = ({ params }) =>
       <SteamGuardWhileCovered />
       <div className="shrink-0 flex flex-wrap items-center gap-[8px]">
         <ForgeSegmentedControl
-          layoutId="console-level"
           label={t("Mostrar", "Show")}
           options={levels}
           value={level}

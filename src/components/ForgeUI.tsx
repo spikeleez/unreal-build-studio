@@ -6,7 +6,6 @@ import { useDialogFocus } from "../hooks/useDialogFocus";
 import { useEscapeLayer } from "../hooks/useEscapeLayer";
 import { useI18n } from "../i18n";
 import { useMotionTokens } from "./motion/MotionPreference";
-import { useProjectAccentProps } from "./ProjectAccent";
 
 export const ForgeCallout: React.FC<{
   children: React.ReactNode;
@@ -14,7 +13,7 @@ export const ForgeCallout: React.FC<{
   className?: string;
 }> = ({ children, tone = "accent", className = "" }) => {
   const styles: Record<string, string> = {
-    accent: "forge-tab-active text-[var(--profile-ink)]",
+    accent: "forge-tab-active text-[var(--label-primary)]",
     yellow: "bg-[var(--tint-yellow)] border border-[var(--yellow)]/25 text-[var(--yellow)]",
     red: "bg-[var(--tint-red)] border border-[var(--red)]/25 text-[var(--red)]",
     green: "bg-[var(--tint-green)] border border-[var(--green)]/25 text-[var(--green)]",
@@ -49,18 +48,18 @@ export const ForgeButton: React.FC<
 
   const variantCls =
     variant === "primary"
-      ? "forge-btn-primary hover:brightness-105 active:brightness-95 border border-transparent font-semibold"
+      ? "forge-btn-primary border border-transparent font-semibold"
       : variant === "danger"
-      ? "bg-[#ff4245] text-white hover:brightness-105 active:brightness-95 border border-transparent font-semibold"
+      ? "forge-btn-danger border border-transparent font-semibold"
       : variant === "ghost"
-      ? "bg-transparent hover:bg-[var(--fill-tertiary)] text-[var(--label-secondary)] hover:text-[var(--label-primary)] border border-transparent font-medium"
-      : "bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--label-primary)] border border-[var(--border-control)] shadow-[var(--shadow-control)] font-semibold";
+      ? "bg-transparent hover:bg-[var(--fill-hover)] text-[var(--label-secondary)] hover:text-[var(--label-primary)] border border-transparent font-medium"
+      : "bg-[var(--surface-control)] hover:bg-[var(--surface-control-hover)] text-[var(--label-primary)] border border-transparent font-semibold";
 
   return (
     <button
       type={type}
       disabled={disabled}
-      className={`inline-flex items-center justify-center gap-[8px] whitespace-nowrap cursor-pointer transition-[transform,filter,background-color,border-color,box-shadow] duration-150 ease-out active:scale-[0.98] disabled:active:scale-100 disabled:opacity-45 disabled:cursor-not-allowed ${sizeCls} ${variantCls} ${className}`}
+      className={`inline-flex items-center justify-center gap-[8px] whitespace-nowrap cursor-pointer transition-colors duration-150 disabled:opacity-45 disabled:cursor-not-allowed ${sizeCls} ${variantCls} ${className}`}
       {...rest}
     >
       {children}
@@ -95,7 +94,7 @@ export const ForgeTextField: React.FC<
   }
 > = ({ actionLabel, onAction, actionDisabled, className = "", ...props }) => (
   <div
-    className={`flex h-[var(--density-control-h)] w-full items-center gap-[10px] rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[var(--density-control-px)] shadow-[var(--shadow-control)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
+    className={`flex h-[var(--density-control-h)] w-full items-center gap-[10px] rounded-[12px] border border-transparent bg-[var(--surface-input)] px-[var(--density-control-px)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
   >
     <input
       {...props}
@@ -123,7 +122,7 @@ export const ForgeSearchField: React.FC<{
   const { t } = useI18n();
   return (
     <div
-      className={`flex h-[var(--density-control-h)] w-full items-center gap-[10px] rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[var(--density-control-px)] shadow-[var(--shadow-control)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
+      className={`flex h-[var(--density-control-h)] w-full items-center gap-[10px] rounded-[12px] border border-transparent bg-[var(--surface-input)] px-[var(--density-control-px)] focus-within:border-[var(--profile-accent)] transition-colors ${className}`}
     >
       <Search className="w-[18px] h-[18px] text-[var(--label-secondary)] shrink-0" />
       <input
@@ -137,7 +136,7 @@ export const ForgeSearchField: React.FC<{
         <button
           type="button"
           onClick={() => onChange("")}
-          className="text-[var(--label-secondary)] hover:text-[var(--label-primary)] cursor-pointer p-[3px] rounded-[6px] hover:bg-[var(--fill-tertiary)] transition-colors"
+          className="text-[var(--label-secondary)] hover:text-[var(--label-primary)] cursor-pointer p-[3px] rounded-[6px] hover:bg-[var(--fill-hover)] transition-colors"
           title={t("Limpar busca", "Clear search")}
         >
           <X className="w-[14px] h-[14px]" />
@@ -155,7 +154,7 @@ export const ForgeSelect: React.FC<React.SelectHTMLAttributes<HTMLSelectElement>
   <div className="relative w-full">
     <select
       {...props}
-      className={`h-[var(--density-control-h)] w-full appearance-none rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-control)] shadow-[var(--shadow-control)] pl-[var(--density-control-px)] pr-[36px] text-[13px] leading-[16px] text-[var(--label-primary)] outline-none focus:border-[var(--profile-accent)] cursor-pointer transition-colors disabled:opacity-50 ${className}`}
+      className={`h-[var(--density-control-h)] w-full appearance-none rounded-[12px] border border-transparent bg-[var(--surface-control)] pl-[var(--density-control-px)] pr-[36px] text-[13px] leading-[16px] text-[var(--label-primary)] outline-none focus:border-[var(--profile-accent)] cursor-pointer transition-colors disabled:opacity-50 ${className}`}
     >
       {children}
     </select>
@@ -168,7 +167,7 @@ export const ForgeSwitchTrack: React.FC<{ checked: boolean }> = ({ checked }) =>
   <span
     aria-hidden="true"
     className={`relative inline-flex h-[24px] w-[46px] shrink-0 items-center rounded-full p-[2px] transition-colors duration-200 ${
-      checked ? "forge-progress-gradient" : "bg-[var(--switch-track-off)]"
+      checked ? "forge-progress-fill" : "bg-[var(--switch-track-off)]"
     }`}
   >
     <span
@@ -214,7 +213,7 @@ export const ForgeSwitch: React.FC<{
         aria-label={ariaLabel}
         disabled={disabled}
         onClick={() => onChange(!checked)}
-        className="inline-flex rounded-full cursor-pointer active:scale-[0.96] transition-transform disabled:opacity-45 disabled:cursor-not-allowed"
+        className="inline-flex rounded-full cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
       >
         <ForgeSwitchTrack checked={checked} />
       </button>
@@ -225,15 +224,15 @@ export const ForgeSwitch: React.FC<{
 /** Box of a checkbox, for rows that are the checkbox themselves. The parent needs the `group` class. */
 export const ForgeCheckboxMark: React.FC<{ checked: boolean }> = ({ checked }) => (
   <span
-    className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[6px] border transition-all duration-150 group-active:scale-90 ${
+    className={`inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-[6px] border transition-colors duration-150 ${
       checked
         ? "forge-btn-primary border-transparent"
-        : "bg-[var(--surface-input)] border-[var(--border-control)] group-hover:border-[var(--label-secondary)]"
+        : "bg-[var(--surface-input)] border-[var(--divider-strong)] group-hover:border-[var(--label-secondary)]"
     }`}
   >
     <Check
-      className={`w-[12px] h-[12px] stroke-[2.8] transition-transform duration-200 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
-        checked ? "scale-100" : "scale-0"
+      className={`w-[12px] h-[12px] stroke-[2.8] transition-opacity duration-150 ${
+        checked ? "opacity-100" : "opacity-0"
       }`}
     />
   </span>
@@ -286,7 +285,6 @@ export const ForgeModal: React.FC<{
   label,
 }) => {
   const motionTokens = useMotionTokens();
-  const accent = useProjectAccentProps();
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useDialogFocus(open, dialogRef);
@@ -301,7 +299,6 @@ export const ForgeModal: React.FC<{
           key="forge-modal-backdrop"
           {...motionTokens.backdrop}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-[24px]"
-          style={{ backdropFilter: "blur(6px)" }}
           onMouseDown={(e) => {
             if (e.target === e.currentTarget && dismissible) onClose();
           }}
@@ -313,8 +310,7 @@ export const ForgeModal: React.FC<{
             aria-modal="true"
             aria-label={label}
             tabIndex={-1}
-            className={`outline-none w-full ${maxWidth} max-h-[calc(100vh-48px)] overflow-hidden rounded-[16px] border border-[var(--divider)] forge-ambient-window shadow-[var(--shadow-popover)] flex flex-col ${accent.className}`}
-            style={accent.style}
+            className={`outline-none w-full ${maxWidth} max-h-[calc(100vh-48px)] overflow-hidden rounded-[16px] border border-[var(--divider)] forge-floating-surface shadow-[var(--shadow-popover)] flex flex-col`}
           >
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-[30px] flex flex-col gap-[18px]">
               {children}

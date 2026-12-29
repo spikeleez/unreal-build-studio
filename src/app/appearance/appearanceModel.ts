@@ -23,7 +23,6 @@ export const MOTION_LEVEL_ORDER: readonly MotionLevel[] = [
   "off",
   "subtle",
   "standard",
-  "expressive",
   "system",
 ];
 
@@ -98,6 +97,6 @@ export function normalizeAppearance(raw: Partial<AppearanceSettings> | null | un
 }
 
 export function resolveMotionLevel(level: MotionLevel, systemPrefersReduced: boolean): ResolvedMotionLevel {
-  if (level !== "system") return level;
-  return systemPrefersReduced ? "subtle" : "standard";
+  if (level === "system") return systemPrefersReduced ? "subtle" : "standard";
+  return level === "expressive" ? "standard" : level;
 }

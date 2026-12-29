@@ -45,7 +45,6 @@ export const GeneralSection: React.FC<SettingsSectionProps> = ({ revealed }) => 
     >
       <SurfaceRow label={t("Idioma", "Language")}>
         <ForgeSegmentedControl
-          layoutId="settings-language"
           label={t("Idioma", "Language")}
           options={LANGUAGES}
           value={lang}

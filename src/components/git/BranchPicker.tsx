@@ -169,7 +169,7 @@ export const BranchPicker: React.FC<BranchPickerProps> = ({
   return (
     <div className="flex flex-col gap-[8px]" onKeyDown={moveFocus}>
       <form
-        className="h-[34px] rounded-[9px] border border-[var(--border-control)] bg-[var(--surface-input)] pl-[10px] pr-[4px] flex items-center gap-[8px] transition-colors focus-within:border-[var(--profile-accent)]"
+        className="h-[34px] rounded-[9px] border border-transparent bg-[var(--surface-input)] pl-[10px] pr-[4px] flex items-center gap-[8px] transition-colors focus-within:border-[var(--profile-accent)]"
         onSubmit={(e) => {
           e.preventDefault();
           if (query.trim() && matches.length > 0) select(matches[0].name);

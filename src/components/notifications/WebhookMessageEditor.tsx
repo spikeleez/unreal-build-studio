@@ -20,10 +20,9 @@ const STANDARD_FIELDS: readonly TemplateField[] = ["bodyTemplate"];
 
 export const WebhookMessageEditor: React.FC<{
   /** Keeps the sliding highlight of each destination apart. */
-  layoutId: string;
   template: WebhookMessageTemplate;
   onChange: (next: WebhookMessageTemplate) => void;
-}> = ({ layoutId, template, onChange }) => {
+}> = ({ template, onChange }) => {
   const { t, lang } = useI18n();
   const custom = template.mode === "custom";
   const patch = (partial: Partial<WebhookMessageTemplate>) => onChange({ ...template, ...partial });
@@ -61,7 +60,6 @@ export const WebhookMessageEditor: React.FC<{
   return (
     <div className="flex flex-col gap-[14px] min-w-0">
       <ForgeSegmentedControl
-        layoutId={`${layoutId}-mode`}
         label={t("Formato da mensagem", "Message format")}
         options={modes}
         value={template.mode}
@@ -106,7 +104,7 @@ export const WebhookMessageEditor: React.FC<{
           {...insertion.bind("bodyTemplate")}
           onChange={(e) => patch({ bodyTemplate: e.target.value })}
           placeholder={"{#cloud}Download: {cloudLink}{/cloud}"}
-          className="w-full min-h-[62px] resize-y rounded-[12px] border border-[var(--border-control)] bg-[var(--surface-input)] px-[12px] py-[10px] font-mono-code text-[12px] leading-[18px] text-[var(--label-primary)] placeholder:text-[var(--label-tertiary)] outline-none focus:border-[var(--profile-accent)]"
+          className="w-full min-h-[62px] resize-y rounded-[12px] border border-transparent bg-[var(--surface-input)] px-[12px] py-[10px] font-mono-code text-[12px] leading-[18px] text-[var(--label-primary)] placeholder:text-[var(--label-tertiary)] outline-none focus:border-[var(--profile-accent)]"
         />
       </ForgeFieldLabel>
 

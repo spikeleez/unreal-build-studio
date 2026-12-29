@@ -36,7 +36,7 @@ const VersionOption: React.FC<{
     aria-checked={selected}
     onClick={onSelect}
     className={`w-full rounded-[9px] px-[10px] py-[8px] flex items-start gap-[10px] text-left cursor-pointer outline-none transition-colors focus-visible:bg-[var(--fill-hover)] ${
-      selected ? "bg-[var(--fill-primary)]" : "hover:bg-[var(--fill-hover)]"
+      selected ? "bg-[var(--fill-selected)]" : "hover:bg-[var(--fill-hover)]"
     }`}
   >
     <span className="min-w-0 flex-1 flex flex-col gap-[2px]">
@@ -165,7 +165,7 @@ export const VersionPicker: React.FC<VersionPickerProps> = ({
       >
         <div
           className={`h-[34px] rounded-[9px] border bg-[var(--surface-input)] pl-[10px] pr-[4px] flex items-center gap-[8px] transition-colors focus-within:border-[var(--profile-accent)] ${
-            isCustom ? "border-[var(--profile-border)]" : "border-[var(--border-control)]"
+            isCustom ? "border-[var(--divider-strong)]" : "border-transparent"
           }`}
         >
           <input

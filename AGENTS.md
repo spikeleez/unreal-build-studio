@@ -88,7 +88,7 @@ Unreal Build Studio is a Windows desktop app that builds, packages and ships Unr
 - The app has one page, the Hub, and one floating surface at a time. A new feature gets a slot on the card or a
   surface in `src/app/surfaces/surfaceRegistry.tsx`, never a new screen, sidebar or tab row (`docs/UI-HUB.md`).
 - Types for backend data live in `src/types/` and must match the Rust models exactly (camelCase).
-- Reuse `ForgeUI` and `MotionPrimitives` components and existing Tailwind tokens before creating new primitives.
+- Reuse `ForgeUI` components and existing Tailwind tokens before creating new primitives.
 - Follow `docs/UI-STANDARDS.md`. In short: menus and dropdowns use `ForgePopover` (never an
   `absolute` panel inside a scroll container), dialogs use `ForgeModal` with `footer`,
   destructive actions go through `ForgeConfirmDialog`, lists keep a stable order, and

@@ -39,7 +39,7 @@ const NewBranchField: React.FC<{ onCommit: (branch: string) => void }> = ({ onCo
         e.preventDefault();
         commit();
       }}
-      className="h-[30px] w-[112px] rounded-[9px] border border-dashed border-[var(--divider-strong)] bg-transparent px-[10px] text-[12px] leading-[16px] text-[var(--label-primary)] placeholder:text-[var(--label-secondary)] outline-none focus:border-[var(--profile-accent)] focus:border-solid transition-colors"
+      className="h-[30px] w-[112px] rounded-[9px] border border-transparent bg-[var(--surface-input)] px-[10px] text-[12px] leading-[16px] text-[var(--label-primary)] placeholder:text-[var(--label-secondary)] outline-none focus:border-[var(--profile-accent)] focus:border-solid transition-colors"
     />
   );
 };

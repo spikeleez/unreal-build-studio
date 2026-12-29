@@ -84,7 +84,7 @@ export const ForgeMarkdown: React.FC<{
             key={idx}
             className="flex items-start gap-[10px] text-[13px] leading-[19px] text-[var(--label-secondary)]"
           >
-            <span className="mt-[7px] h-[6px] w-[6px] rounded-full shrink-0 forge-progress-gradient" />
+            <span className="mt-[7px] h-[6px] w-[6px] rounded-full shrink-0 forge-progress-fill" />
             <span className="flex-1 min-w-0">{renderInlineMarkdown(item)}</span>
           </li>
         ))}

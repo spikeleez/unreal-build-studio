@@ -25,13 +25,6 @@ export type ProfileAccentColor =
   | "yellow"
   | "ruby";
 export type ThemeMode = "light" | "dark" | "onyx";
-export type AppAuraState =
-  | "idle"
-  | "running"
-  | "warning"
-  | "steam_guard"
-  | "success"
-  | "failed";
 export type AppLanguage = "pt-BR" | "en";
 export type UpdateChannel = "stable" | "beta";
 export type CloseBehavior = "ask" | "tray" | "exit";
